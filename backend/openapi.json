@@ -16558,7 +16558,7 @@
           "kind"
         ],
         "title": "InspectionDocument",
-        "description": "Normalized inspection shape consumed by the frontend right panel (§5.7)."
+        "description": "Normalized inspection shape consumed by the frontend right panel (\u00a75.7)."
       },
       "KnownProjectOut": {
         "properties": {
