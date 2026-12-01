@@ -67,7 +67,12 @@ test('project view topbar', async ({ page }) => {
     await expect(page.locator('.org-topbar').getByText(gone, { exact: true })).toHaveCount(0);
   }
   await page.screenshot(shot('project-dark'));
-  await page.locator('.org-topbar').getByRole('link', { name: 'QA Administrator' }).click();
+  const topbar = page.locator('.org-topbar');
+  const size = (sel: string) =>
+    topbar.locator(sel).first().evaluate((el) => parseFloat(getComputedStyle(el).fontSize));
+  expect(await size('.org-projectlink')).toBeGreaterThan(await size('.org-panelswitch__tab'));
+  await topbar.getByRole('button', { name: /^User menu/ }).click();
+  await page.getByRole('menuitem', { name: 'My user' }).click();
   await expect(page).toHaveURL(/\/me/);
   await expect(page.getByRole('button', { name: 'Sign out' })).toBeVisible();
   await page.locator('.org-projectlink').click();
@@ -78,18 +83,25 @@ test('combined settings: every section opens', async ({ page }) => {
   await login(page, 'qa_admin');
   await page.goto('/settings');
   const nav = page.locator('.org-setnav');
-  for (const title of ['People', 'Projects', 'General']) {
+  for (const title of ['Organization', 'Project', 'Application']) {
     await expect(nav.locator('.org-sidenav__title', { hasText: new RegExp(`^${title}$`, 'i') })).toBeVisible();
   }
+  await expect(nav.locator('.org-sidenav button')).toHaveCount(9);
   const names = await nav.locator('.org-sidenav button').allInnerTexts();
-  expect(names.length).toBe(29);
+  const content = page.locator('.org-setpanel > :not(.org-setpanel__head)').first();
+  let tabs = 0;
   for (let i = 0; i < names.length; i++) {
     await nav.locator('.org-sidenav button').nth(i).click();
-    // Something besides the navigation must be rendered.
-    await expect
-      .poll(() => page.locator('.org-settings > :not(.org-setnav)').first().innerText(), { message: names[i] })
-      .not.toBe('');
+    await expect(page.locator('.org-setpanel__title')).toHaveText(names[i]!);
+    const tab = page.locator('.org-setpanel__tab');
+    for (let t = 0; t < Math.max(1, await tab.count()); t++) {
+      if (await tab.count()) await tab.nth(t).click();
+      // Something besides the navigation must be rendered.
+      await expect.poll(() => content.innerText(), { message: `${names[i]} ${t}` }).not.toBe('');
+      tabs++;
+    }
   }
+  expect(tabs).toBe(27);
   await page.goto('/settings?section=members');
   await expect(page.getByText('Maya Chen')).toBeVisible();
   await page.screenshot(shot('settings-dark'));
@@ -101,10 +113,17 @@ test('producer settings hide what the role cannot use', async ({ page }) => {
   await login(page, 'prod_maya');
   await page.goto('/settings');
   const nav = page.locator('.org-setnav');
-  await expect(nav.getByRole('button', { name: 'Cost' })).toBeVisible();
-  for (const gone of ['Email (SMTP)', 'Role limits', 'Database', 'Companies (studios)']) {
-    await expect(nav.getByRole('button', { name: gone, exact: true })).toHaveCount(0);
+  await expect(nav.getByRole('button', { name: 'Cost & review links' })).toBeVisible();
+  const names = await nav.locator('.org-sidenav button').allInnerTexts();
+  const tabs: string[] = [];
+  await expect(nav.getByRole('button', { name: 'GUI' })).toBeVisible();
+  for (let i = 0; i < names.length; i++) {
+    await nav.locator('.org-sidenav button').nth(i).click();
+    await expect(page.locator('.org-setpanel__title')).toHaveText(names[i]!);
+    tabs.push(...(await page.locator('.org-setpanel__tab').allInnerTexts()));
   }
+  expect(tabs).toContain('Members & permissions');
+  for (const gone of ['Email (SMTP)', 'Role limits', 'Database', 'Studios']) expect(tabs).not.toContain(gone);
 });
 
 test('cost of the selected project shows graphs', async ({ page }) => {
@@ -252,4 +271,186 @@ test('every product version can be shared as a playlist', async ({ page }) => {
   const dialog = page.getByRole('dialog');
   await expect(dialog.getByLabel('Title')).toHaveValue(/hero_robot/);
   await expect(dialog.locator('.org-xlist__row').first()).toBeVisible();
+});
+
+test('projects window: star, hide, archive, list and new project', async ({ page }) => {
+  await login(page, 'qa_admin');
+  const card = page.locator('.org-xcard', { hasText: 'ORGANUM Demo' });
+  const filter = (name: string | RegExp) =>
+    page.getByRole('group', { name: 'Filter projects' }).getByRole('button', { name });
+  const option = async (name: string | RegExp) => {
+    await card.getByRole('button', { name: /^Options of/ }).click();
+    await page.getByRole('menuitem', { name }).click();
+  };
+  await expect(card.locator('.org-xcard__info')).toHaveCSS('opacity', '0');
+  await card.hover();
+  await expect(card.locator('.org-xcard__info')).toHaveCSS('opacity', '1');
+
+  await option('Star');
+  await filter('Starred').click();
+  await expect(card).toBeVisible();
+  await page.reload();
+  await filter('Starred').click();
+  await expect(card).toBeVisible();
+  await option('Remove star');
+  await expect(card).toHaveCount(0);
+
+  await filter('All active').click();
+  await option('Hide');
+  await expect(card).toHaveCount(0);
+  await filter(/^Hidden/).click();
+  await option('Show again');
+
+  await filter('All active').click();
+  await option(/^Archive/);
+  await page.getByRole('dialog').getByRole('button', { name: 'Archive' }).click();
+  await expect(card).toHaveCount(0);
+  await filter('Archived').click();
+  await option('Restore from archive');
+  await filter('All active').click();
+  await expect(card).toBeVisible();
+
+  await page.getByRole('radio', { name: 'List' }).click();
+  await expect(card).toHaveAttribute('data-layout', 'list');
+  await page.reload();
+  await expect(card).toHaveAttribute('data-layout', 'list');
+  await page.getByRole('button', { name: 'New project' }).click();
+  await expect(page.getByRole('dialog').getByRole('button', { name: 'Create project' })).toBeDisabled();
+});
+
+test('people who are not administrators cannot archive or create projects', async ({ page }) => {
+  await login(page, 'art_sam');
+  await expect(page.getByRole('button', { name: 'New project' })).toHaveCount(0);
+  await page.getByRole('button', { name: /^Options of/ }).first().click();
+  await expect(page.getByRole('menuitem', { name: 'Hide' })).toBeVisible();
+  await expect(page.getByRole('menuitem', { name: /Archive|settings/ })).toHaveCount(0);
+});
+
+test('review queue: the decisions of the task, and changes need a comment', async ({ page }) => {
+  await login(page, 'qa_admin');
+  await page.goto('/tasks');
+  await page
+    .getByRole('complementary', { name: 'Task views' })
+    .getByRole('button', { name: /^Review Queue/ })
+    .click();
+  const row = page.getByRole('listitem').filter({ hasText: 'hero_robot_LIG_beauty' });
+  for (const name of ['View', 'Approve', 'Request changes', 'Hold']) {
+    await expect(row.getByRole('button', { name, exact: true })).toBeVisible();
+  }
+  await row.getByRole('button', { name: 'Request changes' }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('button', { name: /^Request changes/ }).click();
+  await expect(dialog).toContainText('A comment is required');
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await row.getByRole('button', { name: 'View', exact: true }).click();
+  await expect(page).toHaveURL(/\/viewer\?task=/);
+});
+
+test('viewer: thin topbar, pen settings on right click, coloured folder', async ({ page }) => {
+  await login(page, 'qa_admin');
+  const { id } = await fileId(page, '.exr');
+  await page.goto(`/viewer?file=${id}`);
+  const bar = page.getByRole('toolbar', { name: 'Viewer controls' });
+  await expect(bar.getByRole('slider', { name: 'Exposure stops slider' })).toBeVisible();
+  expect((await page.locator('.org-viewer-toprow').boundingBox())!.height).toBeLessThan(56);
+  await expect(bar.getByRole('slider', { name: 'Stroke opacity slider' })).toHaveCount(0);
+  await page.locator('[data-ui="image-viewer-2d"]').click({ button: 'right' });
+  const opacity = page.getByRole('slider', { name: 'Stroke opacity slider' });
+  await expect(opacity).toBeVisible();
+  await opacity.focus();
+  await page.keyboard.press('ArrowLeft');
+  await expect(opacity).toHaveAttribute('aria-valuenow', '99');
+  await expect(page.getByRole('slider', { name: 'Stroke size slider' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(opacity).toHaveCount(0);
+
+  const set = (color: string) =>
+    page.evaluate(async (c) => {
+      const pr = (await (await fetch('/api/v1/directory/projects')).json())[0].uuid;
+      const csrf = decodeURIComponent(/organum_csrf=([^;]+)/.exec(document.cookie)?.[1] ?? '');
+      const r = await fetch(`/api/v1/directory/projects/${pr}/folders`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf },
+        body: JSON.stringify({ rel_path: 'props', display_name: '', color: c, visibility: 'inherit', rules: [] }),
+      });
+      return r.status;
+    }, color);
+  expect(await set('--series-5')).toBe(204);
+  await page.goto('/entities');
+  const folder = page.getByRole('option', { name: /props/ });
+  const plain = page.getByRole('option', { name: /shots/ });
+  await expect(folder).toHaveAttribute('data-colored', 'true');
+  await expect(folder.locator('.org-color-dot')).toHaveCount(0);
+  const bg = (l: typeof folder) => l.evaluate((el) => getComputedStyle(el).backgroundColor);
+  expect(await bg(folder)).not.toBe(await bg(plain));
+  await folder.click({ button: 'right' });
+  await expect(page.getByRole('menuitem', { name: 'Folder settings…' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  expect(await set('')).toBe(204);
+});
+
+test('GUI settings: themes, corners and text size are kept', async ({ page }) => {
+  await login(page, 'qa_admin');
+  await page.goto('/settings?section=gui');
+  const html = page.locator('html');
+  for (const [name, skin, theme] of [
+    ['White', 'classic', 'light'],
+    ['Ultra dark', 'ultra', 'dark'],
+    ['G dark', 'g', 'dark'],
+    ['G white', 'g', 'light'],
+  ] as const) {
+    await page.getByRole('radio', { name: new RegExp(`^${name}`) }).click();
+    await expect(html).toHaveAttribute('data-skin', skin);
+    await expect(html).toHaveAttribute('data-theme', theme);
+  }
+  const button = page.getByRole('button', { name: 'Restore defaults' });
+  const style = (p: 'fontSize' | 'borderTopLeftRadius') =>
+    button.evaluate((el, k) => parseFloat(getComputedStyle(el)[k]), p);
+  expect(await style('borderTopLeftRadius')).toBeGreaterThan(8);
+  await page.getByRole('radio', { name: 'Square' }).click();
+  expect(await style('borderTopLeftRadius')).toBeLessThan(4);
+  await page.getByRole('radio', { name: '130%' }).click();
+  expect(await style('fontSize')).toBeCloseTo(15.6, 1);
+  await page.reload();
+  expect(await style('fontSize')).toBeCloseTo(15.6, 1);
+  await page.getByRole('button', { name: 'Toggle theme' }).click();
+  await expect(html).toHaveAttribute('data-skin', 'g');
+  await expect(html).toHaveAttribute('data-theme', 'dark');
+  await button.click();
+  await expect(html).toHaveAttribute('data-skin', 'classic');
+  expect(await style('fontSize')).toBe(12);
+});
+
+test('documentation opens from the user, with a capture in every chapter', async ({ page }) => {
+  await login(page, 'qa_admin');
+  await page.getByRole('button', { name: /^User menu/ }).click();
+  await page.getByRole('menuitem', { name: 'Documentation' }).click();
+  await expect(page).toHaveURL(/\/docs/);
+  const items = page.getByRole('complementary', { name: 'Documentation chapters' }).getByRole('button');
+  await expect(items.first()).toBeVisible();
+  const n = await items.count();
+  expect(n).toBeGreaterThan(20);
+  for (let i = 0; i < n; i++) {
+    await items.nth(i).click();
+    const img = page.locator('.org-docs__capture img');
+    await expect.poll(() => img.evaluate((el: HTMLImageElement) => el.naturalWidth)).toBe(1440);
+  }
+  await page.getByLabel('Search the documentation').fill('gantt push');
+  await expect(items).toHaveCount(1);
+});
+
+test('users panel: account, permissions, departments and time of one person', async ({ page }) => {
+  await login(page, 'qa_admin');
+  await page.goto('/users');
+  await page.getByRole('button', { name: /Sam Rivera/ }).click();
+  const person = page.getByRole('complementary', { name: 'User Sam Rivera' });
+  for (const title of ['Account', 'Permissions in ORGANUM Demo', 'Departments and company', 'Time and capacity']) {
+    await expect(person.getByRole('button', { name: title })).toBeVisible();
+  }
+  const edit = person.getByRole('checkbox', { name: 'cost.view' });
+  const toggle = () => person.getByText('cost.view', { exact: true }).click();
+  await toggle();
+  await expect(edit).toHaveAttribute('aria-checked', 'false');
+  await toggle();
+  await expect(edit).toHaveAttribute('aria-checked', 'true');
 });

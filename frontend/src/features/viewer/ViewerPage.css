@@ -47,12 +47,13 @@
   }
 
   .org-viewer-toprow__actions {
-    display: grid;
+    --icon-tile-sm: var(--viewer-row-h);
+
+    display: flex;
     flex: none;
-    grid-template-columns: auto auto;
-    align-content: start;
-    gap: var(--space-1);
-    padding: var(--space-1) var(--space-2);
+    align-items: flex-start;
+    gap: var(--space-half);
+    padding: var(--space-half) var(--space-2);
     border-bottom: 1px solid var(--border);
     background: var(--bg-panel);
   }

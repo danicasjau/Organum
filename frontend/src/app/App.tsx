@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { Suspense, lazy, useEffect, useState, type ReactNode } from 'react';
+import { Suspense, lazy, useEffect, useLayoutEffect, useState, type ReactNode } from 'react';
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { Spinner, ToastProvider, TooltipProvider } from '../components/ui';
 import { ForcePasswordChangeDialog } from '../features/auth/ForcePasswordChangeDialog';
@@ -10,6 +10,7 @@ import { hasPerm, registerQueryClearer, useAuthStore } from '../features/auth/au
 import { NotifyChoiceHost } from '../features/notifications/NotifyChoice';
 import { useProjectMode } from '../features/project/projectMode';
 import { movedTo } from '../features/settings/settingsSections';
+import { applyGui, themeInfo, useGui } from './guiPrefs';
 import { SettingsRouteBridge } from './SettingsRouteBridge';
 import './App.css';
 
@@ -64,6 +65,9 @@ const StudiosPage = lazy(() =>
 );
 const ExecutiveCostPage = lazy(() =>
   import('../features/main/ExecutiveCostPage').then((m) => ({ default: m.ExecutiveCostPage })),
+);
+const DocsPage = lazy(() =>
+  import('../features/docs/DocsPage').then((m) => ({ default: m.DocsPage })),
 );
 const NotificationsPage = lazy(() =>
   import('../features/notifications/NotificationsPage').then((m) => ({
@@ -140,31 +144,21 @@ function RequireAuth({
 
 export function App() {
   const bootstrapSession = useAuthStore((s) => s.bootstrapSession);
-  const [theme, setTheme] = useState<ThemeMode>(() => {
-    const saved = localStorage.getItem('organum.theme');
-    return saved === 'light' ? 'light' : 'dark';
-  });
-  const [density, setDensity] = useState<DensityMode>('compact');
+  const theme: ThemeMode = useGui((s) => themeInfo(s.theme).base);
+  const toggleTheme = useGui((s) => s.toggleTheme);
+  const density: DensityMode = useGui((s) => s.density);
+  const setDensity = (d: DensityMode) => useGui.getState().set({ density: d });
   const [redline, setRedline] = useState(false);
 
   useEffect(() => {
     void bootstrapSession();
   }, [bootstrapSession]);
 
-  useEffect(() => {
-    document.documentElement.setAttribute('data-theme', theme);
-    localStorage.setItem('organum.theme', theme);
-  }, [theme]);
-
-  useEffect(() => {
-    document.documentElement.setAttribute('data-density', density);
-  }, [density]);
+  useLayoutEffect(() => applyGui(useGui.getState()), []);
 
   useEffect(() => {
     document.documentElement.setAttribute('data-redline', redline ? 'true' : 'false');
   }, [redline]);
-
-  const toggleTheme = () => setTheme((t) => (t === 'dark' ? 'light' : 'dark'));
 
   return (
     <QueryClientProvider client={queryClient}>
@@ -270,6 +264,14 @@ export function App() {
                     </RequireAuth>
                   }
                 />
+                <Route
+                  path="/docs"
+                  element={
+                    <RequireAuth anyProject>
+                      <DocsPage theme={theme} onToggleTheme={toggleTheme} />
+                    </RequireAuth>
+                  }
+                />
                 <Route path="/admin" element={<Moved />} />
                 <Route path="/gallery/layering" element={<LayeringFixture />} />
                 <Route
@@ -280,7 +282,7 @@ export function App() {
                       onToggleTheme={toggleTheme}
                       density={density}
                       onToggleDensity={() =>
-                        setDensity((d) => (d === 'compact' ? 'comfortable' : 'compact'))
+                        setDensity(density === 'compact' ? 'comfortable' : 'compact')
                       }
                       redline={redline}
                       onToggleRedline={() => setRedline((r) => !r)}

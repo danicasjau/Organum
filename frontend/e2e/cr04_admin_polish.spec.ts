@@ -14,6 +14,7 @@ test.describe('CR04 phase A admin polish', () => {
     const matrix = page.getByRole('table', { name: 'Role permissions matrix' });
     await expect(matrix).toBeVisible({ timeout: 10000 });
     const rowCount = () => matrix.locator('tbody tr').count();
+    await expect.poll(rowCount).toBeGreaterThan(10);
     const total = await rowCount();
     expect(total).toBeGreaterThan(10);
 
@@ -35,7 +36,7 @@ test.describe('CR04 phase A admin polish', () => {
     await expect(matrix.locator('thead th')).toHaveCount(2);
     await expect(matrix.locator('thead th').nth(1)).toHaveText('Artist');
 
-    await page.getByRole('checkbox', { name: 'Only differences from default' }).check();
+    await page.getByText('Only differences from default').click();
     // Every remaining row carries the changed marker (text, not just colour).
     const marked = await matrix.locator('tbody td[data-changed="true"]').count();
     const rows = await matrix.locator('tbody tr').count();

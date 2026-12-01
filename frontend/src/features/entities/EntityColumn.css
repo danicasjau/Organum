@@ -127,6 +127,15 @@
     border-left-color: var(--accent);
   }
 
+  .org-ecol__card--folder[data-colored='true'] {
+    border-left-color: var(--folder-color);
+    background: color-mix(in srgb, var(--folder-color) 30%, var(--surface-panel));
+  }
+
+  .org-ecol__card--folder[data-colored='true']:hover {
+    background: color-mix(in srgb, var(--folder-color) 42%, var(--surface-panel));
+  }
+
   .org-ecol__thumb {
     width: var(--entity-thumb);
     height: var(--entity-thumb);

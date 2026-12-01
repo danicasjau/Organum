@@ -78,7 +78,8 @@ test.describe('CR04 phase C — studios, working hours, activation periods', () 
     page,
   }) => {
     await loginAs(page, 'qa_admin', 'DemoPass123!', { targetPath: '/users' });
-    await page.getByRole('listbox', { name: 'Users directory' }).getByText('art_sam').click();
+    await page.getByRole('button', { name: /Sam Rivera/ }).click();
+    await page.getByRole('button', { name: 'Activation periods' }).click();
     const hours = page.locator('[data-ui="work-hours-editor"]');
     await expect(hours).toBeVisible();
     // Start from the project default regardless of earlier runs.

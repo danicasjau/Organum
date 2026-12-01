@@ -1,7 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useSearchParams } from 'react-router-dom';
 import type { ThemeMode } from '../../app/App';
-import { Select, SideNav, Spinner, Text, useToast } from '../../components/ui';
+import { Select, SideNav, Spinner, useToast } from '../../components/ui';
 import { errorText } from '../../lib/api/v04';
 import { AuthenticatedShell } from '../auth/AuthenticatedShell';
 import { useAuthStore } from '../auth/authStore';
@@ -13,32 +13,25 @@ import { GlobalSections, ProjectSections } from '../project/ProjectSettingsPage'
 import { ShareContent } from '../share/SharePage';
 import { AccountsSection } from '../users/AccountsSection';
 import { UsersContent } from '../users/UsersPage';
+import { GuiSettings } from './GuiSettings';
 import { SettingsContent } from './SettingsDialog';
-import { resolveSection, visibleSections } from './settingsSections';
+import { resolveSection, visiblePanels } from './settingsSections';
 
-const GENERAL = ['People', 'Projects', 'General'] as const;
+const GROUPS = ['Organization', 'Project', 'Application'] as const;
 
-function Content({
-  section,
-  theme,
-  onToggleTheme,
-}: {
-  section: string;
-  theme: ThemeMode;
-  onToggleTheme: () => void;
-}) {
+function Content({ section }: { section: string }) {
   const card = useActiveProject();
   switch (section) {
     case 'accounts':
       return <AccountsSection />;
     case 'studios':
       return <StudiosContent />;
+    case 'appearance':
+      return <GuiSettings />;
     case 'all_projects':
-    case 'departments':
     case 'applications':
     case 'detection':
-    case 'appearance':
-      return <SettingsContent section={section} theme={theme} onToggleTheme={onToggleTheme} />;
+      return <SettingsContent section={section} />;
     case 'default_departments':
     case 'capabilities':
     case 'calendar':
@@ -69,7 +62,7 @@ function Content({
   }
 }
 
-/** Single settings panel: people, all projects, general options, and one selected project. */
+/** Single settings view: few panels on the left, the sections of each one as tabs. */
 export function SettingsPage({
   theme,
   onToggleTheme,
@@ -83,16 +76,20 @@ export function SettingsPage({
   const auth = useAuthStore((s) => s.auth);
   const { data: cards = [] } = useProjectCards();
   const active = useActiveProject();
-  const shown = visibleSections({
+  const panels = visiblePanels({
     isSuper: auth?.is_super ?? false,
     isAdmin: auth?.user.role_name === 'admin',
     isClient: auth?.user.role_name === 'client',
     capabilities: auth?.capabilities ?? [],
     permissions: auth?.permissions ?? {},
   });
-  const section = resolveSection(params.get('section') ?? '', shown);
+  const section = resolveSection(
+    params.get('section') ?? '',
+    panels.flatMap((p) => p.sections),
+  );
+  const panel = panels.find((p) => p.sections.some((s) => s.id === section));
+  const current = panel?.sections.find((s) => s.id === section);
   const select = (id: string) => setParams({ section: id });
-  const items = (group: string) => shown.filter((s) => s.group === group);
 
   const choose = async (uuid: string) => {
     try {
@@ -108,15 +105,36 @@ export function SettingsPage({
       <div className="org-sidenav-shell org-settings">
         <div className="org-setnav">
           <SideNav<string>
-            ariaLabel="Settings sections"
-            activeId={section}
-            onSelect={select}
-            groups={GENERAL.map((g) => ({ title: g, items: items(g) }))}
+            ariaLabel="Settings panels"
+            activeId={panel?.id ?? ''}
+            onSelect={(id) => {
+              const first = panels.find((p) => p.id === id)?.sections[0];
+              if (first) select(first.id);
+            }}
+            groups={GROUPS.map((g) => ({ title: g, items: panels.filter((p) => p.group === g) }))}
           />
-          {items('Project').length > 0 && (
-            <>
-              <div className="org-setnav__project">
-                <Text variant="accent">Selected project</Text>
+        </div>
+        <section className="org-setpanel" aria-label={panel?.label}>
+          <header className="org-setpanel__head">
+            <h1 className="org-setpanel__title">{panel?.label}</h1>
+            {(panel?.sections.length ?? 0) > 1 && (
+              <nav className="org-setpanel__tabs" aria-label={`Sections of ${panel?.label}`}>
+                {panel?.sections.map((s) => (
+                  <button
+                    key={s.id}
+                    type="button"
+                    className="org-setpanel__tab"
+                    aria-current={s.id === section ? 'page' : undefined}
+                    onClick={() => select(s.id)}
+                  >
+                    {s.label}
+                  </button>
+                ))}
+              </nav>
+            )}
+            <span className="org-xpage__grow" />
+            {current?.project && (
+              <div className="org-setpanel__project">
                 <Select
                   ariaLabel="Selected project"
                   value={active?.uuid ?? ''}
@@ -127,16 +145,10 @@ export function SettingsPage({
                   onChange={(uuid) => void choose(uuid)}
                 />
               </div>
-              <SideNav<string>
-                ariaLabel="Project settings sections"
-                activeId={section}
-                onSelect={select}
-                groups={[{ title: active?.title ?? 'Project', items: items('Project') }]}
-              />
-            </>
-          )}
-        </div>
-        <Content section={section} theme={theme} onToggleTheme={onToggleTheme} />
+            )}
+          </header>
+          <Content section={section} />
+        </section>
       </div>
     </AuthenticatedShell>
   );

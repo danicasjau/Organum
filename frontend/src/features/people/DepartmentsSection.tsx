@@ -1,5 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { useMemo, useRef, useState, type FormEvent } from 'react';
+import { useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import {
   Avatar,
   Badge,
@@ -34,6 +34,125 @@ function ColorBar({ color }: { color: string }) {
   return <span ref={ref} className="org-dp__bar" aria-hidden="true" />;
 }
 
+function useToggleCompanyDept(projectUuid: string | null) {
+  const queryClient = useQueryClient();
+  const toast = useToast();
+  return async (c: CompanyOut, deptId: string) => {
+    const has = (c.department_ids ?? []).includes(deptId);
+    const ids = has
+      ? (c.department_ids ?? []).filter((x) => x !== deptId)
+      : [...(c.department_ids ?? []), deptId];
+    try {
+      await apiClient.setCompanyDepartments(c.id, ids, projectUuid);
+      await queryClient.invalidateQueries({ queryKey: ['companies', projectUuid] });
+      toast.push('success', `${c.name}: ${has ? 'unlinked from' : 'linked to'} department`);
+    } catch (err) {
+      toast.push('danger', err instanceof Error ? err.message : 'Update failed');
+    }
+  };
+}
+
+/** People, companies and activation periods of one department. */
+export function DepartmentDetail({
+  department,
+  users,
+  companies,
+  projectUuid,
+  canManageCompanies,
+  canEditActivation,
+}: {
+  department: DepartmentOut;
+  users: ReadonlyArray<UserOut>;
+  companies: ReadonlyArray<CompanyOut>;
+  projectUuid: string | null;
+  canManageCompanies: boolean;
+  canEditActivation: boolean;
+}) {
+  const toggleCompanyDept = useToggleCompanyDept(projectUuid);
+  const people = users.filter((u) => (u.department_ids ?? []).includes(department.id));
+  const linkedCompanies = companies.filter((c) => (c.department_ids ?? []).includes(department.id));
+  const byCompany = new Map<string, UserOut[]>();
+  for (const u of people) {
+    const k = u.company_name ?? 'No company';
+    byCompany.set(k, [...(byCompany.get(k) ?? []), u]);
+  }
+  return (
+    <>
+      <Panel title={`People (${people.length})`}>
+        {people.length === 0 ? (
+          <Text size="sm" variant="muted">
+            Nobody in this department yet.
+          </Text>
+        ) : (
+          <div className="org-dp__people">
+            {[...byCompany.entries()].map(([co, list]) => (
+              <div key={co} className="org-dp__pgroup">
+                <Text size="sm" variant="muted">
+                  {co} ({list.length})
+                </Text>
+                <ul className="org-co__people" aria-label={`People of ${co}`}>
+                  {list.map((u) => (
+                    <li key={u.id}>
+                      <Avatar
+                        username={u.username}
+                        fullName={u.full_name}
+                        avatarUrl={
+                          u.avatar_file ? apiClient.userAvatarUrl(u.id, projectUuid) : null
+                        }
+                        size="sm"
+                      />
+                      <span>{u.full_name}</span>
+                      <Badge tone="neutral">{u.role_label}</Badge>
+                      {!u.is_active && <Badge tone="danger">inactive</Badge>}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ))}
+          </div>
+        )}
+      </Panel>
+
+      <Panel title={`Companies (${linkedCompanies.length})`}>
+        <div className="org-dp__companies">
+          {companies.map((c) => {
+            const linked = linkedCompanies.some((x) => x.id === c.id);
+            return (
+              <button
+                key={c.id}
+                type="button"
+                className="org-dp__co"
+                data-linked={linked ? 'true' : undefined}
+                aria-pressed={linked}
+                disabled={!canManageCompanies}
+                title={
+                  canManageCompanies
+                    ? `${linked ? 'Unlink' : 'Link'} ${c.name}`
+                    : c.name
+                }
+                onClick={() => void toggleCompanyDept(c, department.id)}
+              >
+                <CompanyLogo company={c} projectUuid={projectUuid} size="sm" />
+                <span>{c.name}</span>
+                {linked && <Icon name="check" size="sm" />}
+              </button>
+            );
+          })}
+        </div>
+      </Panel>
+
+      <Panel title="Activation periods">
+        <ActivationPeriodsEditor
+          targetKind="department"
+          targetId={department.id}
+          projectUuid={projectUuid}
+          editable={canEditActivation}
+        />
+      </Panel>
+    </>
+  );
+}
+
 /**
  * Departments workspace, same layout as Users and Companies: the list on the
  * left, the selected department's settings, people and linked companies on the
@@ -52,6 +171,7 @@ export function DepartmentsSection({
   onColor,
   onPatch,
   onCreate,
+  viewSwitch,
 }: {
   departments: ReadonlyArray<DepartmentOut>;
   users: ReadonlyArray<UserOut>;
@@ -64,9 +184,9 @@ export function DepartmentsSection({
   onColor: (d: DepartmentOut, hex: string) => void;
   onPatch: (d: DepartmentOut, patch: DeptPatch) => Promise<void>;
   onCreate: (name: string, code: string) => Promise<DepartmentOut | void>;
+  /** Replaces the list / matrix switch; the matrix is then the only view here. */
+  viewSwitch?: ReactNode;
 }) {
-  const queryClient = useQueryClient();
-  const toast = useToast();
   const [view, setView] = useState<'list' | 'matrix'>('list');
   const [query, setQuery] = useState('');
   const [selectedId, setSelectedId] = useState<string | null>(departments[0]?.id ?? null);
@@ -103,19 +223,7 @@ export function DepartmentsSection({
     return m;
   }, [companies]);
 
-  const toggleCompanyDept = async (c: CompanyOut, deptId: string) => {
-    const has = (c.department_ids ?? []).includes(deptId);
-    const ids = has
-      ? (c.department_ids ?? []).filter((x) => x !== deptId)
-      : [...(c.department_ids ?? []), deptId];
-    try {
-      await apiClient.setCompanyDepartments(c.id, ids, projectUuid);
-      await queryClient.invalidateQueries({ queryKey: ['companies', projectUuid] });
-      toast.push('success', `${c.name}: ${has ? 'unlinked from' : 'linked to'} department`);
-    } catch (err) {
-      toast.push('danger', err instanceof Error ? err.message : 'Update failed');
-    }
-  };
+  const toggleCompanyDept = useToggleCompanyDept(projectUuid);
 
   const create = async (e?: FormEvent) => {
     e?.preventDefault();
@@ -132,16 +240,18 @@ export function DepartmentsSection({
       <span className="org-co__mtitle">
         Departments <span className="org-co__mcount">{departments.length}</span>
       </span>
-      <SegmentedControl<'list' | 'matrix'>
-        size="sm"
-        ariaLabel="Departments view"
-        value={view}
-        onChange={setView}
-        options={[
-          { value: 'list', label: 'List', title: 'List and settings' },
-          { value: 'matrix', label: 'Matrix', title: 'Departments × companies' },
-        ]}
-      />
+      {viewSwitch ?? (
+        <SegmentedControl<'list' | 'matrix'>
+          size="sm"
+          ariaLabel="Departments view"
+          value={view}
+          onChange={setView}
+          options={[
+            { value: 'list', label: 'List', title: 'List and settings' },
+            { value: 'matrix', label: 'Matrix', title: 'Departments × companies' },
+          ]}
+        />
+      )}
       {canManage && (
         <Button size="sm" variant="primary" onClick={() => setCreateOpen(true)}>
           <Icon name="plus" size="sm" /> Add
@@ -198,7 +308,7 @@ export function DepartmentsSection({
     </Dialog>
   );
 
-  if (view === 'matrix') {
+  if (viewSwitch !== undefined || view === 'matrix') {
     return (
       <div className="org-dp org-dp--matrix" data-ui="departments-section">
         <section className="org-co__master org-dp__matrix-wrap">
@@ -276,14 +386,6 @@ export function DepartmentsSection({
         {createDialog}
       </div>
     );
-  }
-
-  const people = selected ? (peopleByDept.get(selected.id) ?? []) : [];
-  const linkedCompanies = selected ? (companiesByDept.get(selected.id) ?? []) : [];
-  const byCompany = new Map<string, UserOut[]>();
-  for (const u of people) {
-    const k = u.company_name ?? 'No company';
-    byCompany.set(k, [...(byCompany.get(k) ?? []), u]);
   }
 
   return (
@@ -382,77 +484,14 @@ export function DepartmentsSection({
               </div>
             </Panel>
 
-            <Panel title={`People (${people.length})`}>
-              {people.length === 0 ? (
-                <Text size="sm" variant="muted">
-                  Nobody in this department yet.
-                </Text>
-              ) : (
-                <div className="org-dp__people">
-                  {[...byCompany.entries()].map(([co, list]) => (
-                    <div key={co} className="org-dp__pgroup">
-                      <Text size="sm" variant="muted">
-                        {co} ({list.length})
-                      </Text>
-                      <ul className="org-co__people" aria-label={`People of ${co}`}>
-                        {list.map((u) => (
-                          <li key={u.id}>
-                            <Avatar
-                              username={u.username}
-                              fullName={u.full_name}
-                              avatarUrl={
-                                u.avatar_file ? apiClient.userAvatarUrl(u.id, projectUuid) : null
-                              }
-                              size="sm"
-                            />
-                            <span>{u.full_name}</span>
-                            <Badge tone="neutral">{u.role_label}</Badge>
-                            {!u.is_active && <Badge tone="danger">inactive</Badge>}
-                          </li>
-                        ))}
-                      </ul>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </Panel>
-
-            <Panel title={`Companies (${linkedCompanies.length})`}>
-              <div className="org-dp__companies">
-                {companies.map((c) => {
-                  const linked = linkedCompanies.some((x) => x.id === c.id);
-                  return (
-                    <button
-                      key={c.id}
-                      type="button"
-                      className="org-dp__co"
-                      data-linked={linked ? 'true' : undefined}
-                      aria-pressed={linked}
-                      disabled={!canManageCompanies}
-                      title={
-                        canManageCompanies
-                          ? `${linked ? 'Unlink' : 'Link'} ${c.name}`
-                          : c.name
-                      }
-                      onClick={() => void toggleCompanyDept(c, selected.id)}
-                    >
-                      <CompanyLogo company={c} projectUuid={projectUuid} size="sm" />
-                      <span>{c.name}</span>
-                      {linked && <Icon name="check" size="sm" />}
-                    </button>
-                  );
-                })}
-              </div>
-            </Panel>
-
-            <Panel title="Activation periods">
-              <ActivationPeriodsEditor
-                targetKind="department"
-                targetId={selected.id}
-                projectUuid={projectUuid}
-                editable={canEditActivation}
-              />
-            </Panel>
+            <DepartmentDetail
+              department={selected}
+              users={users}
+              companies={companies}
+              projectUuid={projectUuid}
+              canManageCompanies={canManageCompanies}
+              canEditActivation={canEditActivation}
+            />
           </div>
         )}
       </section>

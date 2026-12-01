@@ -71,10 +71,14 @@ const BG_OPTIONS: SelectOption[] = [
 
 interface PriorityItem {
   id: string;
+  /** Controls of one group stay together, with a line between groups. */
+  group?: 'color' | 'view' | 'check' | '3d';
   priority: number; // smaller number = higher priority (stays inline longer)
   widthPx: number;
   element: ReactNode;
 }
+
+const GROUPS = ['color', 'view', 'check', '3d'];
 
 function partitionByPriority(
   items: ReadonlyArray<PriorityItem>,
@@ -133,10 +137,6 @@ export function ViewerTopbar({
   const viewportBg = useViewerStore((s) => s.viewportBg);
   const strokeColor = useViewerStore((s) => s.strokeColor);
   const setStrokeColor = useViewerStore((s) => s.setStrokeColor);
-  const strokeSize = useViewerStore((s) => s.strokeSize);
-  const setStrokeSize = useViewerStore((s) => s.setStrokeSize);
-  const strokeOpacity = useViewerStore((s) => s.strokeOpacity);
-  const setStrokeOpacity = useViewerStore((s) => s.setStrokeOpacity);
   const setViewportBg = useViewerStore((s) => s.setViewportBg);
   const rowARef = useRef<HTMLDivElement>(null);
   const rowBRef = useRef<HTMLDivElement>(null);
@@ -193,6 +193,7 @@ export function ViewerTopbar({
   const rowAItems: PriorityItem[] = [
     {
       id: 'colorspace',
+      group: 'color',
       priority: 1,
       widthPx: 94,
       element: (
@@ -219,6 +220,7 @@ export function ViewerTopbar({
     },
     {
       id: 'displayView',
+      group: 'color',
       priority: 4,
       widthPx: 94,
       element: (
@@ -236,6 +238,7 @@ export function ViewerTopbar({
     },
     {
       id: 'channel',
+      group: 'color',
       priority: is3D ? 11 : 3,
       widthPx: 148,
       element: (
@@ -258,6 +261,7 @@ export function ViewerTopbar({
     },
     {
       id: 'zoom',
+      group: 'view',
       priority: 2,
       widthPx: 68,
       element: (
@@ -278,6 +282,7 @@ export function ViewerTopbar({
     },
     {
       id: 'grid',
+      group: 'view',
       priority: 5,
       widthPx: 30,
       element: (
@@ -298,6 +303,7 @@ export function ViewerTopbar({
     },
     {
       id: 'freeze',
+      group: '3d',
       priority: is3D ? 2 : 13,
       widthPx: 30,
       element: (
@@ -321,6 +327,7 @@ export function ViewerTopbar({
     },
     {
       id: 'clip',
+      group: 'check',
       priority: 7,
       widthPx: 30,
       element: (
@@ -341,6 +348,7 @@ export function ViewerTopbar({
     },
     {
       id: 'falseColor',
+      group: 'check',
       priority: 6,
       widthPx: 30,
       element: (
@@ -361,6 +369,7 @@ export function ViewerTopbar({
     },
     {
       id: 'bypass',
+      group: 'check',
       priority: 8,
       widthPx: 30,
       element: (
@@ -381,6 +390,7 @@ export function ViewerTopbar({
     },
     {
       id: 'viewBg',
+      group: 'view',
       priority: 4,
       widthPx: 30,
       element: (
@@ -414,6 +424,7 @@ export function ViewerTopbar({
     },
     {
       id: 'shading',
+      group: '3d',
       priority: is3D ? 3 : 14,
       widthPx: 80,
       element: (
@@ -431,6 +442,7 @@ export function ViewerTopbar({
     },
     {
       id: 'lights',
+      group: '3d',
       priority: is3D ? 4 : 17,
       widthPx: 30,
       element: (
@@ -457,6 +469,7 @@ export function ViewerTopbar({
     },
     {
       id: 'cameraMode',
+      group: '3d',
       priority: is3D ? 5 : 15,
       widthPx: 52,
       element: (
@@ -479,6 +492,7 @@ export function ViewerTopbar({
     },
     {
       id: 'bookmarks',
+      group: '3d',
       priority: is3D ? 9 : 16,
       widthPx: 48,
       element: (
@@ -538,6 +552,7 @@ export function ViewerTopbar({
     const isUdim = udimInfo.sequenceKind === 'udim';
     rowAItems.push({
       id: 'udimToggle',
+      group: 'color',
       priority: 1,
       widthPx: 170,
       element: (
@@ -701,17 +716,23 @@ export function ViewerTopbar({
     },
   ];
 
+  rowAItems.sort((a, b) => GROUPS.indexOf(a.group ?? 'color') - GROUPS.indexOf(b.group ?? 'color'));
   const partA = partitionByPriority(rowAItems, rowAWidth);
   const partB = partitionByPriority(rowBItems, rowBWidth);
 
   return (
     <div data-ui="viewer-topbar" role="toolbar" aria-label="Viewer controls" className="org-vtopbar">
+      <div className="org-vtopbar__rows">
       <div ref={rowARef} className="org-vtopbar__row" data-row="a">
         <div className="org-vtopbar__row-items">
           {rowAItems
             .filter((it) => partA.visibleIds.has(it.id))
-            .map((it) => (
-              <div key={it.id} className="org-vtopbar__item">
+            .map((it, i, list) => (
+              <div
+                key={it.id}
+                className="org-vtopbar__item"
+                data-first={i > 0 && list[i - 1]?.group !== it.group ? 'true' : undefined}
+              >
                 {it.element}
               </div>
             ))}
@@ -736,6 +757,9 @@ export function ViewerTopbar({
       </div>
 
       <div ref={rowBRef} className="org-vtopbar__row org-vtopbar__row--color" data-row="b">
+        <div className="org-vtopbar__pen" title="Pen colour. Right-click the canvas for opacity and size">
+          <ColorPicker ariaLabel="Stroke color" value={strokeColor} onChange={setStrokeColor} />
+        </div>
         <div className="org-vtopbar__row-items">
           {rowBItems
             .filter((it) => partB.visibleIds.has(it.id))
@@ -763,49 +787,6 @@ export function ViewerTopbar({
           </Popover>
         )}
       </div>
-
-      {/* Row C: quick stroke settings (colour, opacity, size) */}
-      <div className="org-vtopbar__row org-vtopbar__row--stroke" data-row="c" aria-label="Stroke settings">
-        <div className="org-vtopbar__row-items">
-          <span className="org-vtopbar__clabel">Stroke</span>
-          <div className="org-vtopbar__stroke-color">
-            <ColorPicker ariaLabel="Stroke color" value={strokeColor} onChange={setStrokeColor} />
-          </div>
-          <div className="org-vtopbar__item org-vtopbar__item--grow">
-            <div className="org-vtopbar__color">
-              <span className="org-vtopbar__clabel">Opacity</span>
-              <Slider
-                ariaLabel="Stroke opacity slider"
-                valueDisplay="overlay"
-                value={Math.round(strokeOpacity * 100)}
-                baselineValue={100}
-                min={5}
-                max={100}
-                step={1}
-                mode="int"
-                unit="%"
-                onChange={(v) => setStrokeOpacity(v / 100)}
-              />
-            </div>
-          </div>
-          <div className="org-vtopbar__item org-vtopbar__item--grow">
-            <div className="org-vtopbar__color">
-              <span className="org-vtopbar__clabel">Size</span>
-              <Slider
-                ariaLabel="Stroke size slider"
-                valueDisplay="overlay"
-                value={strokeSize}
-                baselineValue={3}
-                min={1}
-                max={512}
-                logarithmic
-                mode="int"
-                unit=" px"
-                onChange={setStrokeSize}
-              />
-            </div>
-          </div>
-        </div>
       </div>
     </div>
   );

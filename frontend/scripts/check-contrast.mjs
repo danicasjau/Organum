@@ -21,6 +21,10 @@ function extractVars(selectorRegex) {
 const rootVars = extractVars(/:root,\s*\[data-theme=["']dark["']\]\s*\{([\s\S]*?)\n\s*\}/);
 const lightOverrides = extractVars(/\[data-theme=["']light["']\]\s*\{([\s\S]*?)\n\s*\}/);
 
+const ultra = extractVars(/\[data-skin='ultra'\]\s*\{([\s\S]*?)\n\s*\}/);
+const gDark = extractVars(/\[data-skin='g'\]\s*\{([\s\S]*?)\n\s*\}/);
+const gLight = extractVars(/\[data-skin='g'\]\[data-theme='light'\]\s*\{([\s\S]*?)\n\s*\}/);
+
 function resolveVar(name, map, depth = 0) {
   if (depth > 8) return name;
   const val = map[name];
@@ -120,6 +124,9 @@ let failed = false;
 for (const [themeName, themeMap] of [
   ['dark', rootVars],
   ['light', { ...rootVars, ...lightOverrides }],
+  ['ultra', { ...rootVars, ...ultra }],
+  ['g-dark', { ...rootVars, ...gDark }],
+  ['g-light', { ...rootVars, ...lightOverrides, ...gDark, ...gLight }],
 ]) {
   console.log(`\n=== Contrast Check (${themeName}) ===`);
   for (const [fgVar, bgVar, minRatio, label] of checks) {

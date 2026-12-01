@@ -84,6 +84,7 @@
   }
 
   .org-xbox {
+    border-radius: var(--radius-lg);
     display: flex;
     flex-direction: column;
     gap: var(--space-3);
@@ -93,6 +94,8 @@
   }
 
   .org-xlist {
+    overflow: hidden;
+    border-radius: var(--radius-lg);
     display: flex;
     flex-direction: column;
     border: 1px solid var(--border);
@@ -127,20 +130,36 @@
 
   .org-xcards {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(13em, 15em));
-    gap: var(--space-6);
+    grid-template-columns: repeat(auto-fill, minmax(20em, 1fr));
+    gap: var(--space-7);
+  }
+
+  .org-xcards[data-layout='list'] {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-2);
   }
 
   .org-xcard {
     position: relative;
     display: flex;
     flex-direction: column;
-    padding: 0;
+    max-width: 28em;
+    overflow: hidden;
     border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
     background: var(--surface-panel);
-    color: inherit;
-    font: inherit;
-    text-align: left;
+    box-shadow: var(--sh-plate);
+  }
+
+  .org-xcard[data-layout='list'] {
+    flex-direction: row;
+    align-items: center;
+    max-width: none;
+    padding-right: var(--space-3);
+  }
+
+  .org-xcard:hover {
+    border-color: var(--zone-accent);
   }
 
   .org-xcard[data-drop='true'] {
@@ -159,7 +178,19 @@
     cursor: pointer;
   }
 
+  .org-xcard__open:focus-visible {
+    outline-offset: calc(-1 * var(--focus-w));
+  }
+
+  .org-xcard[data-layout='list'] .org-xcard__open {
+    flex: 1;
+    flex-direction: row;
+    align-items: center;
+    min-width: 0;
+  }
+
   .org-xcard__cover {
+    position: relative;
     display: grid;
     place-items: center;
     aspect-ratio: 2 / 3; /* movie poster */
@@ -167,8 +198,15 @@
     border-bottom: var(--space-2) solid var(--dot);
     background: var(--dot);
     color: var(--text-on-fill);
-    font-size: 3em;
+    font-size: 4em;
     font-weight: 700;
+  }
+
+  .org-xcard[data-layout='list'] .org-xcard__cover {
+    flex: none;
+    width: 2.4em;
+    border-bottom: 0;
+    font-size: 1.6em;
   }
 
   .org-xcard__cover img {
@@ -177,17 +215,63 @@
     object-fit: cover;
   }
 
+  /* Project information over the cover, on hover or keyboard focus. */
+  .org-xcard__info {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+    gap: var(--space-2);
+    padding: var(--space-5);
+    background: var(--cover-shade);
+    font-size: var(--font-size);
+    font-weight: 400;
+    opacity: 0;
+    transition: opacity var(--motion-popover);
+  }
+
+  .org-xcard:hover .org-xcard__info,
+  .org-xcard__open:focus-visible .org-xcard__info {
+    opacity: 1;
+  }
+
+  .org-xcard__desc {
+    display: -webkit-box;
+    overflow: hidden;
+    font-size: var(--font-size-lg);
+    white-space: pre-line;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 8;
+  }
+
+  .org-xcard__path {
+    font-family: var(--font-mono);
+    font-size: var(--font-size-sm);
+    overflow-wrap: anywhere;
+  }
+
+  .org-xcard__title {
+    font-size: var(--font-size-lg);
+  }
+
+  .org-xcard__tools {
+    position: absolute;
+    top: var(--space-3);
+    right: var(--space-3);
+    display: flex;
+    gap: var(--space-1);
+  }
+
+  .org-xcard[data-layout='list'] .org-xcard__tools {
+    position: static;
+  }
+
   .org-xcard__body {
     display: flex;
     flex-direction: column;
     gap: var(--space-2);
     padding: var(--space-3) var(--space-4);
-  }
-
-  .org-xcard__actions {
-    display: flex;
-    gap: var(--space-2);
-    padding: 0 var(--space-4) var(--space-3);
   }
 
   .org-xfile-input {
@@ -213,5 +297,29 @@
   .org-xmatrix td[data-num='true'] {
     text-align: right;
     font-variant-numeric: tabular-nums;
+  }
+
+  .org-person {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+    min-width: 0;
+  }
+
+  .org-person__columns {
+    grid-template-columns: minmax(16em, 2fr) minmax(28em, 3fr);
+  }
+
+  .org-person__head {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    font-size: var(--font-size-lg);
+  }
+
+  .org-person__body {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
   }
 }

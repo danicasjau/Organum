@@ -17,9 +17,9 @@
 
   .org-depts__split {
     display: grid;
-    grid-template-columns: 3fr 2fr;
-    gap: var(--space-3);
-    min-height: 0;
+    grid-template-columns: repeat(auto-fit, minmax(22em, 1fr));
+    gap: var(--space-5);
+    align-items: start;
   }
 
   .org-depts__col {
@@ -30,8 +30,12 @@
   }
 
   .org-depts__col .org-sortable {
-    max-height: calc(var(--scene-tree-h) * 1.5);
+    max-height: calc(var(--scene-tree-h) * 3);
     overflow-y: auto;
+  }
+
+  .org-depts__detail {
+    gap: var(--space-3);
   }
 
   .org-depts__row {

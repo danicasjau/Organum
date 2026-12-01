@@ -101,7 +101,8 @@ export type IconName =
   | 'workload'
   | 'review'
   | 'conform'
-  | 'download';
+  | 'download'
+  | 'more';
 
 export const ICON_NAMES: ReadonlyArray<IconName> = [
   'search',
@@ -199,6 +200,7 @@ export const ICON_NAMES: ReadonlyArray<IconName> = [
   'review',
   'conform',
   'download',
+  'more',
 ];
 
 export interface IconProps {
@@ -307,6 +309,7 @@ const ICONS: Record<IconName, ReadonlyArray<IconPart>> = {
   'kanban': [{ d: 'M4 4h4.5v16H4ZM10 4h4v10h-4ZM15.5 4H20v13h-4.5Z' }],
   'workload': [{ d: 'M3.5 20.5h17' }, { d: 'M6 20.5v-6M10.5 20.5V8M15 20.5v-9M19.5 20.5V4' }],
   'review': [{ d: 'M3.5 4h17v12h-8l-4.5 4v-4h-4.5Z' }, { d: 'M8.5 10l2.5 2.5 4.5-4.5' }],
+  more: [{ d: 'M11 5h2v2h-2zM11 11h2v2h-2zM11 17h2v2h-2z' }],
   download: [{ d: 'M12 4.5V16' }, { d: 'M7 11l5 5 5-5' }, { d: 'M4 15v5h16v-5' }],
   'conform': [{ d: 'M3.5 6h17M3.5 12h17M3.5 18h17' }, { d: 'M7 4v4M14 10v4M10 16v4' }],
 };

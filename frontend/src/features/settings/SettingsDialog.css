@@ -18,6 +18,7 @@
   }
 
   .org-settings__section {
+    border-radius: var(--radius-lg);
     display: flex;
     flex-direction: column;
     gap: var(--space-2);

@@ -1,15 +1,11 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
-import type { ThemeMode } from '../../app/App';
 import {
   Badge,
-  Banner,
   Button,
   Checkbox,
   Icon,
   Inline,
-  RadioGroup,
-  RadioItem,
   Stack,
   Text,
   TextField,
@@ -19,7 +15,6 @@ import { apiClient, type LauncherItemIn } from '../../lib/api/client';
 import { errorText } from '../../lib/api/v04';
 import { activateProject } from '../project/projectMode';
 import { useProjectStore } from '../project/projectStore';
-import { DepartmentsSettings } from './DepartmentsSettings';
 import { FolderBrowserDialog } from './FolderBrowserDialog';
 import './SettingsDialog.css';
 
@@ -38,12 +33,8 @@ const EMPTY_PROJECTS: Awaited<ReturnType<typeof apiClient.listProjects>> = [];
 /** Sections rendered by the combined settings page. */
 export function SettingsContent({
   section,
-  theme,
-  onToggleTheme,
 }: {
-  section: 'all_projects' | 'departments' | 'applications' | 'detection' | 'appearance';
-  theme: ThemeMode;
-  onToggleTheme: () => void;
+  section: 'all_projects' | 'applications' | 'detection';
 }) {
   const queryClient = useQueryClient();
   const toast = useToast();
@@ -314,15 +305,6 @@ export function SettingsContent({
             </>
           )}
 
-          {settingsPage === 'departments' &&
-            (!activeProjectUuid ? (
-              <Banner severity="warning" title="No active project">
-                Create or open a project in the Project tab first.
-              </Banner>
-            ) : (
-              <DepartmentsSettings projectUuid={activeProjectUuid} />
-            ))}
-
           {settingsPage === 'applications' && (
             <div className="org-settings__section">
               <Text
@@ -468,21 +450,6 @@ export function SettingsContent({
                   Save Keywords
                 </Button>
               </Inline>
-            </div>
-          )}
-
-          {settingsPage === 'appearance' && (
-            <div className="org-settings__section">
-              <Text variant="accent">Theme</Text>
-              <RadioGroup
-                value={theme}
-                onChange={(val) => {
-                  if (val !== theme) onToggleTheme();
-                }}
-              >
-                <RadioItem value="dark" label="Dark (Default 2002 DCC Slate)" />
-                <RadioItem value="light" label="Light (Qt Fusion Slate)" />
-              </RadioGroup>
             </div>
           )}
         </div>

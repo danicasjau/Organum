@@ -51,7 +51,7 @@ export function MainShell({
           >
             <Icon name={theme === 'dark' ? 'sun' : 'moon'} size="lg" />
           </Button>
-          {auth?.project_uuid && <ShellUser />}
+          <ShellUser />
           <Button
             size="sm"
             variant="icon"

@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import {
   Badge,
   Banner,
@@ -43,7 +43,16 @@ export function validateShortCode(
  * drag-and-drop ordering (departments and their default tasks), search, delete with confirm.
  * "Delete" archives the department (data stays recoverable); archived ones can be restored.
  */
-export function DepartmentsSettings({ projectUuid }: { projectUuid: string }) {
+export function DepartmentsSettings({
+  projectUuid,
+  toolbarExtra,
+  renderDetail,
+}: {
+  projectUuid: string;
+  toolbarExtra?: ReactNode;
+  /** People and companies of the selected department, next to its default tasks. */
+  renderDetail?: (department: DepartmentOut) => ReactNode;
+}) {
   const queryClient = useQueryClient();
   const toast = useToast();
   const queryKey = ['departments', projectUuid];
@@ -192,6 +201,7 @@ export function DepartmentsSettings({ projectUuid }: { projectUuid: string }) {
           onChange={(e) => setSearch(e.target.value)}
         />
         <Checkbox label="Hide archived" checked={hideArchived} onChange={setHideArchived} />
+        {toolbarExtra}
       </div>
 
       <div className="org-depts__split">
@@ -333,6 +343,16 @@ export function DepartmentsSettings({ projectUuid }: { projectUuid: string }) {
             </Button>
           </form>
         </section>
+
+        {selected && renderDetail && (
+          <section
+            key={selected.id}
+            className="org-depts__col org-depts__detail"
+            aria-label={`People of ${selected.name}`}
+          >
+            {renderDetail(selected)}
+          </section>
+        )}
       </div>
 
       <ConfirmDialog

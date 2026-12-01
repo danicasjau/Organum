@@ -1,12 +1,56 @@
 @layer components {
   .org-vtopbar {
+    --ctl-h: var(--viewer-row-h);
+    --ctl-h-sm: var(--viewer-row-h);
+    --min-hit: var(--viewer-row-h);
+
     display: flex;
     flex-direction: column;
-    gap: var(--space-1);
-    padding: var(--space-1) var(--space-2);
+    gap: var(--space-half);
+    padding: var(--space-half) var(--space-2);
     border-bottom: 1px solid var(--border-dark);
     background: var(--surface-panel);
     flex-shrink: 0;
+    container: org-vtop / inline-size;
+  }
+
+  /* Wide viewer: both rows become one. */
+  @container org-vtop (min-width: 1150px) {
+    .org-vtopbar__rows {
+      flex-direction: row;
+      gap: var(--space-4);
+    }
+
+    .org-vtopbar__row {
+      flex: 1 1 0;
+      min-width: 0;
+    }
+  }
+
+  .org-vtopbar__rows {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-half);
+  }
+
+  .org-strokemenu {
+    width: calc(var(--popover-min-w) * 1.8);
+  }
+
+  .org-vtopbar__pen {
+    display: flex;
+    flex: none;
+    align-items: center;
+    padding-right: var(--space-1);
+  }
+
+  .org-vtopbar__pen .org-colorpicker__hex {
+    display: none;
+  }
+
+  .org-vtopbar__item[data-first='true'] {
+    padding-left: var(--space-2);
+    border-left: 1px solid var(--border);
   }
 
   .org-vtopbar__row {
@@ -83,24 +127,6 @@
     width: 100%;
     min-width: 0;
     flex-shrink: 1;
-  }
-
-  .org-vtopbar__row--stroke .org-vtopbar__row-items {
-    gap: var(--space-4);
-  }
-
-  .org-vtopbar__item--grow {
-    flex: 1 1 0;
-    min-width: 0;
-  }
-
-  .org-vtopbar__item--grow .org-vtopbar__color {
-    width: 100%;
-    min-width: 0;
-  }
-
-  .org-vtopbar__stroke-color {
-    flex-shrink: 0;
   }
 
   .org-vtopbar__overflow-item .org-vtopbar__color {

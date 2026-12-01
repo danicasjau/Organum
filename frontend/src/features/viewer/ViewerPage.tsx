@@ -40,6 +40,7 @@ import { InspectPopups } from './InspectPopups';
 import { InspectorPanel } from './InspectorPanel';
 import { LayerStrip, hasLayerStripContent } from './LayerStrip';
 import { ViewerToolStrip } from './ViewerToolStrip';
+import { StrokeMenu } from './StrokeMenu';
 import { ViewerTopbar, type UdimOverrideInfo } from './ViewerTopbar';
 import { getViewerModule } from './moduleRegistry';
 import { AnnotationNavigator } from './AnnotationNavigator';
@@ -79,6 +80,9 @@ const HOTKEY_ROWS = [
   { key: <Kbd>F2 / Backspace</Kbd>, action: 'Rename selected scenefile / Navigate up folder' },
   { key: <Kbd>?</Kbd>, action: 'Toggle this shortcuts dialog' },
 ];
+
+/** Media the pen draws on. */
+const PEN_KINDS = new Set(['image2d', 'udim', 'video', 'scene3d', 'document']);
 
 const EMPTY_PROJECTS: Awaited<ReturnType<typeof apiClient.listProjects>> = [];
 
@@ -794,7 +798,7 @@ export function ViewerPage({
               />
 
               <div className="org-viewer-viewport">
-                <div className="org-viewer-viewport-main">
+                <StrokeMenu enabled={PEN_KINDS.has(effectiveMediaKind)}>
                   {selectedFile && inspection && ViewerModule ? (
                     <Suspense fallback={<Spinner label="Loading viewer module" />}>
                       <ViewerModule
@@ -828,7 +832,7 @@ export function ViewerPage({
                       </Text>
                     </Stack>
                   )}
-                </div>
+                </StrokeMenu>
 
                 {selectedFile && inspection && hasLayerStripContent(selectedFile, inspection) && (
                   <LayerStrip

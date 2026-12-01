@@ -8,6 +8,7 @@ import {
   Checkbox,
   Dialog,
   NumberField,
+  Panel,
   PasswordField,
   SearchField,
   Select,
@@ -20,6 +21,7 @@ import { useAuthStore } from '../auth/authStore';
 import { RoleOverrideSelect } from '../project/MembersMatrix';
 import { useProjectCards } from '../project/projectMode';
 import '../project/project.css';
+import { PersonPermissions, PersonWork } from './PersonPanels';
 
 const ROLE_OPTIONS = Object.entries(ROLE_LABELS).map(([value, label]) => ({ value, label }));
 
@@ -63,10 +65,18 @@ function AccountDrawer({ row, onError }: { row: AccountRow; onError: (m: string)
       c.capabilities.includes('user.manage') && !row.projects.some((p) => p.project_uuid === c.uuid),
   );
   return (
-    <aside className="org-xbox" aria-label={`User ${row.display_name}`}>
+    <aside className="org-person" aria-label={`User ${row.display_name}`}>
+      <div className="org-person__head">
+        <Avatar username={row.username} fullName={row.display_name} avatarUrl={row.avatar_url} size={40} />
+        <strong>{row.display_name}</strong>
+        <Badge tone="accent">{roleLabel(row.role)}</Badge>
+        {!row.active && <Badge tone="warning">Disabled</Badge>}
+      </div>
       {ro && (
         <Banner severity="info">You can only edit people with less power than you.</Banner>
       )}
+      <Panel title="Account" collapsible>
+        <div className="org-person__body">
       <div className="org-xform">
         <Text>Name</Text>
         <TextField
@@ -143,7 +153,12 @@ function AccountDrawer({ row, onError }: { row: AccountRow; onError: (m: string)
           Reset password
         </Button>
       </div>
-      <Text variant="accent">Projects</Text>
+        </div>
+      </Panel>
+      <PersonPermissions row={row} />
+      <PersonWork row={row} />
+      <Panel title="Projects" collapsible>
+        <div className="org-person__body">
       {row.projects.map((p) => (
         <div key={p.project_uuid} className="org-xpage__bar">
           <Text>{p.title}</Text>
@@ -179,6 +194,8 @@ function AccountDrawer({ row, onError }: { row: AccountRow; onError: (m: string)
           }
         />
       )}
+        </div>
+      </Panel>
       <Dialog
         open={temp !== null}
         onOpenChange={(o) => !o && setTemp(null)}
@@ -282,7 +299,7 @@ function FormText({ label, value, set }: { label: string; value: string; set: (v
   );
 }
 
-/** Global users panel: one row per person, details in the drawer on the right. */
+/** One row per person; account, permissions, departments and time of the selected one on the right. */
 export function AccountsSection() {
   const toast = useToast();
   const queryClient = useQueryClient();
@@ -310,7 +327,7 @@ export function AccountsSection() {
         )}
       </div>
       {error && <Banner severity="danger">{errorText(error)}</Banner>}
-      <div className="org-xpage__columns">
+      <div className="org-xpage__columns org-person__columns">
         <div className="org-xlist">
           {rows.map((a) => (
             <button

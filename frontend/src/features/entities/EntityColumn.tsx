@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useVirtualizer } from '@tanstack/react-virtual';
-import { useMemo, useRef, useState, type MouseEvent } from 'react';
+import { useMemo, useRef, useState, type ComponentProps, type MouseEvent } from 'react';
 import {
   Badge,
   Button,
@@ -34,9 +34,8 @@ import {
 import { EntityLinkPickerDialog } from './EntityLinkDialogs';
 import { useInspectPopupStore } from '../viewer/inspectPopupStore';
 import './EntityColumn.css';
-import { v04, type FolderRow } from '../../lib/api/v04';
+import { cssColor, v04, type FolderRow } from '../../lib/api/v04';
 import { AccessDialog, type AccessTarget } from '../project/AccessDialog';
-import { ColorDot } from '../project/ShellExtras';
 import { ShareDialog } from '../share/ShareDialog';
 
 const NO_CAPS: ReadonlyArray<string> = [];
@@ -46,8 +45,24 @@ function FolderThumb({ project, row }: { project: string | null; row: FolderRow 
   return (
     <div className="org-ecol__thumb">
       {url ? <img src={url} alt="" /> : <Icon name="folder" size="lg" />}
-      {row?.color && <ColorDot color={row.color} />}
     </div>
+  );
+}
+
+/** A folder with a colour is painted with it. Forwards what the context menu needs. */
+function FolderCard({ color, ...rest }: ComponentProps<'div'> & { color?: string }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useCssVarRef(ref, '--folder-color', color ? cssColor(color) : 'transparent');
+  return (
+    <div
+      {...rest}
+      ref={ref}
+      role="option"
+      tabIndex={0}
+      aria-selected={false}
+      className="org-ecol__card org-ecol__card--folder"
+      data-colored={color ? 'true' : undefined}
+    />
   );
 }
 
@@ -628,11 +643,8 @@ export function EntityColumn({
                             : []),
                         ]}
                       >
-                        <div
-                          role="option"
-                          tabIndex={0}
-                          aria-selected={false}
-                          className="org-ecol__card org-ecol__card--folder"
+                        <FolderCard
+                          color={folderRows.get(item.relPath)?.color}
                           onDoubleClick={() => setCurrentFolder(item.relPath)}
                           onKeyDown={(e) => {
                             if (e.key === 'Enter') setCurrentFolder(item.relPath);
@@ -654,7 +666,7 @@ export function EntityColumn({
                               Double-click to open
                             </Text>
                           </div>
-                        </div>
+                        </FolderCard>
                       </ContextMenu>
                     ) : (
                       <EntityCard

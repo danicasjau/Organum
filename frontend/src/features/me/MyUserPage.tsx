@@ -404,12 +404,12 @@ function MeProfileColumn({
               Theme
             </Text>
             <Button size="sm" onClick={onToggleTheme}>
-              Current: {theme === 'dark' ? 'Dark' : 'Light'} (Switch)
+              Switch to {theme === 'dark' ? 'white' : 'dark'}
             </Button>
           </div>
           <div className="org-me-pref-row">
             <Text size="sm" variant="muted">
-              Density
+              Spacing
             </Text>
             <Select
               ariaLabel="UI Density"

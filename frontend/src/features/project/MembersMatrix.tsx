@@ -4,7 +4,7 @@ import { errorText, ROLE_LABELS, roleLabel, v04, type MemberRow, type ProjectCar
 import { useAuthStore } from '../auth/authStore';
 
 /** Permissions that can be switched off per person in one project. */
-const CAPS = ['comment', 'edit', 'share.create', 'cost.view', 'cost.edit', 'schedule.drag', 'folder.permissions', 'user.manage'];
+export const CAPS = ['comment', 'edit', 'share.create', 'cost.view', 'cost.edit', 'schedule.drag', 'folder.permissions', 'user.manage'];
 const OVERRIDES = Object.keys(ROLE_LABELS).filter((r) => r !== 'admin' && r !== 'executive_producer');
 
 export function RoleOverrideSelect({

@@ -39,6 +39,7 @@
     --modal-shade: rgba(0, 0, 0, 0.45);
     --popover-shade: rgba(0, 0, 0, 0.5);
     --scrim: rgba(0, 0, 0, 0.5);
+    --cover-shade: linear-gradient(180deg, rgba(0, 0, 0, 0.6) 0%, rgba(0, 0, 0, 0.92) 60%);
     --chart-grid: rgba(255, 255, 255, 0.05);
     --tooltip-bg: #1a1a1a;
     --switch-on-track: #24303c;
@@ -150,6 +151,7 @@
     --grid-line: #353535;
     --grid-line-strong: #454545;
     --bevel-light: #424242;
+    --soft-shade: rgba(0, 0, 0, 0.4);
     --border-control: #777777;
 
     --text-muted: var(--text-dim);
@@ -342,6 +344,7 @@
     --grid-line: #d6d1c7;
     --grid-line-strong: #c2bcb0;
     --bevel-light: #ffffff;
+    --soft-shade: rgba(40, 50, 80, 0.14);
     --border-control: #7a756b;
     /* Focus amber darkened on paper: #e8a33d is 1.7:1 on paper surfaces */
     --zone-focus: #a5680c;
@@ -529,7 +532,7 @@
     --tool-btn-size: 28px;
     --timebar-h: 28px;
     --audiostrip-h: 32px;
-    --viewer-row-h: 24px;
+    --viewer-row-h: 22px;
     --vt-ev-w: 190px;
     --vt-g-w: 170px;
     --vt-sat-w: 170px;
@@ -571,6 +574,7 @@
     --radius-xs: 1px;
     --radius-sm: 2px;
     --radius-md: 3px;
+    --radius-lg: 0px;
     --radius-1: 2px;
     --radius-2: 3px;
     --radius-max: 3px;
@@ -806,5 +810,180 @@
       --motion-switch: 0ms linear;
       --motion-popover: 0ms linear;
     }
+  }
+
+  /* ---- 5. Skins, corners and component styles (Settings > GUI) ----------
+     Attributes on <html>, set by app/guiPrefs.ts. Tokens only. ------------- */
+
+  /* Ultra dark: black, flat and neutral. */
+  [data-skin='ultra'] {
+    --bg-canvas: #000000;
+    --bg-app: #000000;
+    --bg-panel: #0a0a0b;
+    --bg-raised-top: #161618;
+    --bg-raised-bottom: #161618;
+    --bg-input: #050506;
+    --border: #26262a;
+    --hover: #1d1d20;
+    --selected: #16304d;
+    --text: #ededef;
+    --text-dim: #a0a0a8;
+    --text-off: #5c5c64;
+    --groove-dark: #1c1c1f;
+    --groove-light: transparent;
+    --etch: transparent;
+    --grid-line: #1c1c1f;
+    --grid-line-strong: #2e2e33;
+    --tooltip-bg: #161618;
+    --zone-management: #ff9f4a;
+    --zone-management-hover: #ffb36f;
+    --zone-management-tint: #2a1a0b;
+    --zone-production: #4da3ff;
+    --zone-production-hover: #78baff;
+    --zone-production-tint: #0c2138;
+    --zone-settings-tint: #161618;
+    --bevel-hover-bg: #1d1d20;
+    --vp-bg-gradient: linear-gradient(180deg, #141416 0%, #000000 100%);
+    --vp-grid-minor: #1c1c1f;
+    --vp-grid-major: #34343a;
+    --vp-grad-top: #141416;
+    --vp-grad-bottom: #000000;
+    --vp-checker-a: #060607;
+    --vp-checker-b: #101012;
+    --heat-0: #0e0e10;
+    --grain: none;
+  }
+
+  /* G: modern and rounded, dark and white. */
+  [data-skin='g'] {
+    --bg-canvas: #111318;
+    --bg-app: #14161c;
+    --bg-panel: #1b1e26;
+    --bg-raised-top: #262a35;
+    --bg-raised-bottom: #262a35;
+    --bg-input: #12141a;
+    --border: #323744;
+    --hover: #2c313d;
+    --selected: #283d63;
+    --text: #e6e9f0;
+    --text-dim: #a3aabb;
+    --text-off: #616878;
+    --groove-dark: #282c37;
+    --groove-light: transparent;
+    --etch: transparent;
+    --grid-line: #262a35;
+    --grid-line-strong: #3a4050;
+    --tooltip-bg: #262a35;
+    --zone-management: #ff9a5c;
+    --zone-management-hover: #ffb081;
+    --zone-management-tint: #3b291f;
+    --zone-production: #7aa8ff;
+    --zone-production-hover: #9bbeff;
+    --zone-production-tint: #22304d;
+    --zone-settings-tint: #262a35;
+    --bevel-hover-bg: #2c313d;
+    --border-control: #7d879c;
+    --grain: none;
+  }
+
+  [data-skin='g'][data-theme='light'] {
+    --bg-canvas: #e6eaf2;
+    --bg-app: #f3f5fa;
+    --bg-panel: #ffffff;
+    --bg-raised-top: #eef1f8;
+    --bg-raised-bottom: #eef1f8;
+    --bg-input: #f3f5fa;
+    --border: #d5dbe8;
+    --hover: #e6ebf5;
+    --selected: #d3e2ff;
+    --text: #1d2230;
+    --text-dim: #565e70;
+    --text-off: #9aa2b3;
+    --groove-dark: #e2e7f1;
+    --grid-line: #e2e7f1;
+    --grid-line-strong: #c9d1e0;
+    --tooltip-bg: #1d2230;
+    --zone-management: #c85a14;
+    --zone-management-hover: #a94a0e;
+    --zone-management-tint: #ffe6d6;
+    --zone-production: #2f6bea;
+    --zone-production-hover: #2457c4;
+    --zone-production-tint: #dfe9ff;
+    --zone-settings-tint: #eef1f8;
+    --bevel-hover-bg: #e6ebf5;
+    --border-control: #6f7890;
+  }
+
+  [data-corners='square'] {
+    --radius-xs: 1px;
+    --radius-sm: 2px;
+    --radius-md: 3px;
+    --radius-lg: 0px;
+    --radius-1: 2px;
+    --radius-2: 3px;
+    --radius-max: 3px;
+    --radius-tile: 1px;
+    --radius-well: 1px;
+  }
+
+  [data-corners='soft'] {
+    --radius-xs: 3px;
+    --radius-sm: 5px;
+    --radius-md: 8px;
+    --radius-lg: 8px;
+    --radius-1: 5px;
+    --radius-2: 8px;
+    --radius-max: 8px;
+    --radius-tile: 5px;
+    --radius-well: 4px;
+  }
+
+  [data-corners='round'] {
+    --radius-xs: 5px;
+    --radius-sm: 10px;
+    --radius-md: 14px;
+    --radius-lg: 18px;
+    --radius-1: 10px;
+    --radius-2: 14px;
+    --radius-max: 18px;
+    --radius-tile: 10px;
+    --radius-well: 6px;
+  }
+
+  /* Composite recipes are re-declared on [data-zone], so they are overridden there too. */
+  [data-controls='flat'],
+  [data-controls='flat'] [data-zone] {
+    --sh-raised: 0 0 0 0 transparent;
+    --sh-raised-hover: 0 0 0 0 transparent;
+    --sh-inset: 0 0 0 0 transparent;
+    --sh-pressed: 0 0 0 0 transparent;
+    --sh-plate: 0 0 0 0 transparent;
+    --sh-groove: 0 0 0 0 transparent;
+    --sh-bevel: 0 0 0 0 transparent;
+    --bg-raised: var(--bg-raised-top);
+  }
+
+  [data-controls='soft'],
+  [data-controls='soft'] [data-zone] {
+    --sh-raised: 0 1px 2px var(--soft-shade);
+    --sh-raised-hover: 0 2px 6px var(--soft-shade);
+    --sh-inset: 0 0 0 0 transparent;
+    --sh-pressed: 0 0 0 0 transparent;
+    --sh-plate: 0 1px 3px var(--soft-shade);
+    --sh-groove: 0 0 0 0 transparent;
+    --sh-bevel: 0 1px 2px var(--soft-shade);
+    --bg-raised: var(--bg-raised-top);
+  }
+
+  [data-controls='outline'],
+  [data-controls='outline'] [data-zone] {
+    --sh-raised: 0 0 0 0 transparent;
+    --sh-raised-hover: inset 0 0 0 1px var(--border-control);
+    --sh-inset: 0 0 0 0 transparent;
+    --sh-pressed: 0 0 0 0 transparent;
+    --sh-plate: 0 0 0 0 transparent;
+    --sh-groove: 0 0 0 0 transparent;
+    --sh-bevel: 0 0 0 0 transparent;
+    --bg-raised: var(--bg-panel);
   }
 }

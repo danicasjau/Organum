@@ -134,6 +134,26 @@
     color: var(--btn-accent);
   }
 
+  /* Without bevels, a pressed key is told by its colour. */
+  :is([data-controls='flat'], [data-controls='soft'], [data-controls='outline']) .org-btn[data-selected='true']:not(:disabled) {
+    border-color: var(--zone-accent);
+    background: var(--zone-accent-tint);
+  }
+
+  /* Soft and outline component styles (Settings > GUI) */
+  [data-controls='soft'] .org-btn:is([data-variant='primary'], [data-variant='approve'], [data-variant='success'], [data-variant='changes'], [data-variant='reject'], [data-variant='danger'], [data-variant='hold']):not(:disabled) {
+    --btn-accent-line: 0 0 0 0 transparent;
+
+    border-color: var(--btn-accent);
+    background: color-mix(in srgb, var(--btn-accent) 20%, var(--bg-panel));
+  }
+
+  [data-controls='outline'] .org-btn:is([data-variant='primary'], [data-variant='approve'], [data-variant='success'], [data-variant='changes'], [data-variant='reject'], [data-variant='danger'], [data-variant='hold']):not(:disabled) {
+    --btn-accent-line: 0 0 0 0 transparent;
+
+    border-color: var(--btn-accent);
+  }
+
   /* Hover: lighten by a hair, deepen shadow a hair; no colour jumps */
   .org-btn:hover:not(:disabled),
   .org-btn[data-force-state='hover']:not(:disabled) {

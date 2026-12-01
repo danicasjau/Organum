@@ -120,6 +120,12 @@
     transform: translateY(var(--press-y));
   }
 
+  :is([data-controls='flat'], [data-controls='soft'], [data-controls='outline']) .org-segmented__item[data-selected='true'] {
+    border-color: var(--zone-accent);
+    background: var(--zone-accent-tint);
+    transform: none;
+  }
+
   .org-segmented__item:disabled {
     color: var(--text-off);
     cursor: not-allowed;

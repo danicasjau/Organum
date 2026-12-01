@@ -1,7 +1,7 @@
 import * as DialogPrimitive from '@radix-ui/react-dialog';
 import * as PopoverPrimitive from '@radix-ui/react-popover';
 import * as TooltipPrimitive from '@radix-ui/react-tooltip';
-import type { ReactNode } from 'react';
+import { useRef, type ReactNode } from 'react';
 import { Button } from '../Button/Button';
 import { Icon } from '../Icon/Icon';
 import { Kbd } from '../Typography/Typography';
@@ -50,6 +50,40 @@ export function Popover({
       <PopoverPrimitive.Trigger asChild>{trigger}</PopoverPrimitive.Trigger>
       <PopoverPrimitive.Portal>
         <PopoverPrimitive.Content align="start" sideOffset={4} className="org-popover">
+          {children}
+        </PopoverPrimitive.Content>
+      </PopoverPrimitive.Portal>
+    </PopoverPrimitive.Root>
+  );
+}
+
+/** Popover opened at a point of the screen (right click). Closed while `at` is null. */
+export function PointPopover({
+  at,
+  onClose,
+  label,
+  children,
+}: {
+  at: { x: number; y: number } | null;
+  onClose: () => void;
+  label: string;
+  children: ReactNode;
+}) {
+  const anchor = useRef({ getBoundingClientRect: () => new DOMRect() });
+  if (at) anchor.current.getBoundingClientRect = () => new DOMRect(at.x, at.y, 0, 0);
+  return (
+    <PopoverPrimitive.Root open={at !== null} onOpenChange={(o) => !o && onClose()}>
+      <PopoverPrimitive.Anchor virtualRef={anchor} />
+      <PopoverPrimitive.Portal>
+        <PopoverPrimitive.Content
+          key={at ? `${at.x},${at.y}` : 'closed'}
+          align="start"
+          sideOffset={4}
+          collisionPadding={8}
+          aria-label={label}
+          className="org-popover"
+          onContextMenu={(e) => e.preventDefault()}
+        >
           {children}
         </PopoverPrimitive.Content>
       </PopoverPrimitive.Portal>
