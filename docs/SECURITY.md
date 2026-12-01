@@ -3,7 +3,7 @@
 ## Password Storage & Policy
 - **Hashing:** Argon2id (`argon2-cffi`, type `ID`) with per-hash cryptographic salt. Unknown-username logins run a constant-time dummy Argon2id verification to mitigate user enumeration timing leaks.
 - **Policy:** Minimum 10 characters (max 256), cannot match the username (case-insensitive), and checked against a bundled common-password blocklist.
-- **Accounts are global** (`data/app.db`), see [V04.md](V04.md). A fresh installation seeds one `admin` with the password in `ORGANUM_INITIAL_ADMIN_PASSWORD`; there is no default password. It has `must_change_password=true` and `has_initial_password=true`. The initial password is never logged or stored in plaintext.
+- **Accounts are global** (`data/app.db`), see [V04.md](V04.md). A fresh installation seeds one `admin` with the password in `ORGANUM_INITIAL_ADMIN_PASSWORD`; there is no default password. It has `must_change_password=true` and `has_initial_password=true`. While that flag remains set, startup applies the configured initial password, so changing the setting and restarting can recover access. The initial password is never logged or stored in plaintext.
 - **Non-Loopback Startup Guard:** If `ORGANUM_BIND_HOST` is non-loopback (`0.0.0.0`, LAN IP, etc.) while any active account in any known project still has `has_initial_password=true`, the server refuses to start.
 
 ## Sessions, CSRF & Origin Validation

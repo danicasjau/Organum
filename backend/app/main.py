@@ -23,7 +23,7 @@ from app.db.session import create_engine_and_sessionmaker, ensure_sqlite_parent_
 from app.formats.registry import build_default_registry
 from app.jobs.inprocess import InProcessRunner
 from app.models.app_db import KnownProject
-from app.services.auth_service import verify_startup_security
+from app.services.auth_service import sync_initial_admin_password, verify_startup_security
 
 
 async def _periodic(cfg: Settings, sessions: Any, registry: ProjectRegistry) -> None:
@@ -73,6 +73,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             await project_registry.adopt_all(adopt_db)
 
         async with app_session_factory() as sec_db:
+            await sync_initial_admin_password(cfg, sec_db)
             await verify_startup_security(cfg, sec_db)
         periodic = (
             asyncio.create_task(_periodic(cfg, app_session_factory, project_registry))
