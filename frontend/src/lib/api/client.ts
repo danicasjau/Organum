@@ -35,7 +35,9 @@ export type AnnotationCreate = components['schemas']['AnnotationCreate'];
 export type AnnotationUpdate = components['schemas']['AnnotationUpdate'];
 export type ColorspaceListResponse = components['schemas']['ColorspaceListResponse'];
 export type LutResponse = components['schemas']['LutResponse'];
-export type BootstrapInfoOut = components['schemas']['BootstrapInfoOut'];
+export type BootstrapInfoOut = components['schemas']['BootstrapInfoOut'] & {
+  setup_required: boolean;
+};
 export type AuthMeOut = components['schemas']['AuthMeOut'];
 export type UserOut = components['schemas']['UserOut'];
 export type UserCreateRequest = components['schemas']['UserCreateRequest'];
@@ -358,6 +360,15 @@ export const apiClient = {
 
   // Auth & security
   getBootstrapInfo: () => apiFetch<BootstrapInfoOut>('/api/v1/auth/bootstrap'),
+  createInitialAccount: (payload: {
+    username: string;
+    password: string;
+    display_name?: string;
+  }) =>
+    apiFetch<void>('/api/v1/auth/setup', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
   getAuthMe: () => apiFetch<AuthMeOut>('/api/v1/auth/me'),
   login: (projectUuid: string, username: string, password: string) =>
     apiFetch<AuthMeOut>(`/api/v1/projects/${encodeURIComponent(projectUuid)}/auth/login`, {

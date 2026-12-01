@@ -13,7 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.deps import get_app_db, get_project_registry, get_settings_dep
 from app.core.errors import AppError, NotFoundError
-from app.core.project_registry import ProjectRegistry
+from app.core.project_registry import ProjectContext, ProjectRegistry
 from app.core.security import (
     AccountAuth,
     check_origin,
@@ -24,6 +24,7 @@ from app.core.security import (
 )
 from app.core.settings import Settings
 from app.models.app_db import KnownProject, Launcher, UiPref
+from app.models.identity import Account, ProjectMember
 from app.schemas.api import (
     AutodetectedLauncherOut,
     FsBrowseResponse,
@@ -36,7 +37,11 @@ from app.schemas.api import (
     UiPrefOut,
     UiPrefPutRequest,
 )
-from app.services.identity_service import accessible_projects, default_departments
+from app.services.identity_service import (
+    accessible_projects,
+    default_departments,
+    ensure_local_user,
+)
 from app.services.launcher_service import autodetect_launchers, is_loopback_client
 from app.services.permissions import AuthContext
 
@@ -79,6 +84,7 @@ async def create_new_project(
     auth: Annotated[AuthContext | None, Depends(get_optional_auth)] = None,
 ) -> KnownProjectOut:
     check_origin(request, settings)
+    first_project = not await _has_valid_projects(app_db)
     await _require_admin_unless_bootstrapping(app_db, auth, "create projects")
     ctx = await registry.create_project(
         app_db,
@@ -89,6 +95,8 @@ async def create_new_project(
         if "starter_departments" in payload.model_fields_set
         else (await default_departments(app_db) or payload.starter_departments),
     )
+    if first_project:
+        await _attach_initial_admin(app_db, ctx.uuid, ctx)
     known = await app_db.get(KnownProject, ctx.uuid)
     assert known is not None
     return _to_known_out(known)
@@ -97,13 +105,48 @@ async def create_new_project(
 async def _require_admin_unless_bootstrapping(
     app_db: AsyncSession, auth: AuthContext | None, action: str
 ) -> None:
-    """Allow anonymous access only while no usable project exists (first run)."""
+    """Allow first-project setup only after the initial administrator has been created."""
     if not await _has_valid_projects(app_db):
+        has_accounts = (await app_db.execute(select(Account.id).limit(1))).first() is not None
+        if not has_accounts:
+            raise AppError(
+                "setup_required",
+                "Create the initial administrator before setting up a project",
+                status_code=403,
+            )
         return
     if auth is None:
         raise AppError("unauthorized", f"Authentication required to {action}", status_code=401)
     if not auth.is_super:
         raise AppError("forbidden", f"Only administrators can {action}", status_code=403)
+
+
+async def _attach_initial_admin(
+    app_db: AsyncSession, project_uuid: str, ctx: ProjectContext
+) -> None:
+    account = (
+        await app_db.execute(
+            select(Account).where(Account.role == "admin").order_by(Account.created_at).limit(1)
+        )
+    ).scalar_one_or_none()
+    if account is None:
+        raise AppError(
+            "setup_required",
+            "The initial administrator account could not be found",
+            status_code=409,
+        )
+    member = await app_db.get(ProjectMember, (project_uuid, account.id))
+    if member is None:
+        member = ProjectMember(
+            project_uuid=project_uuid,
+            account_id=account.id,
+            extra_permissions={},
+        )
+        app_db.add(member)
+    async with ctx.session_factory() as project_db:
+        await ensure_local_user(project_db, account, member)
+        await project_db.commit()
+    await app_db.commit()
 
 
 @router.post("/projects/open", response_model=KnownProjectOut)
@@ -116,9 +159,12 @@ async def open_existing_project(
     auth: Annotated[AuthContext | None, Depends(get_optional_auth)] = None,
 ) -> KnownProjectOut:
     check_origin(request, settings)
+    first_project = not await _has_valid_projects(app_db)
     # First run with only stale entries: "locate" an existing project folder anonymously.
     await _require_admin_unless_bootstrapping(app_db, auth, "open projects")
     ctx, _ = await registry.open_project(app_db, Path(payload.path))
+    if first_project:
+        await _attach_initial_admin(app_db, ctx.uuid, ctx)
     known = await app_db.get(KnownProject, ctx.uuid)
     assert known is not None
     return _to_known_out(known)

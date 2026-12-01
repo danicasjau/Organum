@@ -37,6 +37,8 @@ export function LoginPage({
 
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
+  const [displayName, setDisplayName] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
   const [remember, setRemember] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [searchParams, setSearchParams] = useSearchParams();
@@ -91,6 +93,29 @@ export function LoginPage({
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Sign-in failed');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleCreateInitialAccount = async (e: FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    if (password !== confirmPassword) {
+      setError('Passwords do not match.');
+      return;
+    }
+    setSubmitting(true);
+    try {
+      await apiClient.createInitialAccount({
+        username: username.trim(),
+        display_name: displayName.trim() || username.trim(),
+        password,
+      });
+      await refreshBootstrap();
+      setNotice('Administrator account created. Continue by creating or locating a project.');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Account setup failed');
     } finally {
       setSubmitting(false);
     }
@@ -160,10 +185,28 @@ export function LoginPage({
         path: projPath.trim(),
         starter_departments: depts,
       });
-      await refreshBootstrap();
-      setNotice(`Project '${created.name}' is ready. Sign in to continue.`);
-      setUsername('admin');
-      setPassword('');
+      if (password) {
+        try {
+          const me = await v04.login(username.trim(), password, false);
+          setAuth(me);
+          navigate('/projects', { replace: true });
+          void refreshBootstrap().catch((err: unknown) => {
+            console.error('Unable to refresh first-run status after sign-in', err);
+          });
+        } catch (err) {
+          await refreshBootstrap();
+          setNotice(`Project '${created.name}' is ready.`);
+          setError(
+            err instanceof Error
+              ? `Project created, but automatic sign-in failed: ${err.message}`
+              : 'Project created, but automatic sign-in failed.',
+          );
+        }
+      } else {
+        await refreshBootstrap();
+        setNotice(`Project '${created.name}' is ready. Sign in to continue.`);
+        setUsername('admin');
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Project creation failed');
     } finally {
@@ -187,6 +230,7 @@ export function LoginPage({
   };
 
   const isBootstrapMode = Boolean(bootstrap?.bootstrap_allowed);
+  const setupRequired = Boolean(bootstrap?.setup_required);
   const staleProjects = bootstrap?.stale_projects ?? [];
 
   return (
@@ -212,6 +256,8 @@ export function LoginPage({
             title={
               bootError
                 ? 'Server Unreachable'
+                : setupRequired
+                  ? 'Initialize ORGANUM'
                 : isBootstrapMode
                   ? 'Create Project'
                   : 'Sign In — ORGANUM'
@@ -238,6 +284,10 @@ export function LoginPage({
 
               {bootError ? null : !bootstrap ? (
                 <Text size="sm" variant="muted">Checking server…</Text>
+              ) : setupRequired ? (
+                <Text size="sm" variant="muted">
+                  Create the first administrator account to initialize this installation.
+                </Text>
               ) : isBootstrapMode ? (
                 <form
                   onSubmit={handleCreateFirstProject}
@@ -267,9 +317,8 @@ export function LoginPage({
                       </Banner>
                     )}
                     <Banner severity="info">
-                      No projects exist yet. Create the first project to seed the initial
-                      administrator account (<code>admin</code>) with the password set in
-                      <code> ORGANUM_INITIAL_ADMIN_PASSWORD</code>. You will sign in right after.
+                      No projects exist yet. Create your first project to finish setting up
+                      ORGANUM. You will be signed in automatically.
                     </Banner>
                     <label className="org-auth-field">
                       <Text size="sm" variant="muted">Project Name</Text>
@@ -381,6 +430,72 @@ export function LoginPage({
           </Panel>
         </div>
       </main>
+
+      <Dialog
+        open={setupRequired}
+        onOpenChange={() => undefined}
+        title="Create your administrator account"
+      >
+        <form onSubmit={handleCreateInitialAccount} className="org-auth-form" data-ui="initial-account-setup">
+          <Stack gap="2">
+            <Text size="sm" variant="muted">
+              This account will be the administrator for your ORGANUM installation. No account
+              will be created until you submit this form.
+            </Text>
+            {error && <Banner severity="danger">{error}</Banner>}
+            <label className="org-auth-field">
+              <Text size="sm" variant="muted">Username</Text>
+              <TextField
+                value={username}
+                onChange={(e) => setUsername(e.target.value)}
+                autoComplete="username"
+                required
+                minLength={2}
+                maxLength={64}
+              />
+            </label>
+            <label className="org-auth-field">
+              <Text size="sm" variant="muted">Full name</Text>
+              <TextField
+                value={displayName}
+                onChange={(e) => setDisplayName(e.target.value)}
+                autoComplete="name"
+                maxLength={128}
+                placeholder="Administrator"
+              />
+            </label>
+            <label className="org-auth-field">
+              <Text size="sm" variant="muted">Password (at least 10 characters)</Text>
+              <TextField
+                type="password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                autoComplete="new-password"
+                required
+                minLength={10}
+                maxLength={256}
+              />
+            </label>
+            <label className="org-auth-field">
+              <Text size="sm" variant="muted">Confirm password</Text>
+              <TextField
+                type="password"
+                value={confirmPassword}
+                onChange={(e) => setConfirmPassword(e.target.value)}
+                autoComplete="new-password"
+                required
+                minLength={10}
+                maxLength={256}
+              />
+            </label>
+            <div className="org-auth-actions">
+              <Button type="submit" size="sm" variant="primary" disabled={submitting}>
+                {submitting ? 'Creating account...' : 'Create Administrator'}
+              </Button>
+            </div>
+          </Stack>
+        </form>
+      </Dialog>
 
       <Dialog
         open={browseOpen}

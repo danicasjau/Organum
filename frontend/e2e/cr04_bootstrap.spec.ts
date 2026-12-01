@@ -1,7 +1,7 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, test, type Page } from '@playwright/test';
-import { EMPTY_ROOT, INITIAL_ADMIN_PASSWORD } from './bootstrapRoot';
+import { EMPTY_ROOT } from './bootstrapRoot';
 
 // Runs only through playwright.bootstrap.config.ts (fresh, empty data root).
 const SCREENSHOTS_DIR = path.resolve(
@@ -20,9 +20,18 @@ async function signIn(page: Page, password: string): Promise<void> {
   await expect(page.locator('[data-ui="main-shell"], [data-ui="app-shell"]')).toBeVisible({ timeout: 15000 });
 }
 
-test('fresh empty root: create project before sign-in, then sign in as admin', async ({ page }) => {
+test('fresh empty root: create an administrator, then continue without a login screen', async ({ page }) => {
   await page.goto('/');
   await expect(page).toHaveURL(/\/login/);
+  const setup = page.locator('[data-ui="initial-account-setup"]');
+  await expect(setup).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Sign In' })).toHaveCount(0);
+  await page.getByLabel('Username').fill('admin');
+  await page.getByLabel('Full name').fill('First Administrator');
+  await page.getByLabel('Password (at least 10 characters)').fill(NEW_PASSWORD);
+  await page.getByLabel('Confirm password').fill(NEW_PASSWORD);
+  await page.getByRole('button', { name: 'Create Administrator' }).click();
+
   const form = page.locator('[data-ui="bootstrap-create-project"]');
   await expect(form).toBeVisible();
   await expect(page.getByRole('button', { name: 'Sign In' })).toHaveCount(0);
@@ -32,19 +41,6 @@ test('fresh empty root: create project before sign-in, then sign in as admin', a
   await form.getByPlaceholder(/MyShow/).fill(path.join(EMPTY_ROOT, 'FreshShow'));
   await form.getByRole('button', { name: 'Create Project' }).click();
 
-  await expect(page.getByRole('button', { name: 'Sign In' })).toBeVisible();
-  await expect(page.getByText("Project 'Fresh Show' is ready")).toBeVisible();
-  await expect(page.getByLabel('Username')).toHaveValue('admin');
-  await page.getByLabel('Password').fill(INITIAL_ADMIN_PASSWORD);
-  await page.getByRole('button', { name: 'Sign In' }).click();
-
-  // Seeded admin must change the initial password first.
-  await expect(page.getByText('Password Change Required')).toBeVisible();
-  await page.getByLabel('Current Password').fill(INITIAL_ADMIN_PASSWORD);
-  await page.getByLabel('New Password', { exact: true }).fill(NEW_PASSWORD);
-  await page.getByLabel('Confirm New Password', { exact: true }).fill(NEW_PASSWORD);
-  await page.getByRole('button', { name: 'Set Password' }).click();
-  await expect(page.getByText('Password Change Required')).toHaveCount(0, { timeout: 10000 });
   await expect(page.locator('[data-ui="main-shell"], [data-ui="app-shell"]')).toBeVisible();
 });
 

@@ -8,6 +8,7 @@ from typing import Annotated, Any
 from fastapi import APIRouter, BackgroundTasks, Depends, Request, Response
 from pydantic import BaseModel
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.deps import get_app_db, get_project_registry, get_settings_dep
@@ -23,11 +24,12 @@ from app.core.security import (
 )
 from app.core.settings import Settings
 from app.models.app_db import KnownProject
-from app.models.identity import Account, AccountSession
+from app.models.identity import Account, AccountSession, AppSetting
 from app.schemas.api import (
     AuthMeOut,
     BootstrapInfoOut,
     ChangePasswordRequest,
+    InitialSetupRequest,
     LoginProjectOption,
     LoginRequest,
     StaleProjectOut,
@@ -344,9 +346,63 @@ async def auth_bootstrap_info(
         else:
             stale.append(StaleProjectOut(uuid=r.uuid, name=r.name, path=r.path))
     allowed = not valid
+    has_accounts = (await app_db.execute(select(Account.id).limit(1))).first() is not None
     return BootstrapInfoOut(
-        bootstrap_allowed=allowed, projects=[], stale_projects=stale if allowed else []
+        bootstrap_allowed=allowed,
+        setup_required=allowed and not has_accounts,
+        projects=[],
+        stale_projects=stale if allowed else [],
     )
+
+
+@global_auth_router.post("/setup", status_code=204)
+async def create_initial_account(
+    payload: InitialSetupRequest,
+    request: Request,
+    app_db: Annotated[AsyncSession, Depends(get_app_db)],
+    settings: Annotated[Settings, Depends(get_settings_dep)],
+) -> Response:
+    """Create the first administrator only while the installation has no projects or accounts."""
+    check_origin(request, settings)
+    username = payload.username.strip()
+    if len(username) < 2 or len(username) > 64 or " " in username:
+        raise AppError(
+            "invalid_username", "Username must be 2-64 characters without spaces", status_code=400
+        )
+    display_name = (payload.display_name or "").strip() or username
+    if len(display_name) > 128:
+        raise AppError("invalid_name", "Name must not exceed 128 characters", status_code=400)
+    validate_password(payload.password, username)
+
+    has_accounts = (await app_db.execute(select(Account.id).limit(1))).first() is not None
+    known_projects = (await app_db.execute(select(KnownProject))).scalars().all()
+    has_projects = any(
+        (Path(project.path) / "00_Pipeline" / "project.json").is_file()
+        for project in known_projects
+    )
+    setup_marker = await app_db.get(AppSetting, "initial_setup_complete")
+    if has_accounts or has_projects or setup_marker is not None:
+        raise AppError("setup_complete", "Initial account setup is no longer available", 409)
+
+    app_db.add(AppSetting(key="initial_setup_complete", value=True))
+    app_db.add(
+        Account(
+            username=username,
+            password_hash=hash_password(payload.password),
+            display_name=display_name,
+            role="admin",
+            power=100,
+            active=True,
+        )
+    )
+    try:
+        await app_db.commit()
+    except IntegrityError as exc:
+        await app_db.rollback()
+        raise AppError(
+            "setup_complete", "Initial account setup is no longer available", 409
+        ) from exc
+    return Response(status_code=204)
 
 
 @global_auth_router.post("/login", response_model=AuthMeOut)

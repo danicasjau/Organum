@@ -12,7 +12,6 @@ from app.core.settings import Settings
 from app.main import create_app
 from app.services.auth_service import reset_lockouts
 from tests.conftest import (
-    TEST_ADMIN_PASSWORD,
     attach_csrf_hook,
     login_client,
     make_entity_product_dir,
@@ -32,64 +31,46 @@ async def _new_authed_client(
 
 
 @pytest.mark.asyncio
-async def test_startup_refuses_non_loopback_with_initial_password(tmp_path: Path) -> None:
+async def test_first_run_does_not_seed_an_account_from_environment(tmp_path: Path) -> None:
     reset_lockouts()
     app_db = tmp_path / "app.db"
     proj_root = tmp_path / "proj_sec"
 
-    # Bootstrap on loopback first (creates project with admin having initial password)
-    loopback_cfg = Settings(
-        app_db_url=f"sqlite+aiosqlite:///{app_db.as_posix()}",
-        demo_project_path=tmp_path / "absent",
-        auto_scan_on_startup=False,
-        bind_host="127.0.0.1",
-    )
-    app1 = create_app(loopback_cfg)
-    async with (
-        app1.router.lifespan_context(app1),
-        AsyncClient(transport=ASGITransport(app=app1), base_url="http://test") as client,
-    ):
-        attach_csrf_hook(client)
-        r = await client.post("/api/v1/projects", json={"path": str(proj_root), "name": "SecProj"})
-        assert r.status_code == 201
-        proj_uuid = str(r.json()["uuid"])
-
-    # Starting on non-loopback while admin still has initial password must raise
-    lan_cfg = Settings(
+    cfg = Settings(
         app_db_url=f"sqlite+aiosqlite:///{app_db.as_posix()}",
         demo_project_path=tmp_path / "absent",
         auto_scan_on_startup=False,
         bind_host="0.0.0.0",
+        initial_admin_password="EnvironmentPassword123!",
     )
-    app2 = create_app(lan_cfg)
-    with pytest.raises(RuntimeError, match="initial password"):
-        async with app2.router.lifespan_context(app2):
-            pass
-
-    # After changing initial password on loopback, non-loopback start succeeds
-    app3 = create_app(loopback_cfg)
+    app = create_app(cfg)
     async with (
-        app3.router.lifespan_context(app3),
-        AsyncClient(transport=ASGITransport(app=app3), base_url="http://test") as client,
+        app.router.lifespan_context(app),
+        AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client,
     ):
         attach_csrf_hook(client)
-        await login_client(client, proj_uuid, "admin", loopback_cfg.initial_admin_password)
-        ch = await client.post(
-            f"/api/v1/projects/{proj_uuid}/auth/change-password",
-            json={
-                "current_password": loopback_cfg.initial_admin_password,
-                "new_password": TEST_ADMIN_PASSWORD,
-            },
+        boot = (await client.get("/api/v1/auth/bootstrap")).json()
+        assert boot["setup_required"] is True
+        denied = await client.post(
+            "/api/v1/projects", json={"path": str(proj_root), "name": "SecProj"}
         )
-        assert ch.status_code == 200
-
-    app4 = create_app(lan_cfg)
-    async with app4.router.lifespan_context(app4):
-        pass
+        assert denied.status_code == 403
+        setup = await client.post(
+            "/api/v1/auth/setup",
+            json={"username": "admin", "password": STRONG_PW},
+        )
+        assert setup.status_code == 204, setup.text
+        created = await client.post(
+            "/api/v1/projects", json={"path": str(proj_root), "name": "SecProj"}
+        )
+        assert created.status_code == 201, created.text
+        project_uuid = str(created.json()["uuid"])
+        me = await login_client(client, project_uuid, "admin", STRONG_PW)
+        assert me["user"]["must_change_password"] is False
 
 
 @pytest.mark.asyncio
-async def test_startup_applies_configured_password_to_unchanged_initial_admin(
+async def test_user_chosen_initial_password_is_not_overwritten_on_restart(
     tmp_path: Path,
 ) -> None:
     reset_lockouts()
@@ -106,6 +87,11 @@ async def test_startup_applies_configured_password_to_unchanged_initial_admin(
         original_app.router.lifespan_context(original_app),
         AsyncClient(transport=ASGITransport(app=original_app), base_url="http://test") as client,
     ):
+        setup = await client.post(
+            "/api/v1/auth/setup",
+            json={"username": "admin", "password": "OriginalInitialPass1!"},
+        )
+        assert setup.status_code == 204, setup.text
         response = await client.post(
             "/api/v1/projects", json={"path": str(project_path), "name": "Initial Admin"}
         )
@@ -119,15 +105,7 @@ async def test_startup_applies_configured_password_to_unchanged_initial_admin(
         AsyncClient(transport=ASGITransport(app=updated_app), base_url="http://test") as client,
     ):
         attach_csrf_hook(client)
-        await login_client(client, project_uuid, "admin", "adminadmin")
-        response = await client.post(
-            f"/api/v1/projects/{project_uuid}/auth/change-password",
-            json={
-                "current_password": "adminadmin",
-                "new_password": TEST_ADMIN_PASSWORD,
-            },
-        )
-        assert response.status_code == 200, response.text
+        await login_client(client, project_uuid, "admin", "OriginalInitialPass1!")
 
     restarted_cfg = updated_cfg.model_copy(
         update={"initial_admin_password": "ASecondInitialPass2!"}
@@ -138,7 +116,7 @@ async def test_startup_applies_configured_password_to_unchanged_initial_admin(
         AsyncClient(transport=ASGITransport(app=restarted_app), base_url="http://test") as client,
     ):
         attach_csrf_hook(client)
-        await login_client(client, project_uuid, "admin", TEST_ADMIN_PASSWORD)
+        await login_client(client, project_uuid, "admin", "OriginalInitialPass1!")
 
 
 @pytest.mark.asyncio

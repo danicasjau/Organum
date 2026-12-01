@@ -129,7 +129,16 @@ async def test_app(tmp_path: Path) -> AsyncIterator[tuple[object, AsyncClient, s
         AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client,
     ):
         attach_csrf_hook(client)
-        # 1. Bootstrap first project unauthenticated (CR03 §1 #2)
+        # 1. Set the first administrator password explicitly, then bootstrap a project.
+        setup = await client.post(
+            "/api/v1/auth/setup",
+            json={
+                "username": "admin",
+                "display_name": "Administrator",
+                "password": TEST_ADMIN_PASSWORD,
+            },
+        )
+        assert setup.status_code == 204, setup.text
         resp = await client.post(
             "/api/v1/projects",
             json={"path": str(proj_root), "name": "Test Project"},
@@ -137,14 +146,6 @@ async def test_app(tmp_path: Path) -> AsyncIterator[tuple[object, AsyncClient, s
         assert resp.status_code == 201
         project_uuid = str(resp.json()["uuid"])
 
-        # 2. Authenticate as seeded admin with initial password, then complete forced change
-        await login_client(client, project_uuid, "admin", settings.initial_admin_password)
-        ch_resp = await client.post(
-            f"/api/v1/projects/{project_uuid}/auth/change-password",
-            json={
-                "current_password": settings.initial_admin_password,
-                "new_password": TEST_ADMIN_PASSWORD,
-            },
-        )
-        assert ch_resp.status_code == 200, ch_resp.text
+        # 2. Authenticate as the administrator created during first-run setup.
+        await login_client(client, project_uuid, "admin", TEST_ADMIN_PASSWORD)
         yield app, client, project_uuid, proj_root / "01_Production"

@@ -244,7 +244,7 @@ async def test_lockout_follows_the_account_across_addresses(
     reset_lockouts()
 
 
-async def test_no_default_password(tmp_path: Path) -> None:
+async def test_project_creation_requires_first_run_account_setup(tmp_path: Path) -> None:
     cfg = Settings(
         app_db_url=f"sqlite+aiosqlite:///{(tmp_path / 'app.db').as_posix()}",
         demo_project_path=tmp_path / "none",
@@ -256,8 +256,8 @@ async def test_no_default_password(tmp_path: Path) -> None:
         AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c,
     ):
         r = await c.post("/api/v1/projects", json={"path": str(tmp_path / "p"), "name": "P"})
-        assert r.status_code == 400
-        assert "ORGANUM_INITIAL_ADMIN_PASSWORD" in r.text
+        assert r.status_code == 403
+        assert "initial administrator" in r.text
 
 
 def test_app_db_migrations_are_reversible_and_keep_existing_rows(tmp_path: Path) -> None:

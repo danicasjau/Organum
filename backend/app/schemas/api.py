@@ -508,8 +508,15 @@ class StaleProjectOut(BaseModel):
 
 class BootstrapInfoOut(BaseModel):
     bootstrap_allowed: bool
+    setup_required: bool = False
     projects: list[LoginProjectOption] = Field(default_factory=list)
     stale_projects: list[StaleProjectOut] = Field(default_factory=list)
+
+
+class InitialSetupRequest(BaseModel):
+    username: str
+    password: str
+    display_name: str | None = None
 
 
 class LoginRequest(BaseModel):

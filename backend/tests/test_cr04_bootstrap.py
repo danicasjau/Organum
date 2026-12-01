@@ -12,6 +12,8 @@ from app.main import create_app
 from app.services.auth_service import reset_lockouts
 from tests.conftest import attach_csrf_hook, login_client
 
+FIRST_ADMIN_PASSWORD = "Str0ngPass!2026"
+
 
 def _empty_settings(root: Path) -> Settings:
     data = root / "data"  # deliberately NOT created: mirrors a fresh clone
@@ -39,7 +41,37 @@ async def test_bootstrap_from_empty_directory_creates_project_then_login(tmp_pat
         assert (tmp_path / "data" / "app.db").is_file()
 
         boot = (await client.get("/api/v1/auth/bootstrap")).json()
-        assert boot == {"bootstrap_allowed": True, "projects": [], "stale_projects": []}
+        assert boot == {
+            "bootstrap_allowed": True,
+            "setup_required": True,
+            "projects": [],
+            "stale_projects": [],
+        }
+
+        # A first project cannot create an implicit user.
+        denied = await client.post(
+            "/api/v1/projects",
+            json={"path": str(tmp_path / "before_setup"), "name": "Before Setup"},
+        )
+        assert denied.status_code == 403
+        assert denied.json()["error"]["code"] == "setup_required"
+
+        setup = await client.post(
+            "/api/v1/auth/setup",
+            json={
+                "username": "owner",
+                "display_name": "Project Owner",
+                "password": FIRST_ADMIN_PASSWORD,
+            },
+        )
+        assert setup.status_code == 204, setup.text
+        duplicate = await client.post(
+            "/api/v1/auth/setup",
+            json={"username": "another", "password": FIRST_ADMIN_PASSWORD},
+        )
+        assert duplicate.status_code == 409
+        boot = (await client.get("/api/v1/auth/bootstrap")).json()
+        assert boot["setup_required"] is False
 
         # Bad folder gives a readable 400, not a 500.
         a_file = tmp_path / "not_a_dir.txt"
@@ -60,10 +92,12 @@ async def test_bootstrap_from_empty_directory_creates_project_then_login(tmp_pat
 
         boot = (await client.get("/api/v1/auth/bootstrap")).json()
         assert boot["bootstrap_allowed"] is False
+        assert boot["setup_required"] is False
         assert boot["projects"] == []  # never listed before signing in
 
-        me = await login_client(client, project_uuid, "admin", settings.initial_admin_password)
-        assert me["user"]["must_change_password"] is True
+        me = await login_client(client, project_uuid, "owner", FIRST_ADMIN_PASSWORD)
+        assert me["user"]["must_change_password"] is False
+        assert me["project_uuid"] == project_uuid
 
         # Once a project exists, anonymous creation is refused.
         anon = AsyncClient(transport=ASGITransport(app=app), base_url="http://test")
@@ -88,6 +122,11 @@ async def test_stale_project_path_is_reported_and_can_be_located(tmp_path: Path)
         AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client,
     ):
         attach_csrf_hook(client)
+        setup = await client.post(
+            "/api/v1/auth/setup",
+            json={"username": "admin", "password": FIRST_ADMIN_PASSWORD},
+        )
+        assert setup.status_code == 204
         created = await client.post("/api/v1/projects", json={"path": str(original), "name": "S"})
         assert created.status_code == 201
         project_uuid = created.json()["uuid"]
@@ -104,6 +143,7 @@ async def test_stale_project_path_is_reported_and_can_be_located(tmp_path: Path)
         attach_csrf_hook(client)
         boot = (await client.get("/api/v1/auth/bootstrap")).json()
         assert boot["bootstrap_allowed"] is True
+        assert boot["setup_required"] is False
         assert boot["projects"] == []
         assert [s["uuid"] for s in boot["stale_projects"]] == [project_uuid]
 

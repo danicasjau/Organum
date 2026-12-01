@@ -24,7 +24,6 @@ from app.models.user import (
     UserDepartment,
     VersionShare,
 )
-from app.services.auth_service import hash_password
 from app.services.identity_service import is_super
 from app.services.resolver import COMMENT, EDIT
 
@@ -321,7 +320,7 @@ async def seed_project_auth(
     project_uuid: str | None = None,
     project_name: str | None = None,
 ) -> None:
-    """Idempotently seed system roles, default permissions/capacities, and initial admin user."""
+    """Idempotently seed system roles, default permissions and capacities."""
     existing_roles = {r.name: r for r in (await db.execute(select(Role))).scalars().all()}
     for name, label, rank, is_sys in DEFAULT_ROLES:
         role = existing_roles.get(name)
@@ -356,29 +355,6 @@ async def seed_project_auth(
             for perm_key in perms:
                 db.add(CapacityPermission(assignment_role=cap_role, permission_key=perm_key))
 
-    # The first administrator exists only on a fresh install and only from the environment: there
-    # is no built-in password. Every other person is a global account (services.identity_service).
-    if app_db is not None and (await app_db.execute(select(Account.id).limit(1))).first() is None:
-        has_user = (await db.execute(select(User.id).limit(1))).first() is not None
-        if not has_user:
-            if len(settings.initial_admin_password) < 10:
-                raise AppError(
-                    "initial_password_missing",
-                    "Set ORGANUM_INITIAL_ADMIN_PASSWORD (at least 10 characters) and restart "
-                    "before creating the first project",
-                    status_code=400,
-                )
-            db.add(
-                User(
-                    username=settings.default_user_username,
-                    full_name=settings.default_user_display_name,
-                    password_hash=hash_password(settings.initial_admin_password),
-                    role_id=existing_roles["admin"].id,
-                    is_active=True,
-                    must_change_password=True,
-                    has_initial_password=True,
-                )
-            )
     await db.flush()
 
     if app_db is not None and project_uuid and project_name:
