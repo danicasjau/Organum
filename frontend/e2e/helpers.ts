@@ -8,7 +8,7 @@ export async function loginAs(
 ): Promise<void> {
   const dest = opts?.targetPath ?? '/entities';
   await page.goto(dest);
-  await page.locator('[data-ui="login-page"], [data-ui="app-shell"]').waitFor({
+  await page.locator('[data-ui="login-page"], [data-ui="app-shell"], [data-ui="main-shell"]').waitFor({
     state: 'visible',
     timeout: 15000,
   });
@@ -21,17 +21,17 @@ export async function loginAs(
     await page.getByLabel('Username').fill(username);
     await page.getByLabel('Password').fill(password);
     await page.getByRole('button', { name: 'Sign In' }).click();
-    await page.locator('[data-ui="app-shell"]').waitFor({ state: 'visible', timeout: 15000 });
+    await page.locator('[data-ui="app-shell"], [data-ui="main-shell"]').waitFor({ state: 'visible', timeout: 15000 });
   }
   if (opts?.targetPath && !page.url().includes(opts.targetPath)) {
     await page.goto(opts.targetPath);
-    await page.locator('[data-ui="app-shell"]').waitFor({ state: 'visible', timeout: 15000 });
+    await page.locator('[data-ui="app-shell"], [data-ui="main-shell"]').waitFor({ state: 'visible', timeout: 15000 });
   }
 }
 
 export async function logoutViaMenu(page: Page): Promise<void> {
-  await page.getByRole('button', { name: 'User menu' }).click();
-  await page.getByRole('menuitem', { name: 'Sign Out' }).click();
+  await page.goto('/me');
+  await page.getByRole('button', { name: 'Sign out' }).click();
   await expect(page).toHaveURL(/\/login/, { timeout: 10000 });
 }
 

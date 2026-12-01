@@ -26,6 +26,8 @@ export interface AppShellProps {
   brandExtra?: ReactNode;
   /** Next to the user menu (project switcher, notifications). */
   actions?: ReactNode;
+  /** Replaces the user menu (the project view links straight to /me). */
+  userSlot?: ReactNode;
   onOpenSettings?: () => void;
   theme: 'dark' | 'light';
   onToggleTheme: () => void;
@@ -39,7 +41,7 @@ export interface AppShellProps {
   onLogout?: () => void;
   jobsActive?: number;
   /** v1 zone accent for the top bar underline and accent controls. Derived from the active panel when omitted. */
-  zone?: 'production' | 'management' | 'settings';
+  zone?: 'production' | 'management' | 'settings' | 'main' | 'project';
   statusBar: ReactNode;
   children: ReactNode;
 }
@@ -60,6 +62,7 @@ export function AppShell({
   projectName,
   brandExtra,
   actions,
+  userSlot,
   onOpenSettings,
   theme,
   onToggleTheme,
@@ -111,7 +114,7 @@ export function AppShell({
                 ))}
               </nav>
             )}
-            <MenuBar menus={menus} />
+            {menus.length > 0 && <MenuBar menus={menus} />}
           </>
         }
         right={
@@ -146,7 +149,9 @@ export function AppShell({
               </Button>
             )}
             {actions}
-            {hasInteractiveUserMenu ? (
+            {userSlot ? (
+              userSlot
+            ) : hasInteractiveUserMenu ? (
               <DropdownMenu.Root>
                 <DropdownMenu.Trigger asChild>
                   <button

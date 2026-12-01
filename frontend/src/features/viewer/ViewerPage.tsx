@@ -1,14 +1,12 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { useSearchParams } from 'react-router-dom';
 import type { ThemeMode } from '../../app/App';
-import { useStandardMenus } from '../../app/useStandardMenus';
-import { useWorkspacePanels } from '../../app/useWorkspacePanels';
 import {
-  AppShell,
   Banner,
   Button,
   Dialog,
+  Icon,
   Kbd,
   Panel,
   Spinner,
@@ -21,21 +19,23 @@ import {
   Table,
   Text,
   useGroupRef,
-  type MenuEntry,
   type TableColumn,
 } from '../../components/ui';
 import {
   apiClient,
+  isScenefilePreviewId,
   registerScenefilePreviewUrl,
   type EntityOut,
   type FileSummaryOut,
   type SceneEntryOut,
 } from '../../lib/api/client';
-import { hasPerm, useAuthStore } from '../auth/authStore';
+import { AuthenticatedShell } from '../auth/AuthenticatedShell';
+import { useAuthStore } from '../auth/authStore';
 import { EntitiesWorkspaceDock } from '../entities/EntitiesWorkspaceDock';
 import { useEntitiesStore } from '../entities/entitiesStore';
 import { useProjectStore } from '../project/projectStore';
-import { ShellActions, ShellProjectTitle } from '../project/ShellExtras';
+import { ShareDialog } from '../share/ShareDialog';
+import { useFullScreen } from './useFullScreen';
 import { InspectPopups } from './InspectPopups';
 import { InspectorPanel } from './InspectorPanel';
 import { LayerStrip, hasLayerStripContent } from './LayerStrip';
@@ -89,14 +89,12 @@ export function ViewerPage({
   theme: ThemeMode;
   onToggleTheme: () => void;
 }) {
-  const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const queryClient = useQueryClient();
 
   const activeProjectUuid = useProjectStore((s) => s.activeProjectUuid);
   const setActiveProject = useProjectStore((s) => s.setActiveProject);
   const auth = useAuthStore((s) => s.auth);
-  const logout = useAuthStore((s) => s.logout);
 
   const activeFileId = useViewerStore((s) => s.activeFileId);
   const byFile = useViewerStore((s) => s.byFile);
@@ -532,53 +530,9 @@ export function ViewerPage({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tree]);
 
-  const workspaceExtras: MenuEntry[] = useMemo(
-    () => [
-      {
-        id: 'rescan',
-        label: 'Reconcile Project Disk & DB',
-        shortcut: 'Ctrl+R',
-        onSelect: async () => {
-          if (!activeProjectUuid) return;
-          const res = await apiClient.reconcileProject(activeProjectUuid);
-          await queryClient.invalidateQueries({ queryKey: ['entities', activeProjectUuid] });
-          setStatusMessage(
-            `Reconciled ${res.entities_scanned} entities (${res.files_scanned} files)`,
-          );
-        },
-      },
-    ],
-    [activeProjectUuid, queryClient],
-  );
-  const viewExtras: MenuEntry[] = useMemo(
-    () => [
-      {
-        id: 'toggle-left',
-        label: `${leftCollapsed ? 'Show' : 'Hide'} Entities Panel`,
-        onSelect: () => {
-          const next = !leftCollapsed;
-          setLeftCollapsed(next);
-          localStorage.setItem('organum.leftCollapsed', String(next));
-        },
-      },
-      {
-        id: 'toggle-right',
-        label: `${rightCollapsed ? 'Show' : 'Hide'} Inspector Panel`,
-        onSelect: () => {
-          const next = !rightCollapsed;
-          setRightCollapsed(next);
-          localStorage.setItem('organum.rightCollapsed', String(next));
-        },
-      },
-    ],
-    [leftCollapsed, rightCollapsed],
-  );
-  const showShortcuts = useCallback(() => setHelpOpen(true), [setHelpOpen]);
-  const menus = useStandardMenus(theme, onToggleTheme, {
-    workspace: workspaceExtras,
-    view: viewExtras,
-    onShowShortcuts: showShortcuts,
-  });
+  const [fullScreen, toggleFullScreen] = useFullScreen();
+  const [sharing, setSharing] = useState(false);
+  const canShare = auth?.capabilities?.includes('share.create') ?? false;
 
   const isUdimActive = Boolean(
     selectedFile?.is_sequence &&
@@ -619,12 +573,6 @@ export function ViewerPage({
   const frameStart = Number(tlDoc?.start ?? selectedFile?.frame_start ?? 0);
   const frameEnd = Math.max(frameStart, Number(tlDoc?.end ?? selectedFile?.frame_end ?? 100));
 
-  const panelItems = useWorkspacePanels();
-
-  const canAdmin =
-    hasPerm(auth?.permissions, 'role.manage') || hasPerm(auth?.permissions, 'rules.manage');
-  const isClientRole = auth?.user.role_name === 'client';
-
   const visibleEntityTaskId = useMemo(() => {
     if (!selectedEntityTaskId || !tree) return null;
     for (const ent of tree.entities ?? []) {
@@ -638,37 +586,9 @@ export function ViewerPage({
   }, [selectedEntityTaskId, tree]);
 
   return (
-    <AppShell
-      menus={menus}
-      panels={panelItems}
-      brandExtra={<ShellProjectTitle />}
-      actions={<ShellActions />}
-      onOpenSettings={isClientRole ? undefined : () => navigate('/settings')}
+    <AuthenticatedShell
       theme={theme}
       onToggleTheme={onToggleTheme}
-      userName={auth?.user.username ?? 'user'}
-      userFullName={auth?.user.full_name}
-      userRoleLabel={auth?.user.role_label}
-      userAvatarUrl={
-        auth?.user.avatar_file && auth?.project_uuid
-          ? `${apiClient.userAvatarUrl(auth.user.id, auth.project_uuid)}?v=${encodeURIComponent(auth.user.avatar_file)}`
-          : null
-      }
-      canAdmin={canAdmin}
-      onOpenMyUser={() => navigate('/me')}
-      onOpenAdmin={
-        canAdmin
-          ? () =>
-              navigate(
-                hasPerm(auth?.permissions, 'role.manage')
-                  ? '/users?section=roles'
-                  : '/users?section=rules',
-              )
-          : undefined
-      }
-      onLogout={() => {
-        void logout().then(() => navigate('/login', { replace: true }));
-      }}
       statusBar={
         <StatusBar>
           <StatusBarSegment grow>{statusMessage}</StatusBarSegment>
@@ -731,7 +651,9 @@ export function ViewerPage({
         )}
 
         <SplitPane id="center" defaultSize="36%" minSize="320px">
-          <div className="org-viewer-center">
+          <div className="org-viewer-center" data-full={fullScreen ? 'true' : undefined}>
+            <div className="org-viewer-toprow">
+              <div className="org-viewer-toprow__main">
             <ViewerTopbar
               mediaKind={effectiveMediaKind}
               detectedColorspace={detectedCs}
@@ -763,6 +685,58 @@ export function ViewerPage({
                 setStatusMessage(`Colorspace override set to ${space}`);
               }}
             />
+
+              </div>
+              <div className="org-viewer-toprow__actions">
+                <Button
+                  size="sm"
+                  variant="icon"
+                  pressed={!leftCollapsed}
+                  aria-label="Entities panel"
+                  title={`${leftCollapsed ? 'Show' : 'Hide'} entities panel`}
+                  onClick={() => {
+                    setLeftCollapsed(!leftCollapsed);
+                    localStorage.setItem('organum.leftCollapsed', String(!leftCollapsed));
+                  }}
+                >
+                  <Icon name="chevron-left" size="lg" />
+                </Button>
+                <Button
+                  size="sm"
+                  variant="icon"
+                  pressed={!rightCollapsed}
+                  aria-label="Annotations panel"
+                  title={`${rightCollapsed ? 'Show' : 'Hide'} annotations panel`}
+                  onClick={() => {
+                    setRightCollapsed(!rightCollapsed);
+                    localStorage.setItem('organum.rightCollapsed', String(!rightCollapsed));
+                  }}
+                >
+                  <Icon name="chevron-right" size="lg" />
+                </Button>
+                {canShare && selectedFile && !isScenefilePreviewId(selectedFile.id) && (
+                  <Button
+                    size="sm"
+                    variant="icon"
+                    aria-label="Share this file"
+                    title="Share this file as a playlist"
+                    onClick={() => setSharing(true)}
+                  >
+                    <Icon name="send" size="lg" />
+                  </Button>
+                )}
+                <Button
+                  size="sm"
+                  variant="icon"
+                  pressed={fullScreen}
+                  aria-label={fullScreen ? 'Exit full screen' : 'Full screen'}
+                  title={fullScreen ? 'Exit full screen (Esc)' : 'Full screen'}
+                  onClick={toggleFullScreen}
+                >
+                  <Icon name="maximize" size="lg" />
+                </Button>
+              </div>
+            </div>
 
             <div className="org-viewer-stage">
               <ViewerToolStrip
@@ -902,6 +876,15 @@ export function ViewerPage({
       </Dialog>
 
       <InspectPopups />
-    </AppShell>
+      {sharing && selectedFile && (
+        <ShareDialog
+          product={{
+            title: selectedFile.filename,
+            files: [{ id: selectedFile.id, label: selectedFile.filename }],
+          }}
+          onClose={() => setSharing(false)}
+        />
+      )}
+    </AuthenticatedShell>
   );
 }

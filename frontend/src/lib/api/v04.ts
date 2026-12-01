@@ -7,6 +7,7 @@ export interface StudioOut {
   name: string;
   color: string;
   has_logo: boolean;
+  logo_version: string | null;
 }
 export interface ProjectStudio {
   studio_id: string;
@@ -423,6 +424,9 @@ export const v04 = {
     send<StudioOut>('POST', `${D}/studios`, { name, color }),
   patchStudio: (id: string, name: string, color: string) =>
     send<StudioOut>('PATCH', `${D}/studios/${q(id)}`, { name, color }),
+  uploadStudioLogo: (id: string, file: File) => form<void>(`${D}/studios/${q(id)}/logo`, file),
+  studioLogoUrl: (s: StudioOut) =>
+    s.has_logo ? `${D}/studios/${q(s.id)}/logo?v=${q(s.logo_version ?? '')}` : null,
   deleteStudio: (id: string) => send<void>('DELETE', `${D}/studios/${q(id)}`),
   importStudios: () => send<{ added: string[] }>('POST', `${D}/studios/import`),
   accounts: () => apiFetch<AccountRow[]>(`${D}/accounts`),

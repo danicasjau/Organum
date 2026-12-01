@@ -211,6 +211,10 @@
     --axis-z: #7a9cc6;
     --axis-w: #9b86c4;
 
+    /* Charts: validated for lightness, chroma and colour-blind separation in each theme. */
+    --chart-1: #3987e5;
+    --chart-2: #d95926;
+    --chart-3: #199e70;
     --series-1: #7a9cc6;
     --series-2: #6fb3a0;
     --series-3: #c79b6a;
@@ -358,6 +362,9 @@
     --vp-grad-top: #ece8e1;
     --vp-grad-bottom: #c9c4b9;
 
+    --chart-1: #2a78d6;
+    --chart-2: #eb6834;
+    --chart-3: #1baf7a;
     --series-1: #4f73a0;
     --series-2: #3f8a76;
     --series-3: #9a6e3c;
@@ -410,6 +417,22 @@
     --zone-accent: var(--zone-management);
     --zone-accent-hover: var(--zone-management-hover);
     --zone-accent-tint: var(--zone-management-tint);
+  }
+  /* Main panel: orange in dark, blue in light. Project view: the opposite one, so that the two
+     views never look alike. */
+  [data-zone='main'],
+  [data-theme='light'] [data-zone='project'],
+  [data-theme='paper'] [data-zone='project'] {
+    --zone-accent: var(--zone-management);
+    --zone-accent-hover: var(--zone-management-hover);
+    --zone-accent-tint: var(--zone-management-tint);
+  }
+  [data-zone='project'],
+  [data-theme='light'] [data-zone='main'],
+  [data-theme='paper'] [data-zone='main'] {
+    --zone-accent: var(--zone-production);
+    --zone-accent-hover: var(--zone-production-hover);
+    --zone-accent-tint: var(--zone-production-tint);
   }
   [data-zone='settings'] {
     --zone-accent: var(--zone-settings);

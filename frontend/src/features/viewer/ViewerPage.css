@@ -28,6 +28,35 @@
     min-height: 0;
   }
 
+  .org-viewer-center[data-full='true'] {
+    position: fixed;
+    inset: 0;
+    z-index: var(--z-dock);
+    background: var(--surface-window);
+  }
+
+  .org-viewer-toprow {
+    display: flex;
+    flex: none;
+    min-width: 0;
+  }
+
+  .org-viewer-toprow__main {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .org-viewer-toprow__actions {
+    display: grid;
+    flex: none;
+    grid-template-columns: auto auto;
+    align-content: start;
+    gap: var(--space-1);
+    padding: var(--space-1) var(--space-2);
+    border-bottom: 1px solid var(--border);
+    background: var(--bg-panel);
+  }
+
   .org-viewer-stage {
     display: flex;
     flex: 1;

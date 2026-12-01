@@ -16,7 +16,9 @@ import {
   type ProductVersionOut,
   type TaskOut,
 } from '../../lib/api/client';
+import { useAuthStore } from '../auth/authStore';
 import { useProjectStore } from '../project/projectStore';
+import { ShareDialog } from '../share/ShareDialog';
 import { ConfirmTrashDialog, OpenWithDialog, PublishDialog } from './EntityDialogs';
 import { downloadUrl } from '../../lib/download';
 import './ProductsColumn.css';
@@ -72,6 +74,8 @@ export function ProductsColumn({
   const [dropActive, setDropActive] = useState(false);
   const [localPublish, setLocalPublish] = useState<PendingPublish | null>(null);
   const [deletingVersion, setDeletingVersion] = useState<ProductVersionOut | null>(null);
+  const [sharing, setSharing] = useState<ProductVersionOut | null>(null);
+  const canShare = useAuthStore((s) => s.auth?.capabilities?.includes('share.create') ?? false);
   const [openWithFile, setOpenWithFile] = useState<FileSummaryOut | null>(null);
 
   const { data: launchersData } = useQuery({
@@ -325,6 +329,20 @@ export function ProductsColumn({
             >
               <Icon name="download" size="sm" />
             </button>
+            {canShare && (
+              <button
+                type="button"
+                className="org-prodcol__dl"
+                aria-label={`Share ${ver.label}`}
+                title={`Share ${ver.label} as a playlist`}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setSharing(ver);
+                }}
+              >
+                <Icon name="send" size="sm" />
+              </button>
+            )}
             <span className="org-prodcol__comment" title={ver.comment}>
               {ver.comment || 'No comment'}
             </span>
@@ -394,6 +412,19 @@ export function ProductsColumn({
           </>
         )}
       </div>
+
+      {sharing && (
+        <ShareDialog
+          product={{
+            title: [entity?.name, task?.name, sharing.label].filter(Boolean).join(' '),
+            files: (sharing.files ?? []).map((f) => ({
+              id: f.id,
+              label: `${entity?.name ?? ''} / ${sharing.label} / ${f.filename}`,
+            })),
+          }}
+          onClose={() => setSharing(null)}
+        />
+      )}
 
       <PublishDialog
         open={Boolean(activePublish)}

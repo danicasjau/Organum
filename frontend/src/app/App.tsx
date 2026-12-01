@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Suspense, lazy, useEffect, useState, type ReactNode } from 'react';
-import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { Spinner, ToastProvider, TooltipProvider } from '../components/ui';
 import { ForcePasswordChangeDialog } from '../features/auth/ForcePasswordChangeDialog';
 import { LoginPage } from '../features/auth/LoginPage';
@@ -9,12 +9,12 @@ import { ReviewFeedbackSync } from '../features/reviews/ReviewFeedbackSync';
 import { hasPerm, registerQueryClearer, useAuthStore } from '../features/auth/authStore';
 import { NotifyChoiceHost } from '../features/notifications/NotifyChoice';
 import { useProjectMode } from '../features/project/projectMode';
+import { movedTo } from '../features/settings/settingsSections';
 import { SettingsRouteBridge } from './SettingsRouteBridge';
 import './App.css';
 
 const loadViewerPage = () => import('../features/viewer/ViewerPage');
 const loadTasksPage = () => import('../features/tasks/TasksPage');
-const loadUsersPage = () => import('../features/users/UsersPage');
 const loadSettingsPage = () => import('../features/settings/SettingsPage');
 
 const ViewerPage = lazy(() => loadViewerPage().then((m) => ({ default: m.ViewerPage })));
@@ -22,7 +22,6 @@ const TasksPage = lazy(() => loadTasksPage().then((m) => ({ default: m.TasksPage
 const GalleryPage = lazy(() =>
   import('../gallery/GalleryPage').then((m) => ({ default: m.GalleryPage })),
 );
-const UsersPage = lazy(() => loadUsersPage().then((m) => ({ default: m.UsersPage })));
 const SettingsPage = lazy(() => loadSettingsPage().then((m) => ({ default: m.SettingsPage })));
 
 /** Warm the workspace chunks once signed in so the first tab switch doesn't wait on a download. */
@@ -34,7 +33,6 @@ function PrefetchWorkspaces() {
       void Promise.allSettled([
         loadViewerPage(),
         loadTasksPage(),
-        loadUsersPage(),
         loadSettingsPage(),
       ]);
     }, 800);
@@ -45,9 +43,6 @@ function PrefetchWorkspaces() {
 const LayeringFixture = lazy(() =>
   import('../gallery/LayeringFixture').then((m) => ({ default: m.LayeringFixture })),
 );
-const AdminPage = lazy(() =>
-  import('../features/admin/AdminPage').then((m) => ({ default: m.AdminPage })),
-);
 const MyUserPage = lazy(() =>
   import('../features/me/MyUserPage').then((m) => ({ default: m.MyUserPage })),
 );
@@ -55,28 +50,20 @@ const MyUserPage = lazy(() =>
 const ProjectsPage = lazy(() =>
   import('../features/project/ProjectsPage').then((m) => ({ default: m.ProjectsPage })),
 );
-const ProjectSettingsPage = lazy(() =>
-  import('../features/project/ProjectSettingsPage').then((m) => ({
-    default: m.ProjectSettingsPage,
-  })),
-);
 const ProjectRootsPage = lazy(() =>
   import('../features/project/AggregateViews').then((m) => ({ default: m.ProjectRootsPage })),
 );
 const AggregateTasksPage = lazy(() =>
   import('../features/project/AggregateViews').then((m) => ({ default: m.AggregateTasksPage })),
 );
-const CostPage = lazy(() =>
-  import('../features/cost/CostPage').then((m) => ({ default: m.CostPage })),
-);
-const SuperCostPage = lazy(() =>
-  import('../features/cost/SuperCostPage').then((m) => ({ default: m.SuperCostPage })),
-);
-const SharePage = lazy(() =>
-  import('../features/share/SharePage').then((m) => ({ default: m.SharePage })),
-);
 const ReviewPage = lazy(() =>
   import('../features/share/ReviewPage').then((m) => ({ default: m.ReviewPage })),
+);
+const StudiosPage = lazy(() =>
+  import('../features/main/StudiosPage').then((m) => ({ default: m.StudiosPage })),
+);
+const ExecutiveCostPage = lazy(() =>
+  import('../features/main/ExecutiveCostPage').then((m) => ({ default: m.ExecutiveCostPage })),
 );
 const NotificationsPage = lazy(() =>
   import('../features/notifications/NotificationsPage').then((m) => ({
@@ -102,6 +89,12 @@ registerQueryClearer((mode) => {
 
 export type ThemeMode = 'dark' | 'light';
 export type DensityMode = 'compact' | 'comfortable';
+
+/** Old addresses keep working. */
+function Moved() {
+  const { pathname, search } = useLocation();
+  return <Navigate to={movedTo(pathname, search) ?? '/projects'} replace />;
+}
 
 function ByMode({ single, several }: { single: ReactNode; several: ReactNode }) {
   const mode = useProjectMode((s) => s.mode);
@@ -194,37 +187,25 @@ export function App() {
                   }
                 />
                 <Route
-                  path="/project-settings"
+                  path="/studios"
                   element={
-                    <RequireAuth need="super">
-                      <ProjectSettingsPage theme={theme} onToggleTheme={toggleTheme} />
+                    <RequireAuth need="super" anyProject>
+                      <StudiosPage theme={theme} onToggleTheme={toggleTheme} />
                     </RequireAuth>
                   }
                 />
                 <Route
-                  path="/cost"
+                  path="/costs"
                   element={
-                    <RequireAuth need="cost.view">
-                      <CostPage theme={theme} onToggleTheme={toggleTheme} />
+                    <RequireAuth need="super" anyProject>
+                      <ExecutiveCostPage theme={theme} onToggleTheme={toggleTheme} />
                     </RequireAuth>
                   }
                 />
-                <Route
-                  path="/super-cost"
-                  element={
-                    <RequireAuth need="super">
-                      <SuperCostPage theme={theme} onToggleTheme={toggleTheme} />
-                    </RequireAuth>
-                  }
-                />
-                <Route
-                  path="/share"
-                  element={
-                    <RequireAuth need="share.create">
-                      <SharePage theme={theme} onToggleTheme={toggleTheme} />
-                    </RequireAuth>
-                  }
-                />
+                <Route path="/project-settings" element={<Moved />} />
+                <Route path="/cost" element={<Moved />} />
+                <Route path="/super-cost" element={<Moved />} />
+                <Route path="/share" element={<Moved />} />
                 <Route
                   path="/notifications"
                   element={
@@ -267,14 +248,7 @@ export function App() {
                     </RequireAuth>
                   }
                 />
-                <Route
-                  path="/users"
-                  element={
-                    <RequireAuth requiredPerm={['user.view', 'role.manage', 'rules.manage']}>
-                      <UsersPage theme={theme} onToggleTheme={toggleTheme} />
-                    </RequireAuth>
-                  }
-                />
+                <Route path="/users" element={<Moved />} />
                 <Route
                   path="/me"
                   element={
@@ -296,14 +270,7 @@ export function App() {
                     </RequireAuth>
                   }
                 />
-                <Route
-                  path="/admin"
-                  element={
-                    <RequireAuth requiredPerm={['role.manage', 'rules.manage']}>
-                      <AdminPage theme={theme} onToggleTheme={toggleTheme} />
-                    </RequireAuth>
-                  }
-                />
+                <Route path="/admin" element={<Moved />} />
                 <Route path="/gallery/layering" element={<LayeringFixture />} />
                 <Route
                   path="/gallery"

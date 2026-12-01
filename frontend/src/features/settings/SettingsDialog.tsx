@@ -10,17 +10,15 @@ import {
   Inline,
   RadioGroup,
   RadioItem,
-  SideNav,
   Stack,
   Text,
   TextField,
   useToast,
-  type SideNavGroup,
 } from '../../components/ui';
 import { apiClient, type LauncherItemIn } from '../../lib/api/client';
 import { errorText } from '../../lib/api/v04';
 import { activateProject } from '../project/projectMode';
-import { useProjectStore, type SettingsPageId } from '../project/projectStore';
+import { useProjectStore } from '../project/projectStore';
 import { DepartmentsSettings } from './DepartmentsSettings';
 import { FolderBrowserDialog } from './FolderBrowserDialog';
 import './SettingsDialog.css';
@@ -35,30 +33,15 @@ function sanitizePreview(raw: string): string {
     .replace(/^_+|_+$/g, '');
 }
 
-const NAV_GROUPS: ReadonlyArray<SideNavGroup<SettingsPageId>> = [
-  {
-    title: 'Project',
-    items: [
-      { id: 'project', label: 'Project' },
-      { id: 'departments', label: 'Departments' },
-    ],
-  },
-  {
-    title: 'Pipeline',
-    items: [
-      { id: 'applications', label: 'Applications' },
-      { id: 'detection', label: 'Detection' },
-    ],
-  },
-  { title: 'Preferences', items: [{ id: 'appearance', label: 'Appearance' }] },
-];
-
 const EMPTY_PROJECTS: Awaited<ReturnType<typeof apiClient.listProjects>> = [];
 
+/** Sections rendered by the combined settings page. */
 export function SettingsContent({
+  section,
   theme,
   onToggleTheme,
 }: {
+  section: 'all_projects' | 'departments' | 'applications' | 'detection' | 'appearance';
   theme: ThemeMode;
   onToggleTheme: () => void;
 }) {
@@ -68,8 +51,7 @@ export function SettingsContent({
   const setActiveProject = useProjectStore((s) => s.setActiveProject);
   // Rendered as a full-screen page: queries are live whenever the page is mounted.
   const settingsOpen = true;
-  const settingsPage = useProjectStore((s) => s.settingsPage);
-  const setSettingsPage = useProjectStore((s) => s.setSettingsPage);
+  const settingsPage = section;
 
   // Create/Open Project form state
   const [createPath, setCreatePath] = useState('');
@@ -167,15 +149,8 @@ export function SettingsContent({
 
   return (
     <>
-      <div className="org-sidenav-shell org-settings">
-        <SideNav<SettingsPageId>
-          ariaLabel="Settings sections"
-          activeId={settingsPage}
-          onSelect={setSettingsPage}
-          groups={NAV_GROUPS}
-        />
         <div className="org-settings__content">
-          {settingsPage === 'project' && (
+          {settingsPage === 'all_projects' && (
             <>
               <div className="org-settings__section">
                 <Text variant="accent">Active Project</Text>
@@ -511,7 +486,6 @@ export function SettingsContent({
             </div>
           )}
         </div>
-      </div>
 
       <FolderBrowserDialog
         open={browserTarget !== null}

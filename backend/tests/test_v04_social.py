@@ -398,3 +398,15 @@ async def test_never_notify_about_what_cannot_be_seen(env: Any) -> None:
             env.p1,
             task_id=uuid.UUID(env.task["id"]),
         )
+
+
+async def test_document_note_notifies_without_a_copy_in_the_task_thread(env: Any) -> None:
+    await assign(env, "prod2")
+    url = f"{env.base}/files/{env.files['script.pdf']}/notes"
+    body = {"kind": "note", "data": {"x": 0.1, "y": 0.1}, "text": "fix @art"}
+    assert (await env.prod.post(url, json=body)).status_code == 201
+    assert [k for k, _ in await inbox(env.prod2)] == ["comment"]
+    thread = await env.prod.get(f"{env.base}/tasks/{env.task['id']}/comments")
+    assert thread.json() == []
+    await env.prod.post(url, json={**body, "visibility": "private"})
+    assert len(await inbox(env.prod2)) == 1

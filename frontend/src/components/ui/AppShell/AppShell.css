@@ -43,12 +43,6 @@
       gap: var(--space-1);
     }
 
-    .org-topbar .org-project-chip {
-      overflow: hidden;
-      max-width: 11em;
-      padding: 0 var(--space-1);
-      text-overflow: ellipsis;
-    }
   }
 
   /* Topbar user menu: 24px square avatar + name + chevron in a raised key */

@@ -38,6 +38,10 @@ import { useProjectStore } from '../project/projectStore';
 import { hasLayerStripContent } from './LayerStrip';
 import { useViewerStore, type CameraPose, type PerFileViewerState } from './viewerStore';
 import './InspectorPanel.css';
+import { v04, type DocNote, type ShareComment } from '../../lib/api/v04';
+import { DocNoteMessage, GuestMessage, useDocNotes } from '../docnotes/DocNotes';
+import { isDocument, noteAnchor, showNote, useDocNoteStore } from '../docnotes/docNoteStore';
+import { columnName } from '../docnotes/SheetViewer';
 
 function formatBytes(n: number): string {
   if (n < 1024) return `${n} B`;
@@ -105,7 +109,9 @@ type InspectorView = 'annotations' | 'structure';
 
 type FeedItem =
   | { kind: 'ann'; at: string; ann: AnnotationOut }
-  | { kind: 'comment'; at: string; c: TaskCommentOut | ClientTaskCommentOut };
+  | { kind: 'comment'; at: string; c: TaskCommentOut | ClientTaskCommentOut }
+  | { kind: 'doc'; at: string; note: DocNote }
+  | { kind: 'guest'; at: string; g: ShareComment };
 
 const STREAM_COLS: TableColumn[] = [
   { key: 'type', header: 'Type' },
@@ -170,6 +176,9 @@ export function InspectorPanel({
     }
   }, [view]);
   const [composeMode, setComposeMode] = useState<'annotation' | 'comment'>('annotation');
+  const isDoc = isDocument(file);
+  const doc = useDocNotes(file?.id ?? '', isDoc);
+  const docSelected = useDocNoteStore((st) => st.selected);
   const feedRef = useRef<HTMLDivElement>(null);
   const feedCount = annotations.length + taskComments.length;
 
@@ -315,6 +324,27 @@ export function InspectorPanel({
   );
 
   const submitAnnotation = async () => {
+    if (doc.enabled) {
+      const text = noteDraft.trim();
+      if (!text) return;
+      const pos = useDocNoteStore.getState();
+      const anchor = noteAnchor(file.filename, pos);
+      if (typeof anchor === 'string') {
+        toast.push('warning', anchor);
+        return;
+      }
+      const ok = await doc.run(async () => {
+        const made = await v04.addNote(doc.project, file.id, {
+          ...anchor,
+          text,
+          color: pos.color,
+          visibility: pos.isPrivate ? 'private' : 'project',
+        });
+        pos.set({ selected: made.id });
+      });
+      if (ok) onNoteDraftChange('');
+      return;
+    }
     const ev = new CustomEvent('organum:submit-annotation', { detail: { handled: false } });
     window.dispatchEvent(ev);
     if (!ev.detail.handled && noteDraft.trim()) {
@@ -357,11 +387,15 @@ export function InspectorPanel({
 
   const annNumbers = numberAnnotations(annotations);
   const fileComments = taskComments.filter((c) => c.file_id === file.id);
+  const docRoots = doc.notes.filter((n) => !n.parent_id);
   const feed: FeedItem[] = [
     ...annotations.map((ann) => ({ kind: 'ann' as const, at: ann.created_at, ann })),
     ...fileComments.map((c) => ({ kind: 'comment' as const, at: c.created_at, c })),
+    ...docRoots.map((note) => ({ kind: 'doc' as const, at: note.created_at, note })),
+    ...doc.guest.map((g) => ({ kind: 'guest' as const, at: g.created_at, g })),
   ].sort((a, b) => a.at.localeCompare(b.at));
-  const canComment = Boolean(selectedTaskId) && !isPreview;
+  // Documents have one kind of message only: notes on the page or cell.
+  const canComment = Boolean(selectedTaskId) && !isPreview && !doc.enabled;
   const sendMode: 'annotation' | 'comment' = canComment ? composeMode : 'annotation';
 
   const postComment = async () => {
@@ -563,11 +597,38 @@ export function InspectorPanel({
           <div className="org-inspector__feed-empty">
             <Icon name="message" size="lg" />
             <Text size="sm" variant="muted">
-              No annotations on this file yet. Draw on the image or type a note below.
+              No annotations on this file yet. Draw on it or type a note below.
             </Text>
           </div>
         ) : (
-          feed.map((it) => (it.kind === 'ann' ? renderAnnotationMsg(it.ann) : renderCommentMsg(it.c)))
+          feed.map((it) => {
+            switch (it.kind) {
+              case 'ann':
+                return renderAnnotationMsg(it.ann);
+              case 'comment':
+                return renderCommentMsg(it.c);
+              case 'guest':
+                return <GuestMessage key={it.g.id} comment={it.g} />;
+              case 'doc':
+                return (
+                  <DocNoteMessage
+                    key={it.note.id}
+                    note={it.note}
+                    replies={doc.notes.filter((r) => r.parent_id === it.note.id)}
+                    fileId={file.id}
+                    project={doc.project}
+                    selected={docSelected === it.note.id}
+                    where={
+                      it.note.kind === 'cell'
+                        ? `${columnName(it.note.data.col ?? 0)}${(it.note.data.row ?? 0) + 1}`
+                        : `page ${it.note.page}`
+                    }
+                    run={doc.run}
+                    onSelect={() => showNote(it.note)}
+                  />
+                );
+            }
+          })
         )}
       </div>
       <div className="org-inspector__composer">
@@ -631,7 +692,7 @@ export function InspectorPanel({
                 value: 'annotations',
                 label: (
                   <span className="org-inspector__switch-label">
-                    Annotations <span className="org-inspector__count">{annotations.length}</span>
+                    Annotations <span className="org-inspector__count">{annotations.length + docRoots.length}</span>
                   </span>
                 ),
                 title: 'Annotations and comments',

@@ -15,10 +15,11 @@ from pydantic import BaseModel, Field
 from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.deps import get_app_db, get_project_registry
+from app.core.deps import get_app_db, get_project_registry, get_settings_dep
 from app.core.errors import AppError, ConflictError, NotFoundError
 from app.core.project_registry import ProjectContext, ProjectRegistry
 from app.core.security import AccountAuth, get_account_auth, get_super_auth
+from app.core.settings import Settings
 from app.models.app_db import KnownProject
 from app.models.identity import (
     Account,
@@ -51,11 +52,12 @@ router = APIRouter(tags=["directory"])
 Auth = Annotated[AccountAuth, Depends(get_account_auth)]
 Super = Annotated[AccountAuth, Depends(get_super_auth)]
 Db = Annotated[AsyncSession, Depends(get_app_db)]
+Config = Annotated[Settings, Depends(get_settings_dep)]
 Registry = Annotated[ProjectRegistry, Depends(get_project_registry)]
 
 _COLOR = r"^(--[a-z0-9-]{1,28}|#[0-9a-fA-F]{6})$"
 _MAX_IMAGE = 12 * 1024 * 1024
-COVER_SIZE = (960, 540)
+COVER_SIZE = (800, 1200)  # movie poster, 2:3
 
 
 def forbid(message: str) -> AppError:
@@ -410,7 +412,13 @@ class StudioIn(BaseModel):
 
 
 def _studio_out(s: Studio) -> Any:
-    return {"id": str(s.id), "name": s.name, "color": s.color, "has_logo": bool(s.logo_file)}
+    return {
+        "id": str(s.id),
+        "name": s.name,
+        "color": s.color,
+        "has_logo": bool(s.logo_file),
+        "logo_version": s.logo_file,
+    }
 
 
 async def visible_studio_ids(db: AsyncSession, auth: AccountAuth) -> set[UUID] | None:
@@ -464,7 +472,7 @@ async def patch_studio(studio_id: UUID, body: StudioIn, auth: Super, db: Db) -> 
 
 
 @router.delete("/directory/studios/{studio_id}", status_code=204)
-async def delete_studio(studio_id: UUID, auth: Super, db: Db) -> Response:
+async def delete_studio(studio_id: UUID, auth: Super, db: Db, cfg: Config) -> Response:
     s = await db.get(Studio, studio_id)
     if s is None:
         raise NotFoundError("studio", str(studio_id))
@@ -473,7 +481,58 @@ async def delete_studio(studio_id: UUID, auth: Super, db: Db) -> Response:
     await db.delete(s)
     await ids.audit(db, auth.account.id, "studio.deleted", "studio", studio_id, {"name": s.name})
     await db.commit()
+    if s.logo_file:
+        (cfg.studio_logos_dir / s.logo_file).unlink(missing_ok=True)
     return Response(status_code=204)
+
+
+@router.post("/directory/studios/{studio_id}/logo", status_code=204)
+async def upload_studio_logo(
+    studio_id: UUID, auth: Super, db: Db, cfg: Config, file: UploadFile = File(...)
+) -> Response:
+    s = await db.get(Studio, studio_id)
+    if s is None:
+        raise NotFoundError("studio", str(studio_id))
+    raw = await file.read(_MAX_IMAGE + 1)
+    if len(raw) > _MAX_IMAGE:
+        raise AppError("file_too_large", "Image exceeds 12 MB", status_code=400)
+
+    def convert() -> bytes:
+        try:
+            with Image.open(io.BytesIO(raw)) as im:
+                logo = im.convert("RGBA")
+                logo.thumbnail((512, 512))
+        except Exception as exc:
+            raise AppError("invalid_image", "Unsupported image", status_code=400) from exc
+        out = io.BytesIO()
+        logo.save(out, format="PNG")
+        return out.getvalue()
+
+    data = await asyncio.to_thread(convert)
+    cfg.studio_logos_dir.mkdir(parents=True, exist_ok=True)
+    name = f"{secrets.token_hex(8)}.png"
+    await asyncio.to_thread((cfg.studio_logos_dir / name).write_bytes, data)
+    old, s.logo_file = s.logo_file, name
+    await ids.audit(db, auth.account.id, "studio.logo", "studio", studio_id)
+    await db.commit()
+    if old:
+        (cfg.studio_logos_dir / old).unlink(missing_ok=True)
+    return Response(status_code=204)
+
+
+@router.get("/directory/studios/{studio_id}/logo")
+async def get_studio_logo(studio_id: UUID, auth: Auth, db: Db, cfg: Config) -> Response:
+    allowed = await visible_studio_ids(db, auth)
+    s = await db.get(Studio, studio_id)
+    visible = s is not None and (allowed is None or studio_id in allowed)
+    path = cfg.studio_logos_dir / ((s.logo_file if s and visible else None) or "-")
+    if not path.is_file():
+        raise NotFoundError("logo", str(studio_id))
+    return Response(
+        await asyncio.to_thread(path.read_bytes),
+        media_type="image/png",
+        headers={"Cache-Control": "private, max-age=3600"},
+    )
 
 
 @router.post("/directory/studios/import", status_code=200)

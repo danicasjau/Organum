@@ -6,9 +6,9 @@ import { Badge, Banner, Button, Spinner, Text, useToast } from '../../components
 import { useCssVarRef } from '../../components/ui/_internal/useCssVar';
 import { cssColor, errorText, roleLabel, v04, type ProjectCard } from '../../lib/api/v04';
 import { useAuthStore } from '../auth/authStore';
-import { AuthenticatedShell } from '../auth/AuthenticatedShell';
+import { MainShell } from '../main/MainShell';
 import { ColorDot } from './ShellExtras';
-import { activateProject, useProjectCards } from './projectMode';
+import { activateProject, useProjectCards, useProjectMode, type ProjectMode } from './projectMode';
 import './project.css';
 
 type Filter = 'active' | 'mine' | 'archived';
@@ -118,6 +118,7 @@ export function ProjectsPage({
   const navigate = useNavigate();
   const toast = useToast();
   const isSuper = useAuthStore((s) => s.auth?.is_super ?? false);
+  const hasProject = useAuthStore((s) => Boolean(s.auth?.project_uuid));
   const [filter, setFilter] = useState<Filter>(isSuper ? 'active' : 'mine');
   const { data, isLoading, error } = useProjectCards();
   const cards = filterCards(data ?? [], filter);
@@ -131,13 +132,17 @@ export function ProjectsPage({
     }
   };
 
+  const several = (mode: ProjectMode) => {
+    useProjectMode.getState().setMode(mode);
+    navigate('/tasks');
+  };
   const filters: [Filter, string][] = [
     ['active', 'All active'],
     ['mine', 'My projects'],
     ['archived', 'Archived'],
   ];
   return (
-    <AuthenticatedShell theme={theme} onToggleTheme={onToggleTheme} statusText="Projects">
+    <MainShell theme={theme} onToggleTheme={onToggleTheme} statusText="Projects">
       <div className="org-xpage">
         <div className="org-xpage__bar" role="group" aria-label="Filter projects">
           {filters.map(([id, label]) => (
@@ -145,6 +150,15 @@ export function ProjectsPage({
               {label}
             </Button>
           ))}
+          <span className="org-xpage__grow" />
+          <Button size="sm" disabled={!hasProject} onClick={() => several('mine')}>
+            Tasks of all my projects
+          </Button>
+          {isSuper && (
+            <Button size="sm" disabled={!hasProject} onClick={() => several('all')}>
+              Tasks of all active projects
+            </Button>
+          )}
         </div>
         {error && <Banner severity="danger">{errorText(error)}</Banner>}
         {isLoading && <Spinner label="Loading projects" />}
@@ -161,6 +175,6 @@ export function ProjectsPage({
           ))}
         </div>
       </div>
-    </AuthenticatedShell>
+    </MainShell>
   );
 }

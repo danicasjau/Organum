@@ -1,19 +1,19 @@
 import * as pdfjsLib from 'pdfjs-dist';
 import type { PDFDocumentProxy } from 'pdfjs-dist/types/src/display/api';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Banner, Button, Checkbox, NumberField, SearchField, Spinner, Text } from '../../../components/ui';
+import { Banner, Button, Checkbox, SearchField, Spinner, Text } from '../../../components/ui';
 import { useCssVarRef } from '../../../components/ui/_internal/useCssVar';
 import { apiClient, isScenefilePreviewId } from '../../../lib/api/client';
 import { v04 } from '../../../lib/api/v04';
 import {
-  NOTE_COLORS,
   NoteColors,
   NoteLayer,
-  NotesPanel,
   selectionRects,
   useDocNotes,
   type DocTool,
 } from '../../docnotes/DocNotes';
+import { useDocNoteStore } from '../../docnotes/docNoteStore';
+import { PageStrip } from '../../docnotes/PageStrip';
 import type { ViewerModuleProps } from '../moduleRegistry';
 import { useViewerStore } from '../viewerStore';
 import './PdfViewer.css';
@@ -47,13 +47,12 @@ function PdfTextSpan({ item, highlighted }: { item: TextSpanItem; highlighted: b
   );
 }
 
-export function PdfViewer({ file, viewerState, onUpdateState }: ViewerModuleProps) {
+export function PdfViewer({ file, viewerState, onUpdateState, activeTool }: ViewerModuleProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const viewportBg = useViewerStore((s) => s.viewportBg);
 
   const [doc, setDoc] = useState<PDFDocumentProxy | null>(null);
   const [numPages, setNumPages] = useState(0);
-  const [pageNum, setPageNum] = useState(1);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [textSpans, setTextSpans] = useState<TextSpanItem[]>([]);
@@ -63,10 +62,20 @@ export function PdfViewer({ file, viewerState, onUpdateState }: ViewerModuleProp
 
   const { project, notes, run, enabled } = useDocNotes(file.id);
   const annotate = enabled && !isScenefilePreviewId(file.id);
-  const [tool, setTool] = useState<DocTool>('select');
-  const [color, setColor] = useState(NOTE_COLORS[0] ?? '#facc15');
-  const [priv, setPriv] = useState(false);
-  const [selectedNote, setSelectedNote] = useState<string | null>(null);
+  const [docTool, setDocTool] = useState<'select' | 'highlight' | 'note'>('select');
+  // Drawing is the pencil of the tool strip, like on images.
+  const tool: DocTool = docTool !== 'select' ? docTool : activeTool === 'free' ? 'draw' : 'select';
+  const color = useDocNoteStore((s) => s.color);
+  const priv = useDocNoteStore((s) => s.isPrivate);
+  const selectedNote = useDocNoteStore((s) => s.selected);
+  const pageNum = useDocNoteStore((s) => s.page);
+  const setStore = useDocNoteStore((s) => s.set);
+  const setPageNum = (next: number | ((p: number) => number)) =>
+    setStore({
+      page: typeof next === 'function' ? next(useDocNoteStore.getState().page) : next,
+    });
+  const openDoc = useDocNoteStore((s) => s.open);
+  useEffect(() => openDoc(file.id), [openDoc, file.id]);
   const stageRef = useRef<HTMLDivElement>(null);
   const add = (body: Record<string, unknown>) =>
     run(async () => {
@@ -76,7 +85,7 @@ export function PdfViewer({ file, viewerState, onUpdateState }: ViewerModuleProp
         visibility: priv ? 'private' : 'project',
         ...body,
       });
-      setSelectedNote(made.id);
+      setStore({ selected: made.id });
     });
   const highlightSelection = () => {
     const sel = window.getSelection();
@@ -108,7 +117,6 @@ export function PdfViewer({ file, viewerState, onUpdateState }: ViewerModuleProp
         }
         setDoc(loadedDoc);
         setNumPages(loadedDoc.numPages);
-        setPageNum(1);
 
         const texts: string[] = [];
         for (let i = 1; i <= loadedDoc.numPages; i++) {
@@ -192,11 +200,11 @@ export function PdfViewer({ file, viewerState, onUpdateState }: ViewerModuleProp
     const handler = (e: Event) => {
       const custom = e as CustomEvent<{ page?: number }>;
       const target = (custom.detail?.page ?? 0) + 1;
-      setPageNum(Math.max(1, Math.min(numPages || 1, target)));
+      setStore({ page: Math.max(1, Math.min(numPages || 1, target)) });
     };
     window.addEventListener('organum:pdf-page', handler);
     return () => window.removeEventListener('organum:pdf-page', handler);
-  }, [numPages]);
+  }, [numPages, setStore]);
 
   const matchingPages = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -220,34 +228,6 @@ export function PdfViewer({ file, viewerState, onUpdateState }: ViewerModuleProp
   return (
     <div className="org-pdf" data-bg={viewportBg}>
       <div className="org-pdf__bar">
-        <Button
-          size="sm"
-          disabled={pageNum <= 1}
-          onClick={() => setPageNum((p) => Math.max(1, p - 1))}
-        >
-          Prev Page
-        </Button>
-        <NumberField
-          className="org-pdf__page-input"
-          mode="int"
-          value={pageNum}
-          min={1}
-          max={Math.max(1, numPages)}
-          step={1}
-          onChange={(v) => setPageNum(Math.max(1, Math.min(Math.max(1, numPages), Math.round(v))))}
-          ariaLabel="PDF page number"
-        />
-        <Text size="sm" variant="mono">
-          / {numPages || '-'}
-        </Text>
-        <Button
-          size="sm"
-          disabled={pageNum >= numPages}
-          onClick={() => setPageNum((p) => Math.min(numPages, p + 1))}
-        >
-          Next Page
-        </Button>
-
         <Button size="sm" onClick={() => onUpdateState({ zoom: -1 })}>
           Fit
         </Button>
@@ -271,13 +251,18 @@ export function PdfViewer({ file, viewerState, onUpdateState }: ViewerModuleProp
 
         {annotate && (
           <>
-            {(['select', 'highlight', 'draw', 'note'] as const).map((t) => (
-              <Button key={t} size="sm" pressed={tool === t} onClick={() => setTool(t)}>
-                {t === 'select' ? 'Select' : t === 'highlight' ? 'Highlight' : t === 'draw' ? 'Draw' : 'Note'}
+            {(['highlight', 'note'] as const).map((t) => (
+              <Button
+                key={t}
+                size="sm"
+                pressed={docTool === t}
+                onClick={() => setDocTool(docTool === t ? 'select' : t)}
+              >
+                {t === 'highlight' ? 'Highlight' : 'Note'}
               </Button>
             ))}
-            <NoteColors value={color} onChange={setColor} />
-            <Checkbox label="Private" checked={priv} onChange={setPriv} />
+            <NoteColors value={color} onChange={(c) => setStore({ color: c })} />
+            <Checkbox label="Private" checked={priv} onChange={(on) => setStore({ isPrivate: on })} />
             <a className="org-btn" data-size="sm" href={v04.annotatedPdfUrl(project, file.id, false)} download>
               Download edited PDF
             </a>
@@ -342,10 +327,10 @@ export function PdfViewer({ file, viewerState, onUpdateState }: ViewerModuleProp
                 tool={tool}
                 color={color}
                 selected={selectedNote}
-                onSelect={setSelectedNote}
+                onSelect={(id) => setStore({ selected: id })}
                 onDraw={(stroke) => void add({ kind: 'draw', data: { strokes: [stroke] } })}
                 onPlace={(x, y) => {
-                  setTool('select');
+                  setDocTool('select');
                   void add({ kind: 'note', data: { x, y } });
                 }}
               />
@@ -358,21 +343,8 @@ export function PdfViewer({ file, viewerState, onUpdateState }: ViewerModuleProp
           </div>
         )}
       </div>
-        {annotate && (
-          <NotesPanel
-            fileId={file.id}
-            project={project}
-            notes={notes}
-            selected={selectedNote}
-            where={(n) => `page ${n.page}`}
-            run={run}
-            onSelect={(n) => {
-              setSelectedNote(n.id);
-              setPageNum(n.page);
-            }}
-          />
-        )}
       </div>
+      <PageStrip doc={doc} page={pageNum} count={numPages} onPage={setPageNum} />
     </div>
   );
 }

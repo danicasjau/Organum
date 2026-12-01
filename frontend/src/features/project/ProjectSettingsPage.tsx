@@ -1,60 +1,21 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
-import type { ThemeMode } from '../../app/App';
 import {
-  Badge,
   Banner,
   Button,
   Checkbox,
-  ConfirmDialog,
   NumberField,
   Select,
-  SideNav,
   Text,
   TextArea,
   TextField,
-  ViewSwitcher,
   useToast,
 } from '../../components/ui';
 import { errorText, roleLabel, v04, type ProjectCard } from '../../lib/api/v04';
-import { AuthenticatedShell } from '../auth/AuthenticatedShell';
 import { useAuthStore } from '../auth/authStore';
-import { DepartmentsSettings } from '../settings/DepartmentsSettings';
 import { ColorField } from './ColorField';
 import { MembersMatrix } from './MembersMatrix';
-import { activateProject, useProjectCards } from './projectMode';
-import { useProjectStore } from './projectStore';
 import './project.css';
-
-type Section =
-  | 'general'
-  | 'studios'
-  | 'departments'
-  | 'roles'
-  | 'paths'
-  | 'members'
-  | 'appearance'
-  | 'audit';
-const SECTIONS: { id: Section; label: string }[] = [
-  { id: 'general', label: 'General' },
-  { id: 'studios', label: 'Studios' },
-  { id: 'departments', label: 'Departments' },
-  { id: 'roles', label: 'Roles' },
-  { id: 'paths', label: 'Paths' },
-  { id: 'members', label: 'Members & permissions' },
-  { id: 'appearance', label: 'Appearance' },
-  { id: 'audit', label: 'Audit' },
-];
-const GLOBAL_SECTIONS = [
-  { id: 'studios', label: 'Studios' },
-  { id: 'departments', label: 'Default departments' },
-  { id: 'capabilities', label: 'Role capabilities' },
-  { id: 'calendar', label: 'Calendars & Gantts' },
-  { id: 'email', label: 'Email (SMTP)' },
-  { id: 'audit', label: 'Audit' },
-] as const;
-type GlobalSection = (typeof GLOBAL_SECTIONS)[number]['id'];
 
 function useRun() {
   const toast = useToast();
@@ -218,35 +179,6 @@ function Paths({ card }: { card: ProjectCard }) {
   );
 }
 
-function Appearance({ card }: { card: ProjectCard }) {
-  const run = useRun();
-  const [density, setDensity] = useState(String(card.appearance.cards ?? 'covers'));
-  return (
-    <div className="org-xbox">
-      <div className="org-xform">
-        <Text>Entity cards</Text>
-        <Select
-          ariaLabel="Entity cards"
-          value={density}
-          onChange={setDensity}
-          options={[
-            { value: 'covers', label: 'With thumbnails' },
-            { value: 'compact', label: 'Compact' },
-          ]}
-        />
-      </div>
-      <Button
-        variant="primary"
-        onClick={() =>
-          void run(() => v04.patchProject(card.uuid, { appearance: { cards: density } }), 'Saved')
-        }
-      >
-        Save
-      </Button>
-    </div>
-  );
-}
-
 function Audit({ project }: { project?: string }) {
   const { data = [] } = useQuery({
     queryKey: ['audit', project ?? 'all'],
@@ -273,56 +205,6 @@ function Audit({ project }: { project?: string }) {
         ))}
       </tbody>
     </table>
-  );
-}
-
-function StudioList() {
-  const run = useRun();
-  const { data = [] } = useQuery({ queryKey: ['studios'], queryFn: () => v04.studios() });
-  const [name, setName] = useState('');
-  const [removing, setRemoving] = useState<string | null>(null);
-  return (
-    <div className="org-xbox">
-      {data.map((s) => (
-        <div key={s.id} className="org-xpage__bar">
-          <ColorField value={s.color} onChange={(c) => void run(() => v04.patchStudio(s.id, s.name, c))} />
-          <Text>{s.name}</Text>
-          <Button size="sm" onClick={() => setRemoving(s.id)}>
-            Delete
-          </Button>
-        </div>
-      ))}
-      <div className="org-xpage__bar">
-        <TextField
-          aria-label="New studio name"
-          placeholder="New studio"
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-        />
-        <Button
-          variant="primary"
-          disabled={!name.trim()}
-          onClick={() =>
-            void run(() => v04.createStudio(name, '--series-1')).then((ok) => ok && setName(''))
-          }
-        >
-          Add
-        </Button>
-        <Button onClick={() => void run(() => v04.importStudios(), 'Imported')}>
-          Import from project companies
-        </Button>
-      </div>
-      <ConfirmDialog
-        open={removing !== null}
-        onOpenChange={(o) => !o && setRemoving(null)}
-        title="Delete studio"
-        onConfirm={async () => {
-          if (removing) await run(() => v04.deleteStudio(removing));
-        }}
-      >
-        People keep their account, but lose this home studio.
-      </ConfirmDialog>
-    </div>
   );
 }
 
@@ -500,52 +382,30 @@ function Smtp() {
   );
 }
 
-function ProjectSections({ card, section }: { card: ProjectCard; section: Section }) {
-  const active = useProjectStore((s) => s.activeProjectUuid);
-  const navigateTo = useRun();
-  if (section === 'departments' && card.uuid !== active) {
-    return (
-      <Banner severity="info">
-        Departments are edited in the active project.{' '}
-        <Button size="sm" onClick={() => void navigateTo(() => activateProject(card.uuid))}>
-          Make {card.title} active
-        </Button>
-      </Banner>
-    );
-  }
+export type ProjectSection = 'general' | 'project_studios' | 'paths' | 'members';
+export type GlobalSection =
+  | 'default_departments'
+  | 'capabilities'
+  | 'calendar'
+  | 'email'
+  | 'audit_all';
+
+export function ProjectSections({ card, section }: { card: ProjectCard; section: ProjectSection }) {
   switch (section) {
     case 'general':
       return <General key={card.uuid} card={card} />;
-    case 'studios':
+    case 'project_studios':
       return <Studios key={card.uuid} card={card} />;
-    case 'departments':
-      return <DepartmentsSettings projectUuid={card.uuid} />;
-    case 'roles':
-      return (
-        <div className="org-xbox">
-          <Text>
-            Roles available in this project. The global matrix is the limit; a project can only
-            narrow it, per person, in Members &amp; permissions.
-          </Text>
-          <Capabilities />
-        </div>
-      );
     case 'paths':
       return <Paths key={card.uuid} card={card} />;
     case 'members':
       return <MembersMatrix key={card.uuid} card={card} />;
-    case 'appearance':
-      return <Appearance key={card.uuid} card={card} />;
-    case 'audit':
-      return <Audit project={card.uuid} />;
   }
 }
 
-function GlobalSections({ section }: { section: GlobalSection }) {
+export function GlobalSections({ section }: { section: GlobalSection }) {
   switch (section) {
-    case 'studios':
-      return <StudioList />;
-    case 'departments':
+    case 'default_departments':
       return <DefaultDepartments />;
     case 'capabilities':
       return <Capabilities />;
@@ -553,70 +413,7 @@ function GlobalSections({ section }: { section: GlobalSection }) {
       return <CalendarPower />;
     case 'email':
       return <Smtp />;
-    case 'audit':
+    case 'audit_all':
       return <Audit />;
   }
-}
-
-/** One settings screen with a scope switch: Global, or one project (Admin and EP only). */
-export function ProjectSettingsPage({
-  theme,
-  onToggleTheme,
-}: {
-  theme: ThemeMode;
-  onToggleTheme: () => void;
-}) {
-  const [params, setParams] = useSearchParams();
-  const active = useProjectStore((s) => s.activeProjectUuid);
-  const { data: cards = [] } = useProjectCards();
-  const scope = params.get('scope') ?? active ?? 'global';
-  const card = cards.find((c) => c.uuid === scope);
-  const section = params.get('section') ?? '';
-  const go = (next: string, sec?: string) =>
-    setParams({ scope: next, ...(sec ? { section: sec } : {}) }, { replace: true });
-  const projectSection = SECTIONS.find((s) => s.id === section)?.id ?? 'general';
-  const globalSection = GLOBAL_SECTIONS.find((s) => s.id === section)?.id ?? 'studios';
-
-  return (
-    <AuthenticatedShell theme={theme} onToggleTheme={onToggleTheme} statusText="Project Settings">
-      <div className="org-sidenav-shell org-settings">
-        <SideNav<string>
-          ariaLabel="Settings scope"
-          activeId={scope}
-          onSelect={(id) => go(id)}
-          groups={[
-            { title: 'Global', items: [{ id: 'global', label: 'All projects' }] },
-            {
-              title: 'Active',
-              items: cards
-                .filter((c) => c.status === 'active')
-                .map((c) => ({ id: c.uuid, label: c.title })),
-            },
-            {
-              title: 'Archived',
-              items: cards
-                .filter((c) => c.status === 'archived')
-                .map((c) => ({ id: c.uuid, label: c.title })),
-            },
-          ]}
-        />
-        <div className="org-xpage">
-          <div className="org-xpage__bar">
-            <ViewSwitcher
-              ariaLabel="Section"
-              items={scope === 'global' ? [...GLOBAL_SECTIONS] : SECTIONS}
-              activeId={scope === 'global' ? globalSection : projectSection}
-              onChange={(id) => go(scope, id)}
-            />
-            {card && <Badge tone="neutral">{card.title}</Badge>}
-          </div>
-          {scope === 'global' ? (
-            <GlobalSections section={globalSection} />
-          ) : card ? (
-            <ProjectSections card={card} section={projectSection} />
-          ) : null}
-        </div>
-      </div>
-    </AuthenticatedShell>
-  );
 }

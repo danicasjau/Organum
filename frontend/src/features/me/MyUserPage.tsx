@@ -205,6 +205,8 @@ function MeProfileColumn({
   onChangeDensity: (d: DensityMode) => void;
 }) {
   const auth = useAuthStore((s) => s.auth);
+  const logout = useAuthStore((s) => s.logout);
+  const navigate = useNavigate();
   const setAuth = useAuthStore((s) => s.setAuth);
   const queryClient = useQueryClient();
   const avatarInputRef = useRef<HTMLInputElement>(null);
@@ -309,6 +311,11 @@ function MeProfileColumn({
 
   return (
     <Stack gap="2">
+      <Button
+        onClick={() => void logout().then(() => navigate('/login', { replace: true }))}
+      >
+        Sign out
+      </Button>
       <Panel title="User Identity & Profile">
         <form onSubmit={handleSaveProfile} className="org-me-form">
           <Stack gap="2">

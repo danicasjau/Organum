@@ -1,9 +1,10 @@
 import { useQuery } from '@tanstack/react-query';
-import { memo, useRef, useState } from 'react';
-import { Banner, Button, Checkbox, Spinner, Text, TextField, ViewSwitcher } from '../../components/ui';
+import { memo, useCallback, useEffect, useRef, useState } from 'react';
+import { Banner, Button, Checkbox, Spinner, Text, ViewSwitcher } from '../../components/ui';
 import { useCssVarRef } from '../../components/ui/_internal/useCssVar';
 import { errorText, v04, type DocNote } from '../../lib/api/v04';
-import { NOTE_COLORS, NoteColors, NotesPanel, useDocNotes } from './DocNotes';
+import { NoteColors, useDocNotes } from './DocNotes';
+import { useDocNoteStore } from './docNoteStore';
 import './docnotes.css';
 
 export function columnName(i: number): string {
@@ -50,19 +51,25 @@ const PAGE = 200;
 /** Read-only spreadsheet with cell highlights and comments. */
 export function SheetViewer({ fileId }: { fileId: string }) {
   const { project, notes, run, enabled } = useDocNotes(fileId);
+  const open = useDocNoteStore((s) => s.open);
+  const set = useDocNoteStore((s) => s.set);
+  const cell = useDocNoteStore((s) => s.cell);
+  const color = useDocNoteStore((s) => s.color);
+  const priv = useDocNoteStore((s) => s.isPrivate);
+  const sheet = useDocNoteStore((s) => s.page) - 1;
+  useEffect(() => open(fileId), [open, fileId]);
   const { data, error } = useQuery({
     queryKey: ['sheets', project, fileId],
     queryFn: () => v04.sheets(project, fileId),
     enabled: Boolean(project),
   });
-  const [sheet, setSheet] = useState(0);
   const [first, setFirst] = useState(0);
-  const [cell, setCell] = useState<[number, number] | null>(null);
-  const [color, setColor] = useState(NOTE_COLORS[0] ?? '#facc15');
-  const [text, setText] = useState('');
-  const [priv, setPriv] = useState(false);
-  const [selected, setSelected] = useState<string | null>(null);
-  const pick = useRef((r: number, c: number) => setCell([r, c])).current;
+  const pick = useCallback((r: number, c: number) => set({ cell: [r, c] }), [set]);
+  // A note chosen in the panel may be on another block of rows.
+  const row = cell?.[0];
+  useEffect(() => {
+    if (row !== undefined) setFirst(Math.floor(row / PAGE) * PAGE);
+  }, [row]);
   if (error) return <Banner severity="danger">{errorText(error)}</Banner>;
   if (!data) return <Spinner label="Reading spreadsheet" />;
   const current = data[sheet];
@@ -74,54 +81,17 @@ export function SheetViewer({ fileId }: { fileId: string }) {
       byCell.set(`${n.data.row}:${n.data.col}`, n);
     }
   }
-  const where = (n: DocNote) =>
-    `${data[n.page - 1]?.name ?? ''} ${columnName(n.data.col ?? 0)}${(n.data.row ?? 0) + 1}`;
   const value = cell ? (current.rows[cell[0]]?.[cell[1]] ?? '') : '';
   return (
     <div className="org-pdf">
       <div className="org-pdf__bar">
-        {data.length > 1 && (
-          <ViewSwitcher
-            ariaLabel="Sheet"
-            items={data.map((s, i) => ({ id: String(i), label: s.name }))}
-            activeId={String(sheet)}
-            onChange={(id) => {
-              setSheet(Number(id));
-              setFirst(0);
-              setCell(null);
-            }}
-          />
-        )}
-        {current.rows.length > PAGE && (
-          <>
-            <Button size="sm" disabled={first === 0} onClick={() => setFirst(Math.max(0, first - PAGE))}>
-              Previous rows
-            </Button>
-            <Text size="sm">
-              {first + 1}–{Math.min(first + PAGE, current.rows.length)} of {current.rows.length}
-            </Text>
-            <Button
-              size="sm"
-              disabled={first + PAGE >= current.rows.length}
-              onClick={() => setFirst(first + PAGE)}
-            >
-              Next rows
-            </Button>
-          </>
-        )}
         {enabled && (
           <>
-            <NoteColors value={color} onChange={setColor} />
+            <NoteColors value={color} onChange={(c) => set({ color: c })} />
             <Text size="sm" variant="mono">
               {cell ? `${columnName(cell[1])}${cell[0] + 1}: ${value.slice(0, 40)}` : 'Pick a cell'}
             </Text>
-            <TextField
-              aria-label="Cell comment"
-              placeholder="Comment (optional)"
-              value={text}
-              onChange={(e) => setText(e.target.value)}
-            />
-            <Checkbox label="Private" checked={priv} onChange={setPriv} />
+            <Checkbox label="Private" checked={priv} onChange={(on) => set({ isPrivate: on })} />
             <Button
               size="sm"
               variant="primary"
@@ -134,10 +104,9 @@ export function SheetViewer({ fileId }: { fileId: string }) {
                     page: sheet + 1,
                     data: { row: cell[0], col: cell[1] },
                     color,
-                    text,
                     visibility: priv ? 'private' : 'project',
                   }),
-                ).then((ok) => ok && setText(''))
+                )
               }
             >
               Highlight cell
@@ -183,21 +152,35 @@ export function SheetViewer({ fileId }: { fileId: string }) {
             </tbody>
           </table>
         </div>
-        {enabled && (
-          <NotesPanel
-            fileId={fileId}
-            project={project}
-            notes={notes}
-            selected={selected}
-            where={where}
-            run={run}
-            onSelect={(n) => {
-              setSelected(n.id);
-              setSheet(n.page - 1);
-              setFirst(Math.floor((n.data.row ?? 0) / PAGE) * PAGE);
-              setCell([n.data.row ?? 0, n.data.col ?? 0]);
+      </div>
+      <div className="org-pagestrip" role="group" aria-label="Sheets and rows">
+        {data.length > 1 && (
+          <ViewSwitcher
+            ariaLabel="Sheet"
+            items={data.map((s, i) => ({ id: String(i), label: s.name }))}
+            activeId={String(sheet)}
+            onChange={(id) => {
+              set({ page: Number(id) + 1, cell: null });
+              setFirst(0);
             }}
           />
+        )}
+        {current.rows.length > PAGE && (
+          <>
+            <Button size="sm" disabled={first === 0} onClick={() => setFirst(Math.max(0, first - PAGE))}>
+              Previous rows
+            </Button>
+            <Text size="sm">
+              {first + 1}–{Math.min(first + PAGE, current.rows.length)} of {current.rows.length}
+            </Text>
+            <Button
+              size="sm"
+              disabled={first + PAGE >= current.rows.length}
+              onClick={() => setFirst(first + PAGE)}
+            >
+              Next rows
+            </Button>
+          </>
         )}
       </div>
     </div>

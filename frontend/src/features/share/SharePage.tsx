@@ -1,9 +1,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
-import type { ThemeMode } from '../../app/App';
 import { Badge, Banner, Button, ConfirmDialog, Text, useToast } from '../../components/ui';
 import { errorText, v04, type ShareLink } from '../../lib/api/v04';
-import { AuthenticatedShell } from '../auth/AuthenticatedShell';
 import '../project/project.css';
 import { ShareDialog } from './ShareDialog';
 
@@ -33,13 +31,8 @@ function Comments({ link }: { link: ShareLink }) {
   );
 }
 
-export function SharePage({
-  theme,
-  onToggleTheme,
-}: {
-  theme: ThemeMode;
-  onToggleTheme: () => void;
-}) {
+/** Review links of every project the person can open (Settings > Review links). */
+export function ShareContent() {
   const toast = useToast();
   const queryClient = useQueryClient();
   const { data = [], error } = useQuery({
@@ -59,7 +52,7 @@ export function SharePage({
     await queryClient.invalidateQueries({ queryKey: ['share'] });
   };
   return (
-    <AuthenticatedShell theme={theme} onToggleTheme={onToggleTheme} statusText="Share">
+    <>
       <div className="org-xpage">
         <div className="org-xpage__bar">
           <Button variant="primary" onClick={() => setCreating(true)}>
@@ -130,6 +123,6 @@ export function SharePage({
       >
         Guests lose access immediately. This cannot be undone.
       </ConfirmDialog>
-    </AuthenticatedShell>
+    </>
   );
 }

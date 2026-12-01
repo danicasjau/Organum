@@ -1,7 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import type { ThemeMode } from '../../app/App';
 import {
   Badge,
   Button,
@@ -15,7 +14,6 @@ import {
   useFlashToast,
 } from '../../components/ui';
 import { apiClient, type ProjectSettingsOut, type RoleOut } from '../../lib/api/client';
-import { AuthenticatedShell } from '../auth/AuthenticatedShell';
 import { hasPerm, useAuthStore } from '../auth/authStore';
 import { AdminDatabaseSection } from './AdminDatabaseSection';
 import { AdminDefaultTasksSection } from './AdminDefaultTasksSection';
@@ -75,12 +73,8 @@ const CAPACITY_COLS: ReadonlyArray<'artist' | 'lead' | 'supervisor'> = [
  */
 export function AdminConsoleContent({
   section: embeddedSection,
-  theme,
-  onToggleTheme,
 }: {
   section?: AdminSection;
-  theme?: ThemeMode;
-  onToggleTheme?: () => void;
 }) {
   const navigate = useNavigate();
   const auth = useAuthStore((s) => s.auth);
@@ -279,8 +273,8 @@ export function AdminConsoleContent({
                 className="org-admin-nav__item"
                 data-active={currentSection === id ? 'true' : undefined}
                 onClick={() => {
-                  if (id === 'users') navigate('/users');
-                  else if (id === 'departments') navigate('/users?tab=departments');
+                  if (id === 'users') navigate('/settings?section=people');
+                  else if (id === 'departments') navigate('/settings?section=dept_people');
                   else setCurrentSection(id);
                 }}
               >
@@ -663,26 +657,5 @@ export function AdminConsoleContent({
     </div>
   );
 
-  if (theme && onToggleTheme) {
-    return (
-      <AuthenticatedShell
-        theme={theme}
-        onToggleTheme={onToggleTheme}
-        statusText={`Admin Console — ${auth?.project_status ?? 'active'}`}
-      >
-        {content}
-      </AuthenticatedShell>
-    );
-  }
   return content;
-}
-
-export function AdminPage({
-  theme,
-  onToggleTheme,
-}: {
-  theme: ThemeMode;
-  onToggleTheme: () => void;
-}) {
-  return <AdminConsoleContent theme={theme} onToggleTheme={onToggleTheme} />;
 }

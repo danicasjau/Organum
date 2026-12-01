@@ -522,6 +522,24 @@ export interface paths {
         patch: operations["patch_studio_api_v1_directory_studios__studio_id__patch"];
         trace?: never;
     };
+    "/api/v1/directory/studios/{studio_id}/logo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Studio Logo */
+        get: operations["get_studio_logo_api_v1_directory_studios__studio_id__logo_get"];
+        put?: never;
+        /** Upload Studio Logo */
+        post: operations["upload_studio_logo_api_v1_directory_studios__studio_id__logo_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/directory/studios/import": {
         parameters: {
             query?: never;
@@ -4591,6 +4609,11 @@ export interface components {
              * @default
              */
             path: string;
+        };
+        /** Body_upload_studio_logo_api_v1_directory_studios__studio_id__logo_post */
+        Body_upload_studio_logo_api_v1_directory_studios__studio_id__logo_post: {
+            /** File */
+            file: string;
         };
         /** Body_upload_user_avatar_api_v1_projects__project_uuid__users__user_id__avatar_post */
         Body_upload_user_avatar_api_v1_projects__project_uuid__users__user_id__avatar_post: {
@@ -10092,6 +10115,70 @@ export interface operations {
                 content: {
                     "application/json": unknown;
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_studio_logo_api_v1_directory_studios__studio_id__logo_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                studio_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    upload_studio_logo_api_v1_directory_studios__studio_id__logo_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                studio_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_upload_studio_logo_api_v1_directory_studios__studio_id__logo_post"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {

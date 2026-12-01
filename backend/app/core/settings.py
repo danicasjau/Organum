@@ -57,6 +57,11 @@ class Settings(BaseSettings):
     ocio_config_path: str | None = None
     chromium_path: str | None = None
 
+    @property
+    def studio_logos_dir(self) -> Path:
+        """Next to app.db, because studios belong to no single project."""
+        return Path(self.app_db_url.split("///", 1)[1]).parent / "studio_logos"
+
 
 @lru_cache(maxsize=1)
 def get_settings() -> Settings:

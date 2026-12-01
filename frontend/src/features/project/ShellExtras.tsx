@@ -1,12 +1,13 @@
-import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
-import { Badge, Button, Icon, TextField, useToast } from '../../components/ui';
+import { useQuery } from '@tanstack/react-query';
+import { useRef } from 'react';
+import { Link, NavLink, useNavigate } from 'react-router-dom';
+import { Avatar, Badge, Button, Icon } from '../../components/ui';
 import { useCssVarRef } from '../../components/ui/_internal/useCssVar';
-import { cssColor, errorText, v04 } from '../../lib/api/v04';
+import { apiClient } from '../../lib/api/client';
+import { cssColor, v04 } from '../../lib/api/v04';
 import { useAuthStore } from '../auth/authStore';
-import { activateProject, useActiveProject, useProjectCards, useProjectMode } from './projectMode';
+import '../main/main.css';
+import { useActiveProject, useProjectMode } from './projectMode';
 import './project.css';
 
 export function ColorDot({ color }: { color: string }) {
@@ -24,91 +25,20 @@ export function ProjectChip({ title, color }: { title: string; color: string }) 
   );
 }
 
-/** Next to the ORGANUM title: the active project, or the aggregate mode. */
-export function ShellProjectTitle() {
+/** Selected project in the topbar: pressing it goes back to the main panel. */
+export function ProjectHomeLink() {
   const active = useActiveProject();
   const mode = useProjectMode((s) => s.mode);
-  if (mode !== 'single') {
-    const label = mode === 'all' ? 'All active projects' : 'All my projects';
-    return <span className="org-project-chip">{label}</span>;
-  }
-  return active ? <ProjectChip title={active.title} color={active.color} /> : null;
-}
-
-function ProjectDropdown() {
-  const navigate = useNavigate();
-  const toast = useToast();
-  const queryClient = useQueryClient();
-  const isSuper = useAuthStore((s) => s.auth?.is_super ?? false);
-  const { data: cards = [] } = useProjectCards();
-  const active = useActiveProject();
-  const { mode, setMode } = useProjectMode();
-  const [query, setQuery] = useState('');
-  const text = query.trim().toLowerCase();
-  const shown = cards.filter(
-    (c) => c.status === 'active' && c.title.toLowerCase().includes(text),
-  );
-  const pick = async (uuid: string) => {
-    try {
-      await activateProject(uuid);
-      await queryClient.invalidateQueries();
-    } catch (err) {
-      toast.push('danger', errorText(err));
-    }
-  };
+  const several = mode === 'all' ? 'All active projects' : 'All my projects';
   return (
-    <DropdownMenu.Root onOpenChange={() => setQuery('')}>
-      <DropdownMenu.Trigger asChild>
-        <Button size="sm" aria-label="Switch project">
-          {mode === 'single' ? (active?.title ?? 'Project') : 'Several projects'}
-          <Icon name="chevron-down" size="sm" />
-        </Button>
-      </DropdownMenu.Trigger>
-      <DropdownMenu.Portal>
-        <DropdownMenu.Content align="end" sideOffset={4} className="org-menu__content">
-          <div className="org-project-search">
-            <TextField
-              aria-label="Search projects"
-              placeholder="Search projects"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              // Keep Radix typeahead from stealing the typed letters.
-              onKeyDown={(e) => e.stopPropagation()}
-            />
-          </div>
-          {shown.map((c) => (
-            <DropdownMenu.Item
-              key={c.uuid}
-              className="org-menu__item"
-              onSelect={() => void pick(c.uuid)}
-            >
-              <span className="org-menu__label">
-                <ColorDot color={c.color} />
-                <span>{c.title}</span>
-                {mode === 'single' && c.uuid === active?.uuid && <Icon name="check" size="sm" />}
-              </span>
-            </DropdownMenu.Item>
-          ))}
-          <DropdownMenu.Separator className="org-menu__sep" />
-          <DropdownMenu.Item className="org-menu__item" onSelect={() => setMode('mine')}>
-            <span className="org-menu__label">All my projects</span>
-          </DropdownMenu.Item>
-          {isSuper && (
-            <DropdownMenu.Item className="org-menu__item" onSelect={() => setMode('all')}>
-              <span className="org-menu__label">All active projects</span>
-            </DropdownMenu.Item>
-          )}
-          <DropdownMenu.Separator className="org-menu__sep" />
-          <DropdownMenu.Item className="org-menu__item" onSelect={() => navigate('/projects')}>
-            <span className="org-menu__label">Back to projects</span>
-          </DropdownMenu.Item>
-        </DropdownMenu.Content>
-      </DropdownMenu.Portal>
-    </DropdownMenu.Root>
+    <Link to="/projects" className="org-projectlink" title="Back to all projects">
+      {mode === 'single' && active && <ColorDot color={active.color} />}
+      {mode === 'single' ? (active?.title ?? 'Projects') : several}
+    </Link>
   );
 }
 
-function Bell() {
+export function NotificationBell() {
   const navigate = useNavigate();
   const account = useAuthStore((s) => s.auth?.account_id);
   const { data } = useQuery({
@@ -132,12 +62,24 @@ function Bell() {
   );
 }
 
-/** Next to the user menu. */
-export function ShellActions() {
+/** The signed-in person: opens /me. */
+export function ShellUser() {
+  const auth = useAuthStore((s) => s.auth);
+  if (!auth) return null;
+  const { user } = auth;
   return (
-    <>
-      <ProjectDropdown />
-      <Bell />
-    </>
+    <NavLink to="/me" className="org-userlink" title={`${user.full_name} (${user.role_label})`}>
+      <Avatar
+        username={user.username}
+        fullName={user.full_name}
+        avatarUrl={
+          user.avatar_file
+            ? `${apiClient.userAvatarUrl(user.id, auth.project_uuid)}?v=${encodeURIComponent(user.avatar_file)}`
+            : null
+        }
+        size={24}
+      />
+      {user.full_name}
+    </NavLink>
   );
 }

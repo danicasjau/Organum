@@ -127,8 +127,8 @@
 
   .org-xcards {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(18em, 1fr));
-    gap: var(--space-5);
+    grid-template-columns: repeat(auto-fill, minmax(13em, 15em));
+    gap: var(--space-6);
   }
 
   .org-xcard {
@@ -162,7 +162,7 @@
   .org-xcard__cover {
     display: grid;
     place-items: center;
-    aspect-ratio: 16 / 9;
+    aspect-ratio: 2 / 3; /* movie poster */
     overflow: hidden;
     border-bottom: var(--space-2) solid var(--dot);
     background: var(--dot);

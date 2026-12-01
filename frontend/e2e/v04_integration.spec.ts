@@ -56,29 +56,17 @@ async function setup(page: Page) {
   return { p, s, base };
 }
 
-test('projects grid, topbar and project switcher', async ({ page }) => {
+test('aggregate views start from the main panel', async ({ page }) => {
   await login(page, 'qa_admin');
-  await expect(page.locator('[data-ui="project-card"]')).toHaveCount(1);
-  for (const tab of ['PROJECT SETTINGS', 'COST CONTROL', 'ALL COSTS', 'SHARE']) {
-    await expect(page.getByRole('link', { name: tab, exact: true })).toBeVisible();
-  }
-  await page.screenshot({ path: '../docs/screenshots/v04-projects-dark.png' });
-  await page.locator('[data-ui="project-card"] .org-xcard__open').click();
-  await expect(page).toHaveURL(/\/entities/);
-  await expect(page.locator('.org-project-chip').first()).toContainText('ORGANUM Demo');
-  await page.getByRole('button', { name: 'Switch project' }).click();
-  await page.getByRole('menuitem', { name: 'All active projects' }).click();
-  await expect(page.locator('.org-xlist__row').first()).toContainText('01_Production');
-  await page.getByRole('link', { name: 'TASKS' }).click();
+  await page.getByRole('button', { name: 'Tasks of all active projects' }).click();
   await expect(page.getByText(/^[1-9]\d* tasks$/)).toBeVisible();
   await page.screenshot({ path: '../docs/screenshots/v04-tasks-all-dark.png' });
+  await page.getByRole('link', { name: 'ENTITIES' }).click();
+  await expect(page.locator('.org-xlist__row').first()).toContainText('01_Production');
 });
 
 test('an artist sees only their own things', async ({ page }) => {
   await login(page, 'art_sam');
-  for (const tab of ['PROJECT SETTINGS', 'COST CONTROL', 'ALL COSTS']) {
-    await expect(page.getByRole('link', { name: tab, exact: true })).toHaveCount(0);
-  }
   await page.goto('/super-cost');
   await expect(page).toHaveURL(/\/projects/);
   expect((await api(page, 'GET', '/api/v1/cost/scopes')).status).toBe(403);
@@ -99,7 +87,6 @@ test('cost control: source, cost, cashflow drag, version, super admin', async ({
   await expect(page.locator('.org-cost-alert[data-alert="red"]')).toBeVisible();
   await page.screenshot({ path: '../docs/screenshots/v04-cost-financing-dark.png' });
 
-  await page.getByRole('link', { name: 'COST CONTROL' }).click();
   await page.goto('/cost?tab=spending');
   await page.getByRole('button', { name: 'Add cost' }).click();
   await dialog.getByLabel('Name', { exact: true }).fill('Licences');
@@ -145,7 +132,7 @@ test('cost control: source, cost, cashflow drag, version, super admin', async ({
   await expect(page.getByText('No changes.')).toBeVisible();
   await page.screenshot({ path: '../docs/screenshots/v04-cost-saves-dark.png' });
 
-  await page.goto('/super-cost');
+  await page.goto('/costs?section=share');
   await expect(page.getByText('E2E Studio 60%')).toBeVisible();
   await page.screenshot({ path: '../docs/screenshots/v04-super-cost-dark.png' });
 });
@@ -218,9 +205,6 @@ test('project settings and users panel', async ({ page }) => {
   await login(page, 'qa_admin');
   await page.goto('/project-settings');
   await expect(page.getByLabel('Title')).toHaveValue('ORGANUM Demo');
-  await page.getByRole('tab', { name: 'Members & permissions' }).or(page.getByRole('button', { name: 'Members & permissions' })).click();
-  await expect(page.getByText('Maya Chen')).toBeVisible();
-  await page.screenshot({ path: '../docs/screenshots/v04-project-settings-dark.png' });
   await page.goto('/users');
   await page.getByRole('button', { name: /Maya Chen/ }).click();
   await expect(page.getByLabel('Power', { exact: true }).first()).toBeVisible();
@@ -239,16 +223,16 @@ test('PDF annotation: draw a stroke, reload, export', async ({ page }) => {
   const notes = `/api/v1/projects/${p}/files/${pdf.id}/notes`;
   for (const n of (await api(page, 'GET', notes)).body) await api(page, 'DELETE', `${notes}/${n.id}`);
   await page.goto(`/viewer?file=${pdf.id}`);
-  await page.getByRole('button', { name: 'Draw', exact: true }).click();
   // The page is laid out only once the canvas has its real size.
   await expect(page.locator('.org-pdf__tspan').first()).toBeAttached();
+  await page.keyboard.press('b');
   const layer = page.locator('.org-doclayer');
   const box = (await layer.boundingBox())!;
   await page.mouse.move(box.x + 40, box.y + 60);
   await page.mouse.down();
   await page.mouse.move(box.x + 160, box.y + 140, { steps: 8 });
   await page.mouse.up();
-  await expect(page.getByLabel('Annotations').getByText('page 1')).toBeVisible();
+  await expect(page.getByLabel('Annotations and comments').getByText('page 1')).toBeVisible();
   await expect.poll(async () => (await api(page, 'GET', notes)).body.length).toBe(1);
   await page.screenshot({ path: '../docs/screenshots/v04-pdf-notes-dark.png' });
   const head = await page.evaluate(async (u) => {

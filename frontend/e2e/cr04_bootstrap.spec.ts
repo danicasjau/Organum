@@ -17,7 +17,7 @@ async function signIn(page: Page, password: string): Promise<void> {
   await page.getByLabel('Username').fill('admin');
   await page.getByLabel('Password').fill(password);
   await page.getByRole('button', { name: 'Sign In' }).click();
-  await expect(page.locator('[data-ui="app-shell"]')).toBeVisible({ timeout: 15000 });
+  await expect(page.locator('[data-ui="main-shell"], [data-ui="app-shell"]')).toBeVisible({ timeout: 15000 });
 }
 
 test('fresh empty root: create project before sign-in, then sign in as admin', async ({ page }) => {
@@ -45,7 +45,7 @@ test('fresh empty root: create project before sign-in, then sign in as admin', a
   await page.getByLabel('Confirm New Password', { exact: true }).fill(NEW_PASSWORD);
   await page.getByRole('button', { name: 'Set Password' }).click();
   await expect(page.getByText('Password Change Required')).toHaveCount(0, { timeout: 10000 });
-  await expect(page.locator('[data-ui="app-shell"]')).toBeVisible();
+  await expect(page.locator('[data-ui="main-shell"], [data-ui="app-shell"]')).toBeVisible();
 });
 
 test('settings > departments: inline add, rename, code, drag reorder, delete + restore', async ({

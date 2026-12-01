@@ -1316,6 +1316,91 @@
         }
       }
     },
+    "/api/v1/directory/studios/{studio_id}/logo": {
+      "post": {
+        "tags": [
+          "directory"
+        ],
+        "summary": "Upload Studio Logo",
+        "operationId": "upload_studio_logo_api_v1_directory_studios__studio_id__logo_post",
+        "parameters": [
+          {
+            "name": "studio_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Studio Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_upload_studio_logo_api_v1_directory_studios__studio_id__logo_post"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "directory"
+        ],
+        "summary": "Get Studio Logo",
+        "operationId": "get_studio_logo_api_v1_directory_studios__studio_id__logo_get",
+        "parameters": [
+          {
+            "name": "studio_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Studio Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/directory/studios/import": {
       "post": {
         "tags": [
@@ -17102,6 +17187,20 @@
           "files"
         ],
         "title": "Body_upload_scenefiles_api_v1_projects__project_uuid__tasks__task_id__scenefiles_upload_post"
+      },
+      "Body_upload_studio_logo_api_v1_directory_studios__studio_id__logo_post": {
+        "properties": {
+          "file": {
+            "type": "string",
+            "contentMediaType": "application/octet-stream",
+            "title": "File"
+          }
+        },
+        "type": "object",
+        "required": [
+          "file"
+        ],
+        "title": "Body_upload_studio_logo_api_v1_directory_studios__studio_id__logo_post"
       },
       "Body_upload_user_avatar_api_v1_projects__project_uuid__users__user_id__avatar_post": {
         "properties": {

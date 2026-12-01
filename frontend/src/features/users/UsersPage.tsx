@@ -2,7 +2,6 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { useMemo, useRef, useState, type ChangeEvent, type FormEvent, type ReactNode } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import type { ThemeMode } from '../../app/App';
 import {
   Avatar,
   Badge,
@@ -10,7 +9,6 @@ import {
   Dialog,
   Panel,
   SearchField,
-  SideNav,
   Select,
   Stack,
   Text,
@@ -20,7 +18,6 @@ import {
 import { useCssVarRef } from '../../components/ui/_internal/useCssVar';
 import { apiClient, type DepartmentOut, type UserOut } from '../../lib/api/client';
 import { AdminConsoleContent } from '../admin/AdminPage';
-import { AuthenticatedShell } from '../auth/AuthenticatedShell';
 import { hasPerm, useAuthStore } from '../auth/authStore';
 import { deptColorHex } from '../departments/deptColors';
 import { ActivationPeriodsEditor } from '../people/ActivationPeriodsEditor';
@@ -28,56 +25,19 @@ import { CompaniesSection } from '../people/CompaniesSection';
 import { DepartmentsSection } from '../people/DepartmentsSection';
 import { DepartmentMultiSelect } from '../people/DepartmentMultiSelect';
 import { WorkHoursEditor } from '../people/WorkHoursEditor';
-import { AccountsSection } from './AccountsSection';
 import { TimeCapacitySection } from './TimeCapacitySection';
 import './UsersPage.css';
 
-type UsersSection =
-  | 'accounts'
-  | 'users'
-  | 'companies'
-  | 'departments'
-  | 'time'
-  | 'roles'
-  | 'default_tasks'
-  | 'dep_templates'
-  | 'rules'
-  | 'project'
-  | 'database'
-  | 'audit';
-type AdminSectionId = Exclude<UsersSection, 'accounts' | 'users' | 'companies' | 'departments' | 'time'>;
-
-/** Admin-console sections rendered through AdminConsoleContent, and the permission each needs. */
-type AdminGate = 'roles' | 'entities' | 'rules' | 'db';
-const ADMIN_SECTION_IDS: ReadonlyArray<UsersSection> = [
-  'roles',
-  'default_tasks',
-  'dep_templates',
-  'rules',
-  'project',
-  'database',
-  'audit',
-];
-
-const USERS_SECTIONS: ReadonlyArray<{
-  id: UsersSection;
-  label: string;
-  group: 'People' | 'Time' | 'Settings';
-  gate?: AdminGate;
-}> = [
-  { id: 'accounts', label: 'Users', group: 'People' },
-  { id: 'users', label: 'In this project', group: 'People' },
-  { id: 'companies', label: 'Companies', group: 'People' },
-  { id: 'departments', label: 'Departments', group: 'People' },
-  { id: 'time', label: 'Time & Capacity', group: 'Time' },
-  { id: 'roles', label: 'Roles & Permissions', group: 'Settings', gate: 'roles' },
-  { id: 'default_tasks', label: 'Default Tasks', group: 'Settings', gate: 'entities' },
-  { id: 'dep_templates', label: 'Dependency Templates', group: 'Settings', gate: 'entities' },
-  { id: 'rules', label: 'Rules', group: 'Settings', gate: 'rules' },
-  { id: 'project', label: 'Project Settings', group: 'Settings', gate: 'roles' },
-  { id: 'database', label: 'Database', group: 'Settings', gate: 'db' },
-  { id: 'audit', label: 'Audit Log', group: 'Settings', gate: 'roles' },
-];
+/** Admin-console sections rendered through AdminConsoleContent. */
+const ADMIN_SECTIONS = {
+  roles: 'roles',
+  default_tasks: 'default_tasks',
+  dep_templates: 'dep_templates',
+  rules: 'rules',
+  production: 'project',
+  database: 'database',
+  audit: 'audit',
+} as const;
 
 function VirtualUserRow({
   user,
@@ -146,30 +106,11 @@ function VirtualBodyContainer({
   );
 }
 
-export function UsersPage({
-  theme,
-  onToggleTheme,
-}: {
-  theme: ThemeMode;
-  onToggleTheme: () => void;
-}) {
-  const [searchParams, setSearchParams] = useSearchParams();
+/** People, companies and administration of the active project (inside Settings). */
+export function UsersContent({ section: activeTab }: { section: string }) {
+  const [, setSearchParams] = useSearchParams();
   const auth = useAuthStore((s) => s.auth);
   const canAdmin = hasPerm(auth?.permissions, 'role.manage');
-  const canViewUsers = hasPerm(auth?.permissions, 'user.view');
-  const requested = (searchParams.get('section') ?? searchParams.get('tab') ?? '') as UsersSection;
-  const gates: Record<AdminGate, boolean> = {
-    roles: canAdmin,
-    entities: hasPerm(auth?.permissions, 'entity.manage'),
-    rules: hasPerm(auth?.permissions, 'rules.manage'),
-    db: auth?.user.role_name === 'admin' && hasPerm(auth?.permissions, 'admin.db'),
-  };
-  const navSections = USERS_SECTIONS.filter((sec) => (sec.gate ? gates[sec.gate] : canViewUsers));
-  const activeTab: UsersSection = navSections.some((sec) => sec.id === requested)
-    ? requested
-    : (navSections[0]?.id ?? 'users');
-  const setActiveTab = (next: UsersSection) =>
-    setSearchParams(next === 'accounts' ? {} : { section: next }, { replace: true });
 
   const projectUuid = auth?.project_uuid ?? null;
   const queryClient = useQueryClient();
@@ -395,40 +336,13 @@ export function UsersPage({
   };
 
   return (
-    <AuthenticatedShell
-      theme={theme}
-      onToggleTheme={onToggleTheme}
-      statusText={`Users & Admin — ${users.length} users`}
-    >
-      <div className="org-sidenav-shell">
-        <SideNav<UsersSection>
-          ariaLabel="Users & administration sections"
-          activeId={activeTab}
-          onSelect={setActiveTab}
-          groups={(['People', 'Time', 'Settings'] as const).map((group) => ({
-            title: group,
-            items: navSections
-              .filter((sec) => sec.group === group)
-              .map((sec) => ({
-                id: sec.id,
-                label: sec.label,
-                count:
-                  sec.id === 'users'
-                    ? users.length
-                    : sec.id === 'companies'
-                      ? companies.length
-                      : sec.id === 'departments'
-                        ? departments.length
-                        : undefined,
-              })),
-          }))}
-        />
+    <>
         <div className="org-users-page" data-ui="users-page">
 
           {(() => {
-            const sections: Array<{ id: UsersSection; label: string; content: ReactNode }> = [
+            const sections: Array<{ id: string; label: string; content: ReactNode }> = [
               {
-                id: 'users',
+                id: 'people',
                 label: `Users (${users.length})`,
                 content: (
                   <div className="org-users-split">
@@ -726,7 +640,7 @@ export function UsersPage({
                 ),
               },
               {
-                id: 'departments',
+                id: 'dept_people',
                 label: `Departments (${departments.length})`,
                 content: (
                   <DepartmentsSection
@@ -750,19 +664,22 @@ export function UsersPage({
                 content: (
                   <TimeCapacitySection
                     users={users}
-                    onOpenProjectSettings={canAdmin ? () => setActiveTab('project') : undefined}
+                    onOpenProjectSettings={canAdmin ? () => setSearchParams({ section: 'production' }) : undefined}
                   />
                 ),
               },
             ];
-            if (activeTab === 'accounts') return <AccountsSection />;
-            if (ADMIN_SECTION_IDS.includes(activeTab)) {
-              return <AdminConsoleContent section={activeTab as AdminSectionId} />;
+            if (activeTab in ADMIN_SECTIONS) {
+              return (
+                <AdminConsoleContent
+                  key={activeTab}
+                  section={ADMIN_SECTIONS[activeTab as keyof typeof ADMIN_SECTIONS]}
+                />
+              );
             }
             return sections.find((sec) => sec.id === activeTab)?.content ?? null;
           })()}
         </div>
-      </div>
 
       <Dialog open={createUserOpen} onOpenChange={setCreateUserOpen} title="Create New User">
         <form onSubmit={handleCreateUser} className="org-users-modal">
@@ -884,6 +801,6 @@ export function UsersPage({
           </Stack>
         </form>
       </Dialog>
-    </AuthenticatedShell>
+    </>
   );
 }

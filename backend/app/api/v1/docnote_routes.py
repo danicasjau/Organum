@@ -17,9 +17,9 @@ from app.core.errors import AppError, NotFoundError
 from app.core.security import get_project_auth, require_not_archived
 from app.models.docnote import DocNote
 from app.models.project_db import FileEntry
-from app.models.tasks import TaskComment
 from app.models.user import User
 from app.services.doc_export import Note, annotate_pdf, annotate_sheet, read_sheets
+from app.services.notify import Change, Collector
 from app.services.permissions import AuthContext, assert_can, can_access_file
 from app.services.streaming import content_disposition
 from app.storage.base import StorageBackend
@@ -161,17 +161,10 @@ async def create_note(file_id: UUID, body: NoteIn, auth: Auth, db: Db) -> Any:
     )
     db.add(n)
     if visibility == "project" and body.text.strip():
-        # Shared notes also appear in the task thread, which notifies its participants.
-        db.add(
-            TaskComment(
-                task_id=task.id,
-                author_id=auth.user.id,
-                kind="comment",
-                visibility="internal",
-                body=body.text,
-                file_id=file_id,
-            )
-        )
+        # Participants are notified, but the note stays in one place: no copy in the task thread.
+        collector: Collector | None = db.sync_session.info.get("notify")
+        if collector is not None:
+            collector.pending.append(Change("comment", task.id, body.text))
     await db.commit()
     return _out(n, await _names(db), auth)
 

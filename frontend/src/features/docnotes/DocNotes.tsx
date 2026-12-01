@@ -2,16 +2,17 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRef, useState, type PointerEvent } from 'react';
 import { Badge, Button, Checkbox, Text, TextArea, TextField, useToast } from '../../components/ui';
 import { useCssVarRef } from '../../components/ui/_internal/useCssVar';
-import { errorText, v04, type DocNote } from '../../lib/api/v04';
+import { errorText, v04, type DocNote, type ShareComment } from '../../lib/api/v04';
 import { useAuthStore } from '../auth/authStore';
 import { useProjectStore } from '../project/projectStore';
 import '../project/project.css';
 import './docnotes.css';
 
+const NO_COMMENTS: ShareComment[] = [];
 export const NOTE_COLORS = ['#facc15', '#4ade80', '#60a5fa', '#f472b6', '#fb923c'];
 export type DocTool = 'select' | 'highlight' | 'draw' | 'note';
 
-export function useDocNotes(fileId: string) {
+export function useDocNotes(fileId: string, active = true) {
   const project = useProjectStore((s) => s.activeProjectUuid) ?? '';
   const isClient = useAuthStore((s) => s.auth?.user.role_name === 'client');
   const toast = useToast();
@@ -20,7 +21,12 @@ export function useDocNotes(fileId: string) {
   const { data: notes = [] } = useQuery({
     queryKey: key,
     queryFn: () => v04.notes(project, fileId),
-    enabled: Boolean(project) && !isClient,
+    enabled: active && Boolean(project) && !isClient,
+  });
+  const { data: guest = NO_COMMENTS } = useQuery({
+    queryKey: ['doc-notes', 'guest', project, fileId],
+    queryFn: () => v04.fileGuestComments(project, fileId),
+    enabled: active && Boolean(project) && !isClient,
   });
   const run = async (job: () => Promise<unknown>) => {
     try {
@@ -33,7 +39,7 @@ export function useDocNotes(fileId: string) {
       await queryClient.invalidateQueries({ queryKey: key });
     }
   };
-  return { project, notes, run, enabled: !isClient };
+  return { project, notes, guest, run, enabled: active && !isClient };
 }
 
 function SwatchButton({ color, selected, onClick }: { color: string; selected: boolean; onClick: () => void }) {
@@ -249,67 +255,83 @@ function Thread({
   );
 }
 
-export function NotesPanel({
+/** One document note inside the annotations panel. */
+export function DocNoteMessage({
+  note,
+  replies,
   fileId,
   project,
-  notes,
   selected,
   where,
   run,
   onSelect,
 }: {
+  note: DocNote;
+  replies: ReadonlyArray<DocNote>;
   fileId: string;
   project: string;
-  notes: ReadonlyArray<DocNote>;
-  selected: string | null;
-  where: (n: DocNote) => string;
+  selected: boolean;
+  where: string;
   run: (job: () => Promise<unknown>) => Promise<boolean>;
-  onSelect: (n: DocNote) => void;
+  onSelect: () => void;
 }) {
-  const roots = notes.filter((n) => !n.parent_id);
-  const guest = useQuery({
-    queryKey: ['doc-notes', 'guest', project, fileId],
-    queryFn: () => v04.fileGuestComments(project, fileId),
-    enabled: Boolean(project),
-  }).data;
   return (
-    <aside className="org-docpanel" aria-label="Annotations">
-      {roots.length === 0 && <Text variant="muted">No annotations.</Text>}
-      {roots.map((n) => (
-        <div key={n.id} className="org-xbox" data-selected={n.id === selected ? 'true' : undefined}>
-          <button type="button" className="org-xlist__row" onClick={() => onSelect(n)}>
-            <strong>{n.author}</strong>
-            <Text variant="muted">
-              {where(n)} · {new Date(n.created_at).toLocaleString()}
+    <div className="org-docmsg" data-selected={selected ? 'true' : undefined}>
+      <button type="button" className="org-docmsg__head" aria-pressed={selected} onClick={onSelect}>
+        <NoteKey color={note.color} />
+        <strong>{note.author}</strong>
+        <Text size="sm" variant="muted">
+          {where} · {new Date(note.created_at).toLocaleString()}
+        </Text>
+        {note.resolved && <Badge tone="success">Resolved</Badge>}
+        {note.visibility === 'private' && <Badge tone="neutral">Private</Badge>}
+      </button>
+      {note.data.quote && (
+        <Text size="sm" variant="muted">
+          “{note.data.quote.slice(0, 120)}”
+        </Text>
+      )}
+      {selected ? (
+        <Thread
+          key={note.text}
+          note={note}
+          replies={replies}
+          fileId={fileId}
+          project={project}
+          run={run}
+        />
+      ) : (
+        <>
+          <Text>{note.text || (note.kind === 'draw' ? 'Drawing' : '')}</Text>
+          {replies.length > 0 && (
+            <Text size="sm" variant="muted">
+              {replies.length === 1 ? '1 reply' : `${replies.length} replies`}
             </Text>
-            {n.resolved && <Badge tone="success">Resolved</Badge>}
-            {n.visibility === 'private' && <Badge tone="neutral">Private</Badge>}
-          </button>
-          {n.data.quote && <Text variant="muted">“{n.data.quote.slice(0, 120)}”</Text>}
-          {n.id === selected ? (
-            <Thread
-              key={n.text}
-              note={n}
-              replies={notes.filter((r) => r.parent_id === n.id)}
-              fileId={fileId}
-              project={project}
-              run={run}
-            />
-          ) : (
-            <Text>{n.text}</Text>
           )}
-        </div>
-      ))}
-      {guest?.map((c) => (
-        <div key={c.id} className="org-xbox">
-          <div className="org-xpage__bar">
-            <strong>{c.author}</strong>
-            <Badge tone="info">Guest</Badge>
-            {c.page !== null && <Text variant="muted">page {c.page}</Text>}
-          </div>
-          <Text>{c.body}</Text>
-        </div>
-      ))}
-    </aside>
+        </>
+      )}
+    </div>
+  );
+}
+
+function NoteKey({ color }: { color: string }) {
+  const ref = useRef<HTMLSpanElement>(null);
+  useCssVarRef(ref, '--dot', color);
+  return <span ref={ref} className="org-color-dot" aria-hidden="true" />;
+}
+
+export function GuestMessage({ comment }: { comment: ShareComment }) {
+  return (
+    <div className="org-docmsg">
+      <div className="org-docmsg__head">
+        <strong>{comment.author}</strong>
+        <Badge tone="info">Guest</Badge>
+        <Text size="sm" variant="muted">
+          {comment.page !== null && `page ${comment.page} · `}
+          {new Date(comment.created_at).toLocaleString()}
+        </Text>
+      </div>
+      <Text>{comment.body}</Text>
+    </div>
   );
 }

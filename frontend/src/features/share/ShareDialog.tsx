@@ -46,7 +46,16 @@ export function shareChoices(entities: ReadonlyArray<EntityOut>): Choice[] {
 
 const DAYS = [1, 2, 3, 5, 7];
 
-export function ShareDialog({ entityId, onClose }: { entityId?: string; onClose: () => void }) {
+export function ShareDialog({
+  entityId,
+  product,
+  onClose,
+}: {
+  entityId?: string;
+  /** Files of one product version: they become the playlist. */
+  product?: { title: string; files: ReadonlyArray<{ id: string; label: string }> };
+  onClose: () => void;
+}) {
   const toast = useToast();
   const queryClient = useQueryClient();
   const project = useProjectStore((s) => s.activeProjectUuid);
@@ -59,8 +68,15 @@ export function ShareDialog({ entityId, onClose }: { entityId?: string; onClose:
     queryKey: ['global-settings'],
     queryFn: () => v04.settings(),
   });
-  const choices = shareChoices(tree?.entities ?? []);
-  const [title, setTitle] = useState('');
+  const newest = shareChoices(tree?.entities ?? []);
+  // The version being shared may be older than the newest one.
+  const choices = [
+    ...(product?.files ?? [])
+      .filter((f) => !newest.some((c) => c.file_id === f.id))
+      .map((f) => ({ file_id: f.id, label: f.label, entityId: '' })),
+    ...newest,
+  ];
+  const [title, setTitle] = useState(product?.title ?? '');
   const [query, setQuery] = useState('');
   const [picked, setPicked] = useState<{ file_id: string; comment: string; related: string[] }[]>(
     [],
@@ -74,7 +90,9 @@ export function ShareDialog({ entityId, onClose }: { entityId?: string; onClose:
   const [link, setLink] = useState<ShareLink | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const preset = choices.filter((c) => c.entityId === entityId);
+  const preset = product
+    ? choices.filter((c) => product.files.some((f) => f.id === c.file_id))
+    : choices.filter((c) => entityId !== undefined && c.entityId === entityId);
   const items = touched
     ? picked
     : preset.map((c) => ({ file_id: c.file_id, comment: '', related: [] as string[] }));
