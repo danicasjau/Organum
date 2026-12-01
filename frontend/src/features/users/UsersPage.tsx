@@ -28,10 +28,12 @@ import { CompaniesSection } from '../people/CompaniesSection';
 import { DepartmentsSection } from '../people/DepartmentsSection';
 import { DepartmentMultiSelect } from '../people/DepartmentMultiSelect';
 import { WorkHoursEditor } from '../people/WorkHoursEditor';
+import { AccountsSection } from './AccountsSection';
 import { TimeCapacitySection } from './TimeCapacitySection';
 import './UsersPage.css';
 
 type UsersSection =
+  | 'accounts'
   | 'users'
   | 'companies'
   | 'departments'
@@ -43,7 +45,7 @@ type UsersSection =
   | 'project'
   | 'database'
   | 'audit';
-type AdminSectionId = Exclude<UsersSection, 'users' | 'companies' | 'departments' | 'time'>;
+type AdminSectionId = Exclude<UsersSection, 'accounts' | 'users' | 'companies' | 'departments' | 'time'>;
 
 /** Admin-console sections rendered through AdminConsoleContent, and the permission each needs. */
 type AdminGate = 'roles' | 'entities' | 'rules' | 'db';
@@ -63,7 +65,8 @@ const USERS_SECTIONS: ReadonlyArray<{
   group: 'People' | 'Time' | 'Settings';
   gate?: AdminGate;
 }> = [
-  { id: 'users', label: 'Users', group: 'People' },
+  { id: 'accounts', label: 'Users', group: 'People' },
+  { id: 'users', label: 'In this project', group: 'People' },
   { id: 'companies', label: 'Companies', group: 'People' },
   { id: 'departments', label: 'Departments', group: 'People' },
   { id: 'time', label: 'Time & Capacity', group: 'Time' },
@@ -166,7 +169,7 @@ export function UsersPage({
     ? requested
     : (navSections[0]?.id ?? 'users');
   const setActiveTab = (next: UsersSection) =>
-    setSearchParams(next === 'users' ? {} : { section: next }, { replace: true });
+    setSearchParams(next === 'accounts' ? {} : { section: next }, { replace: true });
 
   const projectUuid = auth?.project_uuid ?? null;
   const queryClient = useQueryClient();
@@ -752,6 +755,7 @@ export function UsersPage({
                 ),
               },
             ];
+            if (activeTab === 'accounts') return <AccountsSection />;
             if (ADMIN_SECTION_IDS.includes(activeTab)) {
               return <AdminConsoleContent section={activeTab as AdminSectionId} />;
             }

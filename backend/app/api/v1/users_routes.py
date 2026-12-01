@@ -8,7 +8,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, File, Request, Response, UploadFile
 from PIL import Image
-from sqlalchemy import delete, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -22,6 +22,7 @@ from app.core.security import (
     require_not_archived,
 )
 from app.models.app_db import UserProjectIndex
+from app.models.identity import Account, ProjectMember
 from app.models.project_db import Department
 from app.models.user import Company, CompanyDepartment, Role, User, UserDepartment
 from app.schemas.api import (
@@ -36,13 +37,14 @@ from app.schemas.api import (
     UserResetPasswordRequest,
     UserUpdateRequest,
 )
+from app.services import identity_service as ids
 from app.services.auth_service import (
     hash_password,
-    revoke_all_user_sessions,
     validate_password,
     write_audit,
 )
 from app.services.permissions import AuthContext, sync_user_project_index
+from app.services.resolver import ROLE_POWER, can_edit_account, can_grant
 
 router = APIRouter(tags=["users", "companies"])
 
@@ -202,12 +204,37 @@ async def create_user(
         if comp is None:
             raise NotFoundError("company", str(payload.company_id))
 
+    power = ROLE_POWER.get(target_role.name, 30)
+    if not can_grant(auth.account.role, auth.account.power, target_role.name, power):
+        raise AppError(
+            "forbidden", "You cannot grant a role or power above your own", status_code=403
+        )
     validate_password(payload.password, uname)
+    taken = await app_db.execute(select(Account.id).where(Account.username == uname))
+    if taken.first() is not None:
+        raise ConflictError(
+            f"Account '{uname}' already exists: add it to this project from the Users panel"
+        )
+    account = Account(
+        username=uname,
+        display_name=payload.full_name.strip() or uname,
+        email=payload.email.strip() if payload.email else None,
+        password_hash=hash_password(payload.password),
+        role=target_role.name,
+        power=power,
+        must_change_password=payload.must_change_password,
+    )
+    app_db.add(account)
+    await app_db.flush()
+    app_db.add(ProjectMember(project_uuid=ctx.uuid, account_id=account.id, extra_permissions={}))
+    await ids.audit(app_db, auth.account.id, "user.created", "user", account.id,
+                    {"username": uname, "role": target_role.name}, ctx.uuid)
+    await app_db.commit()
     user = User(
         username=uname,
         full_name=payload.full_name.strip() or uname,
         email=payload.email.strip() if payload.email else None,
-        password_hash=hash_password(payload.password),
+        password_hash=ids.UNUSABLE_PASSWORD,
         role_id=target_role.id,
         company_id=payload.company_id,
         daily_capacity_hours=payload.daily_capacity_hours,
@@ -274,8 +301,21 @@ async def update_user(
     if user is None:
         raise NotFoundError("user", str(user_id))
     target_role = await db.get(Role, user.role_id)
+    account = await ids.account_for_local(app_db, user)
 
     fields = payload.model_fields_set
+    if not is_self and account is not None and not can_edit_account(
+        auth.account.power, account.power
+    ):
+        raise AppError(
+            "forbidden", "You cannot edit someone with equal or higher power", status_code=403
+        )
+    if is_self and fields - {"full_name", "email", "timezone", "daily_capacity_hours"} - {
+        k for k in fields if getattr(payload, k) == getattr(user, k, None)
+    }:
+        raise AppError(
+            "forbidden", "You cannot change your own role, studio or status", status_code=403
+        )
     # Self-edit only allows safe profile fields unless user also has user.manage
     if not can_manage:
         forbidden_self = fields - {"full_name", "email", "timezone"}
@@ -309,6 +349,30 @@ async def update_user(
             raise AppError(
                 "forbidden", "Only administrators can assign admin role", status_code=403
             )
+        if not is_self and new_role.id != user.role_id:
+            if not can_grant(auth.account.role, auth.account.power, new_role.name, 0):
+                raise AppError(
+                    "forbidden", "You cannot grant a role above your own", status_code=403
+                )
+            member = (
+                await ids.get_member(app_db, ctx.uuid, account.id) if account is not None else None
+            )
+            if account is None or member is None or ids.is_super(account.role):
+                raise AppError(
+                    "forbidden",
+                    "Change this role from the global Users panel",
+                    status_code=403,
+                )
+            if ROLE_POWER.get(new_role.name, 0) > ROLE_POWER.get(account.role, 0) or ids.is_super(
+                new_role.name
+            ):
+                # A project override may only narrow: raising the role is a global change.
+                raise AppError(
+                    "forbidden",
+                    "A project role cannot exceed the person's global role",
+                    status_code=403,
+                )
+            member.role_override = None if new_role.name == account.role else new_role.name
         user.role_id = new_role.id
 
     if "company_id" in fields:
@@ -336,9 +400,26 @@ async def update_user(
         if user.is_active != payload.is_active:
             action = "user.activated" if payload.is_active else "user.deactivated"
         user.is_active = payload.is_active
-        if not payload.is_active:
-            await revoke_all_user_sessions(db, user.id)
+        if account is not None and account.active != payload.is_active:
+            if not auth.is_super and await app_db.scalar(
+                select(func.count()).where(ProjectMember.account_id == account.id)
+            ) != 1:
+                raise AppError(
+                    "forbidden",
+                    "This person works on other projects: remove them from this one instead",
+                    status_code=403,
+                )
+            account.active = payload.is_active
+            if not payload.is_active:
+                await ids.revoke_sessions(app_db, account.id)
 
+    if account is not None:
+        if fields & {"full_name", "email"}:
+            account.display_name = user.full_name
+            account.email = user.email
+        await ids.audit(app_db, auth.account.id, action, "user", account.id,
+                        {"fields": sorted(fields)}, ctx.uuid)
+        await app_db.commit()
     await write_audit(
         db,
         user_id=auth.user.id,
@@ -372,11 +453,22 @@ async def reset_user_password(
             "forbidden", "Only administrators can reset an admin password", status_code=403
         )
 
+    account = await ids.account_for_local(app_db, user)
+    if account is None:
+        raise NotFoundError("account", user.username)
+    if not can_edit_account(auth.account.power, account.power):
+        raise AppError(
+            "forbidden", "You cannot edit someone with equal or higher power", status_code=403
+        )
     validate_password(payload.new_password, user.username)
-    user.password_hash = hash_password(payload.new_password)
-    user.must_change_password = payload.must_change_password
-    user.has_initial_password = False
-    await revoke_all_user_sessions(db, user.id)
+    account.password_hash = hash_password(payload.new_password)
+    # An administrator-set password is always temporary.
+    account.must_change_password = True
+    account.has_initial_password = False
+    user.must_change_password = True
+    await ids.revoke_sessions(app_db, account.id)
+    await ids.audit(app_db, auth.account.id, "auth.password_reset", "user", account.id)
+    await app_db.commit()
 
     await write_audit(
         db,

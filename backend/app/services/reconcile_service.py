@@ -24,6 +24,7 @@ from app.models.project_db import (
 )
 from app.services.naming import sanitize_folder_name
 from app.services.udim_service import collect_version_files
+from app.services.visibility import unfiltered
 
 _VERSION_RE = re.compile(r"^v(\d{4,})$", re.IGNORECASE)
 
@@ -252,6 +253,16 @@ async def _register_file_item(
 
 
 async def reconcile_project(
+    db: AsyncSession,
+    production_root: Path,
+    format_registry: FormatRegistry,
+) -> ReconcileReport:
+    # Disk sync must see every row, whoever triggered it.
+    with unfiltered(db):
+        return await _reconcile_project(db, production_root, format_registry)
+
+
+async def _reconcile_project(
     db: AsyncSession,
     production_root: Path,
     format_registry: FormatRegistry,

@@ -270,6 +270,27 @@ export function registerAuthHandlers(handlers: {
   passwordChangeRequiredHandler = handlers.onPasswordChangeRequired ?? null;
 }
 
+export type NotifyScope = 'none' | 'involved' | 'connected';
+let notifyAsker: (() => Promise<NotifyScope | null>) | null = null;
+
+/** Registered by NotifyChoiceHost; returns an unregister function. */
+export function registerNotifyAsker(fn: () => Promise<NotifyScope | null>): () => void {
+  notifyAsker = fn;
+  return () => {
+    if (notifyAsker === fn) notifyAsker = null;
+  };
+}
+
+/** Ask the editor who to notify. Closing the dialog cancels the change. */
+async function notifyHeaders(needed: boolean): Promise<Record<string, string>> {
+  if (!needed || !notifyAsker) return {};
+  const scope = await notifyAsker();
+  if (scope === null) throw new Error('Change cancelled');
+  return { 'X-Notify': scope };
+}
+
+const hasDates = (p: object) => 'ideal_start_date' in p || 'ideal_finish_date' in p;
+
 export class ApiHttpError extends Error {
   status: number;
   code: string;
@@ -292,12 +313,12 @@ export async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> 
   const isFormData = typeof FormData !== 'undefined' && init?.body instanceof FormData;
   const response = await fetch(path, {
     credentials: 'include',
+    ...init,
     headers: {
       ...(isFormData ? {} : { 'Content-Type': 'application/json' }),
       ...(csrfToken ? { 'X-CSRF-Token': csrfToken } : {}),
       ...(init?.headers ?? {}),
     },
-    ...init,
   });
   if (!response.ok) {
     let message = `HTTP ${response.status}`;
@@ -316,7 +337,8 @@ export async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> 
       reqEpoch === authEpoch &&
       !path.includes('/auth/login') &&
       !path.includes('/auth/me') &&
-      !path.includes('/auth/logout')
+      !path.includes('/auth/logout') &&
+      !path.startsWith('/api/v1/guest/')
     ) {
       unauthorizedHandler?.(code);
     }
@@ -635,13 +657,14 @@ export const apiClient = {
     apiFetch<void>(`${getProjBase(projectUuid)}/dependency-templates/${templateId}`, {
       method: 'DELETE',
     }),
-  putTaskAssignments: (
+  putTaskAssignments: async (
     taskId: string,
     assignments: TaskAssignmentItemIn[],
     projectUuid?: string | null,
   ) =>
     apiFetch<TaskAssignmentOut[]>(`${getProjBase(projectUuid)}/tasks/${taskId}/assignments`, {
       method: 'PUT',
+      headers: await notifyHeaders(true),
       body: JSON.stringify({ assignments }),
     }),
   putTaskShares: (
@@ -678,9 +701,10 @@ export const apiClient = {
     }),
   getTask: (taskId: string, projectUuid?: string | null) =>
     apiFetch<TaskDetailOut | ClientTaskDetailOut>(`${getProjBase(projectUuid)}/tasks/${taskId}`),
-  patchTask: (taskId: string, payload: TaskPatchRequest, projectUuid?: string | null) =>
+  patchTask: async (taskId: string, payload: TaskPatchRequest, projectUuid?: string | null) =>
     apiFetch<TaskDetailOut>(`${getProjBase(projectUuid)}/tasks/${taskId}`, {
       method: 'PATCH',
+      headers: await notifyHeaders(hasDates(payload)),
       body: JSON.stringify(payload),
     }),
   transitionTask: (
@@ -789,12 +813,13 @@ export const apiClient = {
     apiFetch<void>(`${getProjBase(projectUuid)}/schedule/draft`, { method: 'DELETE' }),
   previewScheduleDraft: (projectUuid?: string | null) =>
     apiFetch<DraftPreviewOut>(`${getProjBase(projectUuid)}/schedule/draft/preview`),
-  saveScheduleDraft: (
+  saveScheduleDraft: async (
     payload: { comment: string; overwrite_conflicts?: boolean },
     projectUuid?: string | null,
   ) =>
     apiFetch<ScheduleVersionOut>(`${getProjBase(projectUuid)}/schedule/draft/save`, {
       method: 'POST',
+      headers: await notifyHeaders(true),
       body: JSON.stringify(payload),
     }),
   listScheduleVersions: (projectUuid?: string | null) =>

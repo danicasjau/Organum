@@ -60,7 +60,7 @@ async def test_bootstrap_from_empty_directory_creates_project_then_login(tmp_pat
 
         boot = (await client.get("/api/v1/auth/bootstrap")).json()
         assert boot["bootstrap_allowed"] is False
-        assert [p["uuid"] for p in boot["projects"]] == [project_uuid]
+        assert boot["projects"] == []  # never listed before signing in
 
         me = await login_client(client, project_uuid, "admin", settings.initial_admin_password)
         assert me["user"]["must_change_password"] is True

@@ -40,7 +40,7 @@ router = APIRouter(tags=["schedule"])
 
 
 def _is_client_like(auth: AuthContext) -> bool:
-    return auth.role.name != "admin" and auth.permissions.get("task.view", "none") in (
+    return not auth.is_super and auth.permissions.get("task.view", "none") in (
         "none",
         "shared",
     )
@@ -52,7 +52,7 @@ def _assert_internal(auth: AuthContext) -> None:
 
 
 def _assert_writable(auth: AuthContext) -> None:
-    if auth.project_status == "archived" and auth.role.name != "admin":
+    if auth.project_status == "archived" and not auth.is_super:
         raise AppError("forbidden", "Project is archived and read-only", status_code=403)
 
 
@@ -151,7 +151,7 @@ async def list_milestones(
     db: Annotated[AsyncSession, Depends(get_db)],
 ) -> list[MilestoneOut]:
     """Everyone who can see tasks sees milestones; clients only see the shared ones."""
-    if auth.role.name != "admin" and auth.permissions.get("task.view", "none") == "none":
+    if not auth.is_super and auth.permissions.get("task.view", "none") == "none":
         raise AppError("forbidden", "Missing permission 'task.view'", status_code=403)
     stmt = select(Milestone).order_by(Milestone.date)
     client_like = _is_client_like(auth)

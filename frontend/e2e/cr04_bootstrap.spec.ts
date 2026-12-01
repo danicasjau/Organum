@@ -1,7 +1,7 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, test, type Page } from '@playwright/test';
-import { EMPTY_ROOT } from './bootstrapRoot';
+import { EMPTY_ROOT, INITIAL_ADMIN_PASSWORD } from './bootstrapRoot';
 
 // Runs only through playwright.bootstrap.config.ts (fresh, empty data root).
 const SCREENSHOTS_DIR = path.resolve(
@@ -33,14 +33,14 @@ test('fresh empty root: create project before sign-in, then sign in as admin', a
   await form.getByRole('button', { name: 'Create Project' }).click();
 
   await expect(page.getByRole('button', { name: 'Sign In' })).toBeVisible();
-  await expect(page.getByRole('combobox', { name: 'Project' })).toContainText('Fresh Show');
+  await expect(page.getByText("Project 'Fresh Show' is ready")).toBeVisible();
   await expect(page.getByLabel('Username')).toHaveValue('admin');
-  await page.getByLabel('Password').fill('magicadmin**');
+  await page.getByLabel('Password').fill(INITIAL_ADMIN_PASSWORD);
   await page.getByRole('button', { name: 'Sign In' }).click();
 
   // Seeded admin must change the initial password first.
   await expect(page.getByText('Password Change Required')).toBeVisible();
-  await page.getByLabel('Current Password').fill('magicadmin**');
+  await page.getByLabel('Current Password').fill(INITIAL_ADMIN_PASSWORD);
   await page.getByLabel('New Password', { exact: true }).fill(NEW_PASSWORD);
   await page.getByLabel('Confirm New Password', { exact: true }).fill(NEW_PASSWORD);
   await page.getByRole('button', { name: 'Set Password' }).click();

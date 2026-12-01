@@ -1,0 +1,36 @@
+@layer components {
+  .org-review-grid {
+    display: grid;
+    flex: 1;
+    grid-template-columns: 16em minmax(0, 1fr) 22em;
+    min-height: 0;
+  }
+
+  .org-review-title {
+    margin: 0;
+    font-size: 1.2em;
+  }
+
+  .org-review-media {
+    display: block;
+    max-width: 100%;
+    max-height: 75vh;
+    margin: 0 auto;
+    object-fit: contain;
+  }
+
+  .org-review-thumb {
+    width: 4em;
+    height: 2.5em;
+    object-fit: cover;
+    background: var(--surface-canvas);
+  }
+
+  .org-review-text {
+    overflow: auto;
+    padding: var(--space-4);
+    border: 1px solid var(--border);
+    background: var(--surface-field);
+    white-space: pre-wrap;
+  }
+}

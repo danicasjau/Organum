@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 from typing import Any
 
+import openpyxl
 import yaml
 
 from app.formats.base import DerivedResult, FormatHandler, InspectionDocument, ProbeResult
@@ -89,6 +90,10 @@ def _probe_sync(path: Path) -> ProbeResult:
             "columns": columns,
             "truncated_scan": truncated,
         }
+    elif ext in ("xlsx", "xlsm"):
+        wb = openpyxl.load_workbook(path, read_only=True)
+        details = {"sheets": wb.sheetnames, "row_count": wb.worksheets[0].max_row or 0}
+        wb.close()
     else:
         text = path.read_text(encoding="utf-8", errors="replace")
         parsed = json.loads(text) if ext == "json" else yaml.safe_load(text)
@@ -105,7 +110,7 @@ def _probe_sync(path: Path) -> ProbeResult:
 def _inspect_sync(path: Path, probe: ProbeResult) -> InspectionDocument:
     ext = path.suffix.lower().lstrip(".")
     tree: list[dict[str, Any]] = []
-    if ext != "csv":
+    if ext in ("json", "yaml", "yml"):
         try:
             text = path.read_text(encoding="utf-8", errors="replace")
             parsed = json.loads(text) if ext == "json" else yaml.safe_load(text)
@@ -127,7 +132,7 @@ def _inspect_sync(path: Path, probe: ProbeResult) -> InspectionDocument:
         metadata=dict(probe.details),
         tree=tree,
         capabilities={
-            "data_table": ext == "csv",
+            "data_table": ext in ("csv", "xlsx", "xlsm"),
             "structured_data": ext in ("json", "yaml", "yml"),
         },
     )
@@ -155,7 +160,7 @@ class DataHandler(FormatHandler):
     handler_id = "data_inspector"
     handler_version = "1.0.0"
     media_kind = "data"
-    extensions = (".json", ".yaml", ".yml", ".csv")
+    extensions = (".json", ".yaml", ".yml", ".csv", ".xlsx", ".xlsm")
 
     async def probe(self, path: Path) -> ProbeResult:
         return await asyncio.to_thread(_probe_sync, path)

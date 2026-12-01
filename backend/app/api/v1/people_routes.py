@@ -50,14 +50,14 @@ router = APIRouter(tags=["people"])
 
 
 def _is_client_like(auth: AuthContext) -> bool:
-    return auth.role.name != "admin" and auth.permissions.get("task.view", "none") in (
+    return not auth.is_super and auth.permissions.get("task.view", "none") in (
         "none",
         "shared",
     )
 
 
 def _assert_writable(auth: AuthContext) -> None:
-    if auth.project_status == "archived" and auth.role.name != "admin":
+    if auth.project_status == "archived" and not auth.is_super:
         raise AppError("forbidden", "Project is archived and read-only", status_code=403)
 
 

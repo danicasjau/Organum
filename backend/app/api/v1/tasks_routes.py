@@ -1056,7 +1056,7 @@ async def bulk_update_tasks_endpoint(
     if auth.role.name == "client":
         raise AppError("forbidden", "Clients cannot perform bulk task updates", status_code=403)
     meta, _ = await get_project_policy(db)
-    if meta is not None and meta.status == "archived" and auth.role.name != "admin":
+    if meta is not None and meta.status == "archived" and not auth.is_super:
         raise AppError("project_archived", "Archived project is read-only", status_code=403)
 
     results: list[TaskBulkRowResult] = []
@@ -1576,7 +1576,7 @@ async def _compute_review_queue(
         wait_hours = round(max(0.0, (now - submitted_at).total_seconds() / 3600.0), 1)
         ent = ents.get(t.entity_id)
         dept = depts.get(t.department_id)
-        on_behalf = t.status == "P_CLIENT" and auth.role.name in {"producer", "admin"}
+        on_behalf = t.status == "P_CLIENT" and (auth.is_super or auth.role.name == "producer")
 
         if auth.role.name == "client":
             client_items.append(
@@ -1698,7 +1698,7 @@ async def create_saved_view(
     db: Annotated[AsyncSession, Depends(get_db)],
 ) -> SavedViewOut:
     meta, _ = await get_project_policy(db)
-    if meta is not None and meta.status == "archived" and auth.role.name != "admin":
+    if meta is not None and meta.status == "archived" and not auth.is_super:
         raise AppError("project_archived", "Archived project is read-only", status_code=403)
     row = SavedView(
         user_id=auth.user.id,
@@ -1755,7 +1755,7 @@ async def patch_task_endpoint(
     if auth.role.name == "client":
         raise AppError("forbidden", "Clients cannot edit task fields", status_code=403)
     meta, _ = await get_project_policy(db)
-    if meta is not None and meta.status == "archived" and auth.role.name != "admin":
+    if meta is not None and meta.status == "archived" and not auth.is_super:
         raise AppError("project_archived", "Archived project is read-only", status_code=403)
 
     if payload.status is not None:
@@ -1799,7 +1799,7 @@ async def patch_task_endpoint(
 
     acted_via: str | None = None
     if fields_set & admin_keys:
-        if auth.role.name != "admin":
+        if not auth.is_super:
             raise AppError("forbidden", "Only administrators may modify task_code", status_code=403)
         acted_via = "role:admin"
     if fields_set & schedule_keys:
@@ -2014,7 +2014,7 @@ async def create_task_comment_endpoint(
 ) -> TaskCommentOut | ClientTaskCommentOut:
     task = await _ensure_task_visible_or_404(db, auth, task_id)
     meta, _ = await get_project_policy(db)
-    if meta is not None and meta.status == "archived" and auth.role.name != "admin":
+    if meta is not None and meta.status == "archived" and not auth.is_super:
         raise AppError("project_archived", "Archived project is read-only", status_code=403)
 
     row = await create_task_comment(

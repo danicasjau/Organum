@@ -5,16 +5,20 @@ import { useAuthStore } from '../features/auth/authStore';
 import { useUnreadReviewCount } from '../features/reviews/reviewSeenStore';
 import { getVisiblePanels } from './panels';
 
+const NO_CAPS: ReadonlyArray<string> = [];
+
 /** Top-level workspace tabs (ENTITIES / TASKS / USERS) shared by every page shell. */
 export function useWorkspacePanels(): PanelTabItem[] {
   const navigate = useNavigate();
   const location = useLocation();
   const permissions = useAuthStore((s) => s.auth?.permissions);
+  const isSuper = useAuthStore((s) => s.auth?.is_super ?? false);
+  const capabilities = useAuthStore((s) => s.auth?.capabilities) ?? NO_CAPS;
   const unread = useUnreadReviewCount();
 
   return useMemo(
     () =>
-      getVisiblePanels(permissions).map((p) => {
+      getVisiblePanels(permissions, { isSuper, capabilities }).map((p) => {
         const active = p.matches.some((prefix) => location.pathname.startsWith(prefix));
         return {
           id: p.id,
@@ -30,6 +34,6 @@ export function useWorkspacePanels(): PanelTabItem[] {
           },
         };
       }),
-    [permissions, location.pathname, navigate, unread],
+    [permissions, isSuper, capabilities, location.pathname, navigate, unread],
   );
 }

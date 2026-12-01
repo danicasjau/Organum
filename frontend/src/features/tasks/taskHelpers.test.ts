@@ -54,6 +54,10 @@ describe('taskHelpers', () => {
     const directorAuth: AuthMeOut = {
       project_uuid: 'p1',
       project_status: 'active',
+      account_id: 'acc',
+      power: 50,
+      is_super: false,
+      capabilities: [],
       user: {
         id: 'u-dir',
         username: 'dir_alex',

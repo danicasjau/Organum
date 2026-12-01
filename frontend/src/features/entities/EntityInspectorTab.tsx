@@ -21,6 +21,8 @@ import { DepartmentTag } from '../departments/DepartmentTag';
 import { useProjectStore } from '../project/projectStore';
 import { EntityLinkPickerDialog, SuggestDependenciesDialog } from './EntityLinkDialogs';
 import './EntityInspectorTab.css';
+import { WatchToggle } from '../notifications/NotifyChoice';
+import { ShareDialog } from '../share/ShareDialog';
 
 const EMPTY_ENTITY_DATA: EntityDataItem[] = [];
 
@@ -66,6 +68,8 @@ export function EntityInspectorTab({
     enabled: Boolean(activeProjectUuid && entity.id && canViewLinks),
   });
   const [thumbBroken, setThumbBroken] = useState(false);
+  const [sharing, setSharing] = useState(false);
+  const canShare = useAuthStore((st) => st.auth?.capabilities?.includes('share.create') ?? false);
   const [tagDraft, setTagDraft] = useState('');
   const [draftRows, setDraftRows] = useState<EntityDataItem[]>([]);
   const [newKey, setNewKey] = useState('');
@@ -205,6 +209,13 @@ export function EntityInspectorTab({
               <Badge tone="neutral">Untyped</Badge>
             )}
             <Badge tone="neutral">Thumb: {entity.thumbnail_source}</Badge>
+            {canShare && (
+              <Button size="sm" onClick={() => setSharing(true)}>
+                Share
+              </Button>
+            )}
+            {activeProjectUuid && <WatchToggle project={activeProjectUuid} target={entity.id} />}
+            {sharing && <ShareDialog entityId={entity.id} onClose={() => setSharing(false)} />}
             {entity.thumbnail_source === 'manual' && (
               <Button
                 size="sm"

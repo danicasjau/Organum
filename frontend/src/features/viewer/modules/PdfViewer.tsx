@@ -1,9 +1,19 @@
 import * as pdfjsLib from 'pdfjs-dist';
 import type { PDFDocumentProxy } from 'pdfjs-dist/types/src/display/api';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Banner, Button, NumberField, SearchField, Spinner, Text } from '../../../components/ui';
+import { Banner, Button, Checkbox, NumberField, SearchField, Spinner, Text } from '../../../components/ui';
 import { useCssVarRef } from '../../../components/ui/_internal/useCssVar';
-import { apiClient } from '../../../lib/api/client';
+import { apiClient, isScenefilePreviewId } from '../../../lib/api/client';
+import { v04 } from '../../../lib/api/v04';
+import {
+  NOTE_COLORS,
+  NoteColors,
+  NoteLayer,
+  NotesPanel,
+  selectionRects,
+  useDocNotes,
+  type DocTool,
+} from '../../docnotes/DocNotes';
 import type { ViewerModuleProps } from '../moduleRegistry';
 import { useViewerStore } from '../viewerStore';
 import './PdfViewer.css';
@@ -50,6 +60,35 @@ export function PdfViewer({ file, viewerState, onUpdateState }: ViewerModuleProp
   const [pageTexts, setPageTexts] = useState<string[]>([]);
   const [searchQuery, setSearchQuery] = useState('');
   const [matchIdx, setMatchIdx] = useState(0);
+
+  const { project, notes, run, enabled } = useDocNotes(file.id);
+  const annotate = enabled && !isScenefilePreviewId(file.id);
+  const [tool, setTool] = useState<DocTool>('select');
+  const [color, setColor] = useState(NOTE_COLORS[0] ?? '#facc15');
+  const [priv, setPriv] = useState(false);
+  const [selectedNote, setSelectedNote] = useState<string | null>(null);
+  const stageRef = useRef<HTMLDivElement>(null);
+  const add = (body: Record<string, unknown>) =>
+    run(async () => {
+      const made = await v04.addNote(project, file.id, {
+        page: pageNum,
+        color,
+        visibility: priv ? 'private' : 'project',
+        ...body,
+      });
+      setSelectedNote(made.id);
+    });
+  const highlightSelection = () => {
+    const sel = window.getSelection();
+    const stage = stageRef.current;
+    if (tool !== 'highlight' || !sel || sel.isCollapsed || !stage) return;
+    const range = sel.getRangeAt(0);
+    if (!stage.contains(range.commonAncestorContainer)) return;
+    const rects = selectionRects(stage.getBoundingClientRect(), [...range.getClientRects()]);
+    if (rects.length === 0) return;
+    void add({ kind: 'highlight', data: { rects, quote: sel.toString().slice(0, 2000) } });
+    sel.removeAllRanges();
+  };
 
   const scale = viewerState.zoom > 0 ? Math.max(0.25, Math.min(4, viewerState.zoom)) : 1.15;
 
@@ -230,6 +269,24 @@ export function PdfViewer({ file, viewerState, onUpdateState }: ViewerModuleProp
           +
         </Button>
 
+        {annotate && (
+          <>
+            {(['select', 'highlight', 'draw', 'note'] as const).map((t) => (
+              <Button key={t} size="sm" pressed={tool === t} onClick={() => setTool(t)}>
+                {t === 'select' ? 'Select' : t === 'highlight' ? 'Highlight' : t === 'draw' ? 'Draw' : 'Note'}
+              </Button>
+            ))}
+            <NoteColors value={color} onChange={setColor} />
+            <Checkbox label="Private" checked={priv} onChange={setPriv} />
+            <a className="org-btn" data-size="sm" href={v04.annotatedPdfUrl(project, file.id, false)} download>
+              Download edited PDF
+            </a>
+            <a className="org-btn" data-size="sm" href={v04.annotatedPdfUrl(project, file.id, true)} download>
+              Flattened
+            </a>
+          </>
+        )}
+
         <span className="org-pdf__spacer" />
 
         <SearchField
@@ -260,13 +317,14 @@ export function PdfViewer({ file, viewerState, onUpdateState }: ViewerModuleProp
         )}
       </div>
 
+      <div className="org-docview">
       <div className="org-pdf__viewport">
         {error ? (
           <Banner severity="danger" title="PDF Error">
             {error}
           </Banner>
         ) : (
-          <div className="org-pdf__stage">
+          <div ref={stageRef} className="org-pdf__stage" onMouseUp={highlightSelection}>
             <canvas ref={canvasRef} className="org-pdf__canvas" aria-label="PDF document page" />
             <div className="org-pdf__textlayer" aria-label="PDF text selection layer">
               {textSpans.map((span) => (
@@ -277,12 +335,42 @@ export function PdfViewer({ file, viewerState, onUpdateState }: ViewerModuleProp
                 />
               ))}
             </div>
+            {annotate && (
+              <NoteLayer
+                notes={notes}
+                page={pageNum}
+                tool={tool}
+                color={color}
+                selected={selectedNote}
+                onSelect={setSelectedNote}
+                onDraw={(stroke) => void add({ kind: 'draw', data: { strokes: [stroke] } })}
+                onPlace={(x, y) => {
+                  setTool('select');
+                  void add({ kind: 'note', data: { x, y } });
+                }}
+              />
+            )}
             {loading && (
               <div className="org-pdf__overlay">
                 <Spinner />
               </div>
             )}
           </div>
+        )}
+      </div>
+        {annotate && (
+          <NotesPanel
+            fileId={file.id}
+            project={project}
+            notes={notes}
+            selected={selectedNote}
+            where={(n) => `page ${n.page}`}
+            run={run}
+            onSelect={(n) => {
+              setSelectedNote(n.id);
+              setPageNum(n.page);
+            }}
+          />
         )}
       </div>
     </div>

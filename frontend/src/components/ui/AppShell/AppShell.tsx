@@ -22,6 +22,10 @@ export interface AppShellProps {
   menus: ReadonlyArray<MenuBarMenu>;
   panels?: ReadonlyArray<PanelTabItem>;
   projectName?: string | null;
+  /** Next to the product title (active project). */
+  brandExtra?: ReactNode;
+  /** Next to the user menu (project switcher, notifications). */
+  actions?: ReactNode;
   onOpenSettings?: () => void;
   theme: 'dark' | 'light';
   onToggleTheme: () => void;
@@ -40,7 +44,7 @@ export interface AppShellProps {
   children: ReactNode;
 }
 
-const MANAGEMENT_PANELS = new Set(['users', 'admin', 'people', 'schedule']);
+const MANAGEMENT_PANELS = new Set(['users', 'admin', 'people', 'schedule', 'project', 'cost', 'super']);
 
 function deriveZone(activePanelId: string | undefined): 'production' | 'management' | 'settings' {
   if (typeof window !== 'undefined' && window.location.pathname.startsWith('/settings')) {
@@ -54,6 +58,8 @@ export function AppShell({
   menus,
   panels = [],
   projectName,
+  brandExtra,
+  actions,
   onOpenSettings,
   theme,
   onToggleTheme,
@@ -80,6 +86,7 @@ export function AppShell({
         left={
           <>
             <BrandWordmark label="ORGANUM" />
+            {brandExtra}
             {panels.length > 0 && (
               <nav className="org-panelswitch" aria-label="Workspace panels">
                 {panels.map((p) => (
@@ -138,6 +145,7 @@ export function AppShell({
                 <Icon name="settings" size="lg" />
               </Button>
             )}
+            {actions}
             {hasInteractiveUserMenu ? (
               <DropdownMenu.Root>
                 <DropdownMenu.Trigger asChild>

@@ -55,7 +55,8 @@
     overflow: auto;
     display: flex;
     align-items: flex-start;
-    justify-content: center;
+    /* 'safe': an overflowing page must stay reachable on its left side. */
+    justify-content: safe center;
     padding: var(--space-4);
   }
 

@@ -284,7 +284,7 @@ def effective_default(col: ConfoColumn, lookup: LookupContext) -> Any:
 
 
 def can_view_confo(auth: AuthContext) -> bool:
-    if auth.role.name == "admin":
+    if auth.is_super:
         return True
     return auth.permissions.get("task.view", "none") not in ("none", "shared")
 
@@ -299,7 +299,7 @@ def can_edit_values(auth: AuthContext) -> bool:
 
 
 def can_manage_columns(auth: AuthContext) -> bool:
-    if auth.role.name == "admin":
+    if auth.is_super:
         return True
     return can_edit_values(auth) and auth.permissions.get("confo.edit") == "all"
 
@@ -312,7 +312,7 @@ def assert_can_manage(auth: AuthContext) -> None:
 
 
 def column_editable_by(col: ConfoColumn, auth: AuthContext) -> bool:
-    if auth.role.name == "admin":
+    if auth.is_super:
         return True
     return not col.edit_roles or auth.role.name in col.edit_roles
 

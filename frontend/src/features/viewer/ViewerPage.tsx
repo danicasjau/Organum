@@ -35,6 +35,7 @@ import { hasPerm, useAuthStore } from '../auth/authStore';
 import { EntitiesWorkspaceDock } from '../entities/EntitiesWorkspaceDock';
 import { useEntitiesStore } from '../entities/entitiesStore';
 import { useProjectStore } from '../project/projectStore';
+import { ShellActions, ShellProjectTitle } from '../project/ShellExtras';
 import { InspectPopups } from './InspectPopups';
 import { InspectorPanel } from './InspectorPanel';
 import { LayerStrip, hasLayerStripContent } from './LayerStrip';
@@ -640,6 +641,8 @@ export function ViewerPage({
     <AppShell
       menus={menus}
       panels={panelItems}
+      brandExtra={<ShellProjectTitle />}
+      actions={<ShellActions />}
       onOpenSettings={isClientRole ? undefined : () => navigate('/settings')}
       theme={theme}
       onToggleTheme={onToggleTheme}

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   Banner,
   BrandWordmark,
@@ -8,15 +8,13 @@ import {
   Dialog,
   Icon,
   Panel,
-  Select,
   Stack,
   Text,
   TextField,
   Topbar,
-  type SelectOption,
 } from '../../components/ui';
 import { apiClient, type FsBrowseResponse } from '../../lib/api/client';
-import { useProjectStore } from '../project/projectStore';
+import { v04 } from '../../lib/api/v04';
 import { useAuthStore } from './authStore';
 import './AuthPages.css';
 
@@ -37,9 +35,12 @@ export function LoginPage({
   const refreshBootstrap = useAuthStore((s) => s.refreshBootstrap);
   const clearNotice = useAuthStore((s) => s.clearNotice);
 
-  const [selectedProjectUuid, setSelectedProjectUuid] = useState('');
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
+  const [remember, setRemember] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [searchParams, setSearchParams] = useSearchParams();
+  const resetToken = searchParams.get('reset');
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
@@ -73,41 +74,52 @@ export function LoginPage({
 
   useEffect(() => {
     if (auth && !auth.user.must_change_password) {
-      navigate('/entities', { replace: true });
+      navigate('/projects', { replace: true });
     }
   }, [auth, navigate]);
 
-  const activeProjectUuid = useProjectStore((s) => s.activeProjectUuid);
-  const effectiveProjectUuid =
-    selectedProjectUuid ||
-    (bootstrap?.projects?.some((p) => p.uuid === activeProjectUuid)
-      ? activeProjectUuid
-      : null) ||
-    bootstrap?.projects?.[0]?.uuid ||
-    '';
-
-  const projectOptions: SelectOption[] = (bootstrap?.projects ?? []).map((p) => ({
-    value: p.uuid,
-    label: p.name,
-  }));
-
   const handleLogin = async (e: FormEvent) => {
     e.preventDefault();
-    if (!effectiveProjectUuid) {
-      setError('Select a project first.');
-      return;
-    }
     setError(null);
     clearNotice();
     setSubmitting(true);
     try {
-      const me = await apiClient.login(effectiveProjectUuid, username.trim(), password);
+      const me = await v04.login(username.trim(), password, remember);
       setAuth(me);
       if (!me.user.must_change_password) {
-        navigate('/entities', { replace: true });
+        navigate('/projects', { replace: true });
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Sign-in failed');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const forgot = async () => {
+    setError(null);
+    try {
+      await v04.forgotPassword(username.trim());
+      setNotice(
+        'If the account has an email and email is configured, a reset link is on its way. ' +
+          'Otherwise ask an administrator.',
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Request failed');
+    }
+  };
+
+  const handleReset = async (e: FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    setSubmitting(true);
+    try {
+      await v04.resetPassword(resetToken ?? '', password);
+      setPassword('');
+      setSearchParams({}, { replace: true });
+      setNotice('Password changed. Sign in with the new one.');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Reset failed');
     } finally {
       setSubmitting(false);
     }
@@ -149,7 +161,7 @@ export function LoginPage({
         starter_departments: depts,
       });
       await refreshBootstrap();
-      setSelectedProjectUuid(created.uuid);
+      setNotice(`Project '${created.name}' is ready. Sign in to continue.`);
       setUsername('admin');
       setPassword('');
     } catch (err) {
@@ -166,7 +178,7 @@ export function LoginPage({
       const opened = await apiClient.openProject(path);
       setBrowseOpen(false);
       await refreshBootstrap();
-      setSelectedProjectUuid(opened.uuid);
+      setNotice(`Project '${opened.name}' was found.`);
     } catch (err) {
       setBrowseError(err instanceof Error ? err.message : 'Could not open that folder');
     } finally {
@@ -220,6 +232,7 @@ export function LoginPage({
                 </>
               )}
               {autoLogoutNotice && <Banner severity="warning">{autoLogoutNotice}</Banner>}
+              {notice && <Banner severity="info">{notice}</Banner>}
               {error && <Banner severity="danger">{error}</Banner>}
               {!browseOpen && browseError && <Banner severity="danger">{browseError}</Banner>}
 
@@ -255,7 +268,8 @@ export function LoginPage({
                     )}
                     <Banner severity="info">
                       No projects exist yet. Create the first project to seed the initial
-                      administrator account (<code>admin</code>). You will sign in right after.
+                      administrator account (<code>admin</code>) with the password set in
+                      <code> ORGANUM_INITIAL_ADMIN_PASSWORD</code>. You will sign in right after.
                     </Banner>
                     <label className="org-auth-field">
                       <Text size="sm" variant="muted">Project Name</Text>
@@ -301,19 +315,30 @@ export function LoginPage({
                     </div>
                   </Stack>
                 </form>
+              ) : resetToken ? (
+                <form onSubmit={handleReset} className="org-auth-form">
+                  <Stack gap="2">
+                    <label className="org-auth-field">
+                      <Text size="sm" variant="muted">New password (at least 10 characters)</Text>
+                      <TextField
+                        type="password"
+                        value={password}
+                        onChange={(e) => setPassword(e.target.value)}
+                        autoComplete="new-password"
+                        required
+                        minLength={10}
+                      />
+                    </label>
+                    <div className="org-auth-actions">
+                      <Button type="submit" size="sm" variant="primary" disabled={submitting}>
+                        Set password
+                      </Button>
+                    </div>
+                  </Stack>
+                </form>
               ) : (
                 <form onSubmit={handleLogin} className="org-auth-form">
                   <Stack gap="2">
-                    <label className="org-auth-field">
-                      <Text size="sm" variant="muted">Project</Text>
-                      <Select
-                        ariaLabel="Project"
-                        options={projectOptions}
-                        value={effectiveProjectUuid}
-                        onChange={setSelectedProjectUuid}
-                        placeholder="Select project..."
-                      />
-                    </label>
                     <label className="org-auth-field">
                       <Text size="sm" variant="muted">Username</Text>
                       <TextField
@@ -335,7 +360,16 @@ export function LoginPage({
                         required
                       />
                     </label>
+                    <Checkbox label="Remember me" checked={remember} onChange={setRemember} />
                     <div className="org-auth-actions">
+                      <Button
+                        size="sm"
+                        disabled={submitting || !username.trim()}
+                        title="Type your username first"
+                        onClick={() => void forgot()}
+                      >
+                        Forgot password
+                      </Button>
                       <Button type="submit" size="sm" variant="primary" disabled={submitting}>
                         {submitting ? 'Signing in...' : 'Sign In'}
                       </Button>

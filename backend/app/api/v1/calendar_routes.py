@@ -41,7 +41,7 @@ router = APIRouter(tags=["calendar"])
 
 def _assert_calendar(auth: AuthContext) -> None:
     """Calendar is internal: needs views.calendar and a non-client task scope."""
-    if auth.role.name == "admin":
+    if auth.is_super:
         return
     if auth.permissions.get("task.view", "none") in ("none", "shared"):
         raise AppError("forbidden", "The Calendar is not available to clients", status_code=403)
@@ -230,7 +230,7 @@ async def export_xlsx(
     auth: Annotated[AuthContext, Depends(get_project_auth)],
 ) -> StreamingResponse:
     """Render exactly the rows the browser shows (already filtered) as a styled workbook."""
-    if auth.permissions.get("task.view", "none") in ("none",) and auth.role.name != "admin":
+    if auth.permissions.get("task.view", "none") in ("none",) and not auth.is_super:
         raise AppError("forbidden", "Missing permission 'task.view'", status_code=403)
     cells = sum(len(s.rows) * len(s.columns) for s in payload.sheets)
     if cells > 3_000_000:
