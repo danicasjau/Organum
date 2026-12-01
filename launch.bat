@@ -4,6 +4,8 @@ setlocal EnableExtensions
 set "ROOT=%~dp0"
 if "%ROOT:~-1%"=="\" set "ROOT=%ROOT:~0,-1%"
 
+set "ORGANUM_INITIAL_ADMIN_PASSWORD=adminadmin"
+
 where uv >nul 2>nul
 if errorlevel 1 (
   echo [ORGANUM] Error: 'uv' was not found on PATH.

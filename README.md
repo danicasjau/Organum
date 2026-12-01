@@ -49,7 +49,7 @@ npm run dev
 Visit `http://localhost:5173/login` (redirects automatically from `/entities`), sign in to a project, or visit `http://localhost:5173/gallery` for the Widget Gallery. See [docs/SECURITY.md](docs/SECURITY.md), [docs/PERMISSIONS.md](docs/PERMISSIONS.md), [docs/WORKFLOW.md](docs/WORKFLOW.md), and [docs/ENTITY_LINKS.md](docs/ENTITY_LINKS.md) for authentication, RBAC/capacities, task state machine/workload math, and entity links.
 
 #### Seeded Demo Accounts (Project: `ORGANUM Demo`)
-- **Initial Admin (first-login forced password change):** `admin`, with the password set in `ORGANUM_INITIAL_ADMIN_PASSWORD` (at least 10 characters; there is no default). Set it before generating the demo project or creating the first one.
+- **Initial Admin (first-login forced password change):** `admin`, with the password set in `ORGANUM_INITIAL_ADMIN_PASSWORD` (at least 10 characters; there is no default). Set it before generating the demo project or creating the first one. If the admin has not changed the initial password yet, updating this setting and restarting also updates that account's password.
 - **Active Role Accounts (password `DemoPass123!`):**
   - `qa_admin` — Administrator
   - `prod_maya` — Production (`producer`)

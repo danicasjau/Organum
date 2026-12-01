@@ -89,6 +89,59 @@ async def test_startup_refuses_non_loopback_with_initial_password(tmp_path: Path
 
 
 @pytest.mark.asyncio
+async def test_startup_applies_configured_password_to_unchanged_initial_admin(
+    tmp_path: Path,
+) -> None:
+    reset_lockouts()
+    app_db = tmp_path / "app.db"
+    project_path = tmp_path / "initial-admin-project"
+    original_cfg = Settings(
+        app_db_url=f"sqlite+aiosqlite:///{app_db.as_posix()}",
+        demo_project_path=tmp_path / "absent",
+        auto_scan_on_startup=False,
+        initial_admin_password="OriginalInitialPass1!",
+    )
+    original_app = create_app(original_cfg)
+    async with (
+        original_app.router.lifespan_context(original_app),
+        AsyncClient(transport=ASGITransport(app=original_app), base_url="http://test") as client,
+    ):
+        response = await client.post(
+            "/api/v1/projects", json={"path": str(project_path), "name": "Initial Admin"}
+        )
+        assert response.status_code == 201, response.text
+        project_uuid = str(response.json()["uuid"])
+
+    updated_cfg = original_cfg.model_copy(update={"initial_admin_password": "adminadmin"})
+    updated_app = create_app(updated_cfg)
+    async with (
+        updated_app.router.lifespan_context(updated_app),
+        AsyncClient(transport=ASGITransport(app=updated_app), base_url="http://test") as client,
+    ):
+        attach_csrf_hook(client)
+        await login_client(client, project_uuid, "admin", "adminadmin")
+        response = await client.post(
+            f"/api/v1/projects/{project_uuid}/auth/change-password",
+            json={
+                "current_password": "adminadmin",
+                "new_password": TEST_ADMIN_PASSWORD,
+            },
+        )
+        assert response.status_code == 200, response.text
+
+    restarted_cfg = updated_cfg.model_copy(
+        update={"initial_admin_password": "ASecondInitialPass2!"}
+    )
+    restarted_app = create_app(restarted_cfg)
+    async with (
+        restarted_app.router.lifespan_context(restarted_app),
+        AsyncClient(transport=ASGITransport(app=restarted_app), base_url="http://test") as client,
+    ):
+        attach_csrf_hook(client)
+        await login_client(client, project_uuid, "admin", TEST_ADMIN_PASSWORD)
+
+
+@pytest.mark.asyncio
 async def test_auth_policy_lockout_csrf_origin_session_rotation(
     test_app: tuple[object, AsyncClient, str, Path],
     tmp_path: Path,
