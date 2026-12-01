@@ -1,6 +1,10 @@
 
 IMPROVEMENTS for CURRENT GUI: QA
 
+
+..
+
+
 1) Gantt. Able to select multiple tasks with shift, seeing tasks color depending of the department on the gantt.
 Able to squere select the gantt view.
 
