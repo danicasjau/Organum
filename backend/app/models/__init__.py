@@ -2,6 +2,7 @@ from app.models.annotation import Annotation, AnnotationRevision
 from app.models.app_db import AppBase, KnownProject, Launcher, UiPref, UserProjectIndex
 from app.models.artifact import Artifact
 from app.models.confo import ConfoColumn, ConfoValue, ConfoValueItem
+from app.models.docnote import DocNote
 from app.models.job import Job
 from app.models.project_db import (
     Department,
@@ -52,6 +53,7 @@ from app.models.user import (
     UserSession,
     VersionShare,
 )
+from app.models.visibility import FolderSetting
 
 __all__ = [
     "ActivationPeriod",
@@ -71,12 +73,14 @@ __all__ = [
     "Department",
     "DepartmentDefaultTask",
     "DependencyTemplate",
+    "DocNote",
     "Entity",
     "EntityData",
     "EntityDepartment",
     "EntityLink",
     "EntityTag",
     "FileEntry",
+    "FolderSetting",
     "Job",
     "KnownProject",
     "Launcher",

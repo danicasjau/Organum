@@ -7,6 +7,8 @@ import { LoginPage } from '../features/auth/LoginPage';
 import { DepartmentColorSync } from '../features/departments/DepartmentColorSync';
 import { ReviewFeedbackSync } from '../features/reviews/ReviewFeedbackSync';
 import { hasPerm, registerQueryClearer, useAuthStore } from '../features/auth/authStore';
+import { NotifyChoiceHost } from '../features/notifications/NotifyChoice';
+import { useProjectMode } from '../features/project/projectMode';
 import { SettingsRouteBridge } from './SettingsRouteBridge';
 import './App.css';
 
@@ -50,6 +52,38 @@ const MyUserPage = lazy(() =>
   import('../features/me/MyUserPage').then((m) => ({ default: m.MyUserPage })),
 );
 
+const ProjectsPage = lazy(() =>
+  import('../features/project/ProjectsPage').then((m) => ({ default: m.ProjectsPage })),
+);
+const ProjectSettingsPage = lazy(() =>
+  import('../features/project/ProjectSettingsPage').then((m) => ({
+    default: m.ProjectSettingsPage,
+  })),
+);
+const ProjectRootsPage = lazy(() =>
+  import('../features/project/AggregateViews').then((m) => ({ default: m.ProjectRootsPage })),
+);
+const AggregateTasksPage = lazy(() =>
+  import('../features/project/AggregateViews').then((m) => ({ default: m.AggregateTasksPage })),
+);
+const CostPage = lazy(() =>
+  import('../features/cost/CostPage').then((m) => ({ default: m.CostPage })),
+);
+const SuperCostPage = lazy(() =>
+  import('../features/cost/SuperCostPage').then((m) => ({ default: m.SuperCostPage })),
+);
+const SharePage = lazy(() =>
+  import('../features/share/SharePage').then((m) => ({ default: m.SharePage })),
+);
+const ReviewPage = lazy(() =>
+  import('../features/share/ReviewPage').then((m) => ({ default: m.ReviewPage })),
+);
+const NotificationsPage = lazy(() =>
+  import('../features/notifications/NotificationsPage').then((m) => ({
+    default: m.NotificationsPage,
+  })),
+);
+
 const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
@@ -69,11 +103,22 @@ registerQueryClearer((mode) => {
 export type ThemeMode = 'dark' | 'light';
 export type DensityMode = 'compact' | 'comfortable';
 
+function ByMode({ single, several }: { single: ReactNode; several: ReactNode }) {
+  const mode = useProjectMode((s) => s.mode);
+  return <>{mode === 'single' ? single : several}</>;
+}
+
 function RequireAuth({
   requiredPerm,
+  need,
+  anyProject = false,
   children,
 }: {
   requiredPerm?: string | string[];
+  /** 'super' or a capability. Only hides the page: the API checks it again. */
+  need?: string;
+  /** Usable without belonging to any project. */
+  anyProject?: boolean;
   children: ReactNode;
 }) {
   const initialized = useAuthStore((s) => s.initialized);
@@ -84,6 +129,12 @@ function RequireAuth({
   }
   if (!auth) {
     return <Navigate to="/login" replace />;
+  }
+  if (!anyProject && !auth.project_uuid && !auth.user.must_change_password) {
+    return <Navigate to="/projects" replace />;
+  }
+  if (need && !auth.is_super && (need === 'super' || !auth.capabilities?.includes(need))) {
+    return <Navigate to="/projects" replace />;
   }
   if (requiredPerm) {
     const perms = Array.isArray(requiredPerm) ? requiredPerm : [requiredPerm];
@@ -132,7 +183,56 @@ export function App() {
           <BrowserRouter>
             <Suspense fallback={<Spinner label="Loading module" />}>
               <Routes>
-                <Route path="/" element={<Navigate to="/entities" replace />} />
+                <Route path="/" element={<Navigate to="/projects" replace />} />
+                <Route path="/review/:token" element={<ReviewPage />} />
+                <Route
+                  path="/projects"
+                  element={
+                    <RequireAuth anyProject>
+                      <ProjectsPage theme={theme} onToggleTheme={toggleTheme} />
+                    </RequireAuth>
+                  }
+                />
+                <Route
+                  path="/project-settings"
+                  element={
+                    <RequireAuth need="super">
+                      <ProjectSettingsPage theme={theme} onToggleTheme={toggleTheme} />
+                    </RequireAuth>
+                  }
+                />
+                <Route
+                  path="/cost"
+                  element={
+                    <RequireAuth need="cost.view">
+                      <CostPage theme={theme} onToggleTheme={toggleTheme} />
+                    </RequireAuth>
+                  }
+                />
+                <Route
+                  path="/super-cost"
+                  element={
+                    <RequireAuth need="super">
+                      <SuperCostPage theme={theme} onToggleTheme={toggleTheme} />
+                    </RequireAuth>
+                  }
+                />
+                <Route
+                  path="/share"
+                  element={
+                    <RequireAuth need="share.create">
+                      <SharePage theme={theme} onToggleTheme={toggleTheme} />
+                    </RequireAuth>
+                  }
+                />
+                <Route
+                  path="/notifications"
+                  element={
+                    <RequireAuth anyProject>
+                      <NotificationsPage theme={theme} onToggleTheme={toggleTheme} />
+                    </RequireAuth>
+                  }
+                />
                 <Route
                   path="/login"
                   element={<LoginPage theme={theme} onToggleTheme={toggleTheme} />}
@@ -141,7 +241,10 @@ export function App() {
                   path="/entities"
                   element={
                     <RequireAuth>
-                      <ViewerPage theme={theme} onToggleTheme={toggleTheme} />
+                      <ByMode
+                        single={<ViewerPage theme={theme} onToggleTheme={toggleTheme} />}
+                        several={<ProjectRootsPage theme={theme} onToggleTheme={toggleTheme} />}
+                      />
                     </RequireAuth>
                   }
                 />
@@ -157,7 +260,10 @@ export function App() {
                   path="/tasks"
                   element={
                     <RequireAuth requiredPerm="task.view">
-                      <TasksPage theme={theme} onToggleTheme={toggleTheme} />
+                      <ByMode
+                        single={<TasksPage theme={theme} onToggleTheme={toggleTheme} />}
+                        several={<AggregateTasksPage theme={theme} onToggleTheme={toggleTheme} />}
+                      />
                     </RequireAuth>
                   }
                 />
@@ -216,6 +322,7 @@ export function App() {
                 />
               </Routes>
               <ForcePasswordChangeDialog />
+              <NotifyChoiceHost />
               <SettingsRouteBridge />
             </Suspense>
           </BrowserRouter>

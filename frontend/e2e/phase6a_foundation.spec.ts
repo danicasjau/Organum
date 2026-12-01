@@ -70,22 +70,14 @@ test.describe('Phase 6A Foundation — Projects, Settings, Departments & PanelSw
       await page.getByRole('button', { name: 'Appearance' }).click();
       await page.getByRole('radio', { name: /Dark/ }).click();
 
-      // Switch to E2E Alpha Show -> triggers login for newly created project & forced password change
+      // Switch to E2E Alpha Show: accounts are global, so there is no second sign-in.
       await page.getByRole('button', { name: 'Project', exact: true }).click();
       await page
         .locator('.org-settings__list-row', { hasText: 'E2E Alpha Show' })
         .first()
         .getByRole('button', { name: 'Switch' })
         .click();
-      await expect(page).toHaveURL(/\/login/, { timeout: 10000 });
-      await page.getByLabel('Username').fill('admin');
-      await page.getByLabel('Password').fill('magicadmin**');
-      await page.getByRole('button', { name: 'Sign In' }).click();
-      await expect(page.getByText('Password Change Required')).toBeVisible({ timeout: 10000 });
-      await page.getByLabel('New Password', { exact: true }).fill('AlphaPass1234!');
-      await page.getByLabel('Confirm New Password', { exact: true }).fill('AlphaPass1234!');
-      await page.getByRole('button', { name: 'Set Password' }).click();
-      await expect(page.getByText('Password Change Required')).toHaveCount(0, { timeout: 10000 });
+      await expect(page.locator('.org-topbar .org-project-chip')).toContainText('E2E Alpha Show');
 
       // Check starter departments + add custom department & default task inside E2E Alpha Show
       await page.getByRole('button', { name: 'Settings', exact: true }).click();
@@ -112,11 +104,8 @@ test.describe('Phase 6A Foundation — Projects, Settings, Departments & PanelSw
         .locator('.org-settings__list-row', { hasText: 'ORGANUM Demo' })
         .getByRole('button', { name: 'Switch' })
         .click();
-      await expect(page).toHaveURL(/\/login/, { timeout: 10000 });
-      await page.getByLabel('Username').fill('qa_admin');
-      await page.getByLabel('Password').fill('DemoPass123!');
-      await page.getByRole('button', { name: 'Sign In' }).click();
-      await expect(page).toHaveURL(/\/entities/, { timeout: 10000 });
+      await expect(page.locator('.org-topbar .org-project-chip')).toContainText('ORGANUM Demo');
+      await page.goto('/entities');
       await expect(page.getByRole('option', { name: /hero_robot/ })).toBeVisible({
         timeout: 10000,
       });

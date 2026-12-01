@@ -33,7 +33,7 @@ def build_ranged_file_response(
     browser saves it to its downloads instead of opening it.
     """
     etag = f'"{etag_token}"'
-    cache_control = "public, max-age=31536000, immutable" if immutable else "no-cache"
+    cache_control = "private, max-age=31536000, immutable" if immutable else "no-cache"
     if_none_match = request.headers.get("if-none-match")
     if if_none_match and if_none_match.strip() == etag:
         return Response(

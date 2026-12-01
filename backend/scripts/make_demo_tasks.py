@@ -11,9 +11,9 @@ from sqlalchemy import select
 
 from app.core.project_registry import DEFAULT_STARTER_DEPARTMENTS, ProjectRegistry
 from app.core.settings import get_settings
+from app.db.app_migrations import upgrade_app_db
 from app.db.session import create_engine_and_sessionmaker
 from app.formats.registry import build_default_registry
-from app.models.app_db import AppBase
 from app.models.project_db import (
     Department,
     Entity,
@@ -39,6 +39,7 @@ from app.models.user import (
     UserDepartment,
 )
 from app.services.auth_service import hash_password
+from app.services.identity_service import seed_accounts
 from app.services.permissions import sync_user_project_index
 
 
@@ -55,8 +56,7 @@ async def generate_scale_project(
         app_db_path = project_dir.parent / "scale_app.db"
     app_db_url = f"sqlite+aiosqlite:///{app_db_path.resolve().as_posix()}"
     app_engine, app_session_factory = create_engine_and_sessionmaker(app_db_url)
-    async with app_engine.begin() as conn:
-        await conn.run_sync(AppBase.metadata.create_all)
+    await asyncio.to_thread(upgrade_app_db, app_db_url)
 
     registry = ProjectRegistry(settings, build_default_registry())
     try:
@@ -330,6 +330,7 @@ async def generate_scale_project(
                     .all()
                 ]
                 await sync_user_project_index(app_db, ctx.uuid, ctx.name, active_usernames)
+                await seed_accounts(app_db, ctx.uuid, db)
                 await app_db.commit()
 
                 return {

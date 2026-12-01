@@ -4,6 +4,7 @@ import asyncio
 import json
 import uuid
 from collections import OrderedDict
+from contextlib import AsyncExitStack
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -27,6 +28,7 @@ from app.models.project_db import (
     ProjectMeta,
 )
 from app.models.user import User
+from app.services.identity_service import adopt_projects, project_info
 from app.services.permissions import seed_project_auth, sync_user_project_index
 from app.services.reconcile_service import ReconcileReport, reconcile_project
 from app.storage.local import LocalStorage
@@ -237,6 +239,10 @@ class ProjectRegistry:
                 last_opened=datetime.now(UTC),
             )
         )
+        await app_db.flush()
+        await project_info(app_db, proj_uuid)
+        async with ctx.session_factory() as session:
+            await adopt_projects(app_db, [(proj_uuid, session)])
         await app_db.commit()
 
         async with self._lock:
@@ -312,6 +318,9 @@ class ProjectRegistry:
             known.name = name
             known.path = resolved.as_posix()
             known.last_opened = datetime.now(UTC)
+        await app_db.flush()
+        async with ctx.session_factory() as session:
+            await adopt_projects(app_db, [(proj_uuid, session)])
         await app_db.commit()
         return ctx, report
 
@@ -361,6 +370,18 @@ class ProjectRegistry:
             ctx = self._open.pop(project_uuid, None)
         if ctx is not None:
             await ctx.engine.dispose()
+
+    async def adopt_all(self, app_db: AsyncSession) -> None:
+        """Startup: import project-local users from every reachable project in one pass."""
+        async with AsyncExitStack() as stack:
+            batch: list[tuple[str, AsyncSession]] = []
+            for row in (await app_db.execute(select(KnownProject))).scalars().all():
+                if not (Path(row.path) / "00_Pipeline" / "project.json").is_file():
+                    continue
+                ctx = await self.get_project(row.uuid, app_db)
+                batch.append((row.uuid, await stack.enter_async_context(ctx.session_factory())))
+            await adopt_projects(app_db, batch)
+        await app_db.commit()
 
     async def dispose_all(self) -> None:
         async with self._lock:

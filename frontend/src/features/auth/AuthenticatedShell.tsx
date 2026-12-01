@@ -4,7 +4,8 @@ import { useStandardMenus } from '../../app/useStandardMenus';
 import { useWorkspacePanels } from '../../app/useWorkspacePanels';
 import { AppShell, StatusBar, StatusBarSegment } from '../../components/ui';
 import { apiClient } from '../../lib/api/client';
-import { hasPerm, useAuthStore } from '../auth/authStore';
+import { hasPerm, useAuthStore } from './authStore';
+import { ShellActions, ShellProjectTitle } from '../project/ShellExtras';
 
 export function AuthenticatedShell({
   theme,
@@ -31,6 +32,8 @@ export function AuthenticatedShell({
       <AppShell
         menus={menus}
         panels={panels}
+        brandExtra={<ShellProjectTitle />}
+        actions={<ShellActions />}
         onOpenSettings={auth?.user.role_name === 'client' ? undefined : () => navigate('/settings')}
         theme={theme}
         onToggleTheme={onToggleTheme}

@@ -18,6 +18,39 @@
     overflow: hidden;
   }
 
+  /* Narrow windows: the avatar alone opens the user menu, so tabs and menus keep their room. */
+  .org-panelswitch__tab {
+    white-space: nowrap;
+  }
+
+  @media (max-width: 1900px) {
+    .org-usermenu__name,
+    .org-usermenu__trigger .org-badge {
+      display: none;
+    }
+
+    .org-topbar .org-panelswitch {
+      gap: 0;
+    }
+  }
+
+  @media (max-width: 1500px) {
+    .org-topbar .org-panelswitch__tab {
+      padding: 0 var(--space-2);
+    }
+
+    .org-topbar .org-topbar__left {
+      gap: var(--space-1);
+    }
+
+    .org-topbar .org-project-chip {
+      overflow: hidden;
+      max-width: 11em;
+      padding: 0 var(--space-1);
+      text-overflow: ellipsis;
+    }
+  }
+
   /* Topbar user menu: 24px square avatar + name + chevron in a raised key */
   .org-usermenu__trigger {
     display: inline-flex;

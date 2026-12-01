@@ -45,7 +45,7 @@ router = APIRouter(tags=["entity_links"])
 
 
 def _has_any_perm(auth: AuthContext, *keys: str) -> bool:
-    if auth.role.name == "admin":
+    if auth.is_super:
         return True
     return any(auth.permissions.get(k, "none") != "none" for k in keys)
 

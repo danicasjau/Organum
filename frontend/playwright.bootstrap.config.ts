@@ -1,7 +1,7 @@
 import { rmSync } from 'node:fs';
 import path from 'node:path';
 import { defineConfig } from '@playwright/test';
-import { EMPTY_ROOT } from './e2e/bootstrapRoot';
+import { EMPTY_ROOT, INITIAL_ADMIN_PASSWORD } from './e2e/bootstrapRoot';
 
 /**
  * CR04 §1: runs the app against a brand-new, empty root (no data/, no projects).
@@ -32,6 +32,7 @@ export default defineConfig({
       url: `http://127.0.0.1:${API_PORT}/healthz`,
       reuseExistingServer: false,
       env: {
+        ORGANUM_INITIAL_ADMIN_PASSWORD: INITIAL_ADMIN_PASSWORD,
         ORGANUM_APP_DB_URL: `sqlite+aiosqlite:///${data}/app.db`,
         ORGANUM_DEMO_PROJECT_PATH: `${data}/demo_project`,
         ORGANUM_ICONS_DIR: `${data}/icons`,

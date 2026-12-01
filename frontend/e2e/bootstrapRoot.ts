@@ -7,3 +7,6 @@ export const EMPTY_ROOT = path.join(
   '..',
   '.e2e-bootstrap-root',
 );
+
+/** Test-only value, passed to the server through ORGANUM_INITIAL_ADMIN_PASSWORD. */
+export const INITIAL_ADMIN_PASSWORD = 'E2eInitialPass1!';

@@ -574,6 +574,11 @@ class AuthMeOut(BaseModel):
     project_status: str
     permissions: dict[str, str]
     capacity_permissions: dict[str, list[str]]
+    account_id: str = ""
+    power: int = 0
+    is_super: bool = False
+    studio_id: str | None = None
+    capabilities: list[str] = []
 
 
 class UserCreateRequest(BaseModel):

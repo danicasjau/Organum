@@ -44,6 +44,7 @@ import {
 } from '../../lib/api/client';
 import { hasPerm, useAuthStore } from '../auth/authStore';
 import { DepartmentTag } from '../departments/DepartmentTag';
+import { WatchToggle } from '../notifications/NotifyChoice';
 import { useProjectStore } from '../project/projectStore';
 import { buildReviewFeed } from '../reviews/reviewFeed';
 import { useReviewSeenStore } from '../reviews/reviewSeenStore';
@@ -779,6 +780,7 @@ export function TaskDetail({
             )}
             {myCaps.length > 0 && <CapacityBadgeList capacities={myCaps} />}
             {savedNotice && <Badge tone="success">Saved</Badge>}
+            {activeProjectUuid && <WatchToggle project={activeProjectUuid} target={full.id} />}
           </div>
         </div>
 

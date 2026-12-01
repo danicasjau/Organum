@@ -25,9 +25,9 @@ from sqlalchemy import select
 
 from app.core.project_registry import DEFAULT_STARTER_DEPARTMENTS, ProjectRegistry
 from app.core.settings import get_settings
+from app.db.app_migrations import upgrade_app_db
 from app.db.session import create_engine_and_sessionmaker
 from app.formats.registry import build_default_registry
-from app.models.app_db import AppBase
 from app.models.project_db import Department, Entity, EntityDepartment, Product, Task
 from app.models.tasks import (
     DependencyTemplate,
@@ -50,6 +50,7 @@ from app.models.user import (
 )
 from app.services.auth_service import hash_password
 from app.services.entity_service import replace_entity_data, set_entity_tags
+from app.services.identity_service import seed_accounts
 from app.services.permissions import sync_user_project_index
 
 
@@ -504,8 +505,7 @@ async def _build_demo_project() -> None:
     proj_registry = ProjectRegistry(settings, format_registry)
 
     try:
-        async with app_engine.begin() as conn:
-            await conn.run_sync(AppBase.metadata.create_all)
+        await asyncio.to_thread(upgrade_app_db, settings.app_db_url)
 
         async with app_session_factory() as app_db:
             if not project_json.is_file():
@@ -978,6 +978,7 @@ async def _build_demo_project() -> None:
                 await sync_user_project_index(
                     app_db, ctx.uuid, ctx.name, [str(u) for u in all_active]
                 )
+                await seed_accounts(app_db, ctx.uuid, proj_db)
                 await app_db.commit()
             print(
                 f"Demo project built at {project_root} ({ctx.uuid}): "

@@ -26,6 +26,7 @@ export function useStandardMenus(
 
   return useMemo(() => {
     const ws: MenuEntry[] = [
+      { id: 'ws-projects', label: 'Projects', onSelect: () => navigate('/projects') },
       { id: 'ws-ent', label: 'Entities & Viewer', onSelect: () => navigate('/entities') },
     ];
     if (hasPerm(perms, 'task.view')) {

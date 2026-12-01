@@ -18,6 +18,7 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
     Uuid,
+    false,
     true,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -108,6 +109,12 @@ class Entity(TimestampMixin, Base):
     thumbnail_source: Mapped[str] = mapped_column(String(16), default="auto", nullable=False)
     is_missing: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     archived_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    visibility: Mapped[str] = mapped_column(
+        String(16), default="inherit", server_default="inherit", nullable=False
+    )  # 'inherit' | 'restricted'
+    cost_sensitive: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default=false(), nullable=False
+    )
 
     departments: Mapped[list[EntityDepartment]] = relationship(
         back_populates="entity",

@@ -8,7 +8,8 @@ import {
   Text,
   type DataGridColumn,
 } from '../../../components/ui';
-import { apiClient } from '../../../lib/api/client';
+import { apiClient, isScenefilePreviewId } from '../../../lib/api/client';
+import { SheetViewer } from '../../docnotes/SheetViewer';
 import type { ViewerModuleProps } from '../moduleRegistry';
 import './DataViewer.css';
 
@@ -123,7 +124,19 @@ function JsonTreeNode({
   );
 }
 
-export function DataViewer({ file }: ViewerModuleProps) {
+const SHEETS = /\.(csv|xlsx|xlsm)$/i;
+
+/** Published spreadsheets open read-only with annotations; everything else as before. */
+export function DataViewer(props: ViewerModuleProps) {
+  const { file } = props;
+  return SHEETS.test(file.filename) && !isScenefilePreviewId(file.id) ? (
+    <SheetViewer key={file.id} fileId={file.id} />
+  ) : (
+    <PlainDataViewer {...props} />
+  );
+}
+
+function PlainDataViewer({ file }: ViewerModuleProps) {
   const ext = file.detected_format.toLowerCase();
   const [rawText, setRawText] = useState('');
   const [parsedJson, setParsedJson] = useState<unknown>(undefined);

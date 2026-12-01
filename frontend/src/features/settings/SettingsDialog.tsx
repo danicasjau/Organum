@@ -18,7 +18,8 @@ import {
   type SideNavGroup,
 } from '../../components/ui';
 import { apiClient, type LauncherItemIn } from '../../lib/api/client';
-import { useAuthStore } from '../auth/authStore';
+import { errorText } from '../../lib/api/v04';
+import { activateProject } from '../project/projectMode';
 import { useProjectStore, type SettingsPageId } from '../project/projectStore';
 import { DepartmentsSettings } from './DepartmentsSettings';
 import { FolderBrowserDialog } from './FolderBrowserDialog';
@@ -68,9 +69,7 @@ export function SettingsContent({
   // Rendered as a full-screen page: queries are live whenever the page is mounted.
   const settingsOpen = true;
   const settingsPage = useProjectStore((s) => s.settingsPage);
-  const closeSettings = useProjectStore((s) => s.closeSettings);
   const setSettingsPage = useProjectStore((s) => s.setSettingsPage);
-  const switchProjectSession = useAuthStore((s) => s.switchProjectSession);
 
   // Create/Open Project form state
   const [createPath, setCreatePath] = useState('');
@@ -140,10 +139,10 @@ export function SettingsContent({
       const created = await apiClient.createProject({
         path: createPath.trim(),
         name: createName.trim(),
-        starter_departments: starterList,
+        ...(starterList.length || !useStarters ? { starter_departments: starterList } : {}),
       });
       await refetchProjects();
-      toast.push('success', `Created project '${created.name}'. Click Switch to sign in to it.`);
+      toast.push('success', `Created project '${created.name}'. Click Switch to open it.`);
       setCreateName('');
       setCreatePath('');
     } catch (err) {
@@ -156,9 +155,8 @@ export function SettingsContent({
       const opened = await apiClient.openProject(openPath.trim());
       await refetchProjects();
       if (opened.uuid !== activeProjectUuid) {
-        closeSettings();
-        await switchProjectSession(`Opened '${opened.name}' — sign in to continue.`);
-        setActiveProject(opened.uuid, queryClient);
+        await activateProject(opened.uuid);
+        await queryClient.invalidateQueries();
       } else {
         toast.push('success', `Opened project '${opened.name}'`);
       }
@@ -310,11 +308,12 @@ export function SettingsContent({
                           <Button
                             size="sm"
                             onClick={async () => {
-                              closeSettings();
-                              await switchProjectSession(
-                                `Switched to '${p.name}' — sign in to continue.`,
-                              );
-                              setActiveProject(p.uuid, queryClient);
+                              try {
+                                await activateProject(p.uuid);
+                                await queryClient.invalidateQueries();
+                              } catch (err) {
+                                toast.push('danger', errorText(err));
+                              }
                             }}
                           >
                             Switch

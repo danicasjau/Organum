@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 from uuid import UUID
 
@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.errors import AppError, NotFoundError
 from app.core.settings import Settings
 from app.models.app_db import UserProjectIndex
+from app.models.identity import Account, AccountSession
 from app.models.project_db import FileEntry, Product, ProductVersion, Task
 from app.models.user import (
     CapacityPermission,
@@ -21,10 +22,11 @@ from app.models.user import (
     TaskShare,
     User,
     UserDepartment,
-    UserSession,
     VersionShare,
 )
 from app.services.auth_service import hash_password
+from app.services.identity_service import is_super
+from app.services.resolver import COMMENT, EDIT
 
 ALL_PERMISSION_KEYS: tuple[str, ...] = (
     "task.view",
@@ -99,15 +101,19 @@ WRITE_PERMISSION_KEYS: frozenset[str] = frozenset(
     }
 )
 
+DATE_PERMISSIONS: frozenset[str] = frozenset({"task.edit_schedule", "milestone.edit"})
+
 VALID_SCOPES: tuple[str, ...] = ("all", "company", "mine", "shared", "none")
 VALID_CAPACITIES: tuple[str, ...] = ("artist", "lead", "supervisor")
 
 DEFAULT_ROLES: list[tuple[str, str, int, bool]] = [
     ("admin", "Administrator", 100, True),
+    ("executive_producer", "Executive Producer", 95, True),
     ("producer", "Production", 80, True),
     ("director", "Director", 75, True),
     ("supervisor", "Supervisor", 60, True),
     ("lead", "Lead", 50, True),
+    ("writer", "Guionista", 40, True),
     ("artist", "Artist", 40, True),
     ("external", "External", 20, True),
     ("client", "Client", 10, True),
@@ -188,6 +194,11 @@ def _build_default_role_matrix() -> dict[str, dict[str, str]]:
 
     return {
         "admin": admin_perms,
+        "executive_producer": {
+            k: ("none" if k in {"role.manage", "admin.db"} else "all")
+            for k in ALL_PERMISSION_KEYS
+        },
+        "writer": dict(artist_perms),
         "producer": producer_perms,
         "director": director_perms,
         "supervisor": supervisor_perms,
@@ -238,19 +249,44 @@ class AuthContext:
     role: Role
     project_uuid: str
     project_status: str
-    session: UserSession
+    session: AccountSession
     permissions: dict[str, str]
     capacity_permissions: dict[str, set[str]]
     user_company_dept_ids: set[UUID]
     user_dept_ids: set[UUID]
     my_task_capacities: dict[UUID, list[str]]
+    account: Account
+    capabilities: set[str] = field(default_factory=set)
+    # Only entities with explicit rules appear here (resolver level per entity).
+    drag_power_min: int = 0
+    entity_levels: dict[UUID, int] = field(default_factory=dict)
+    hidden_folders: set[str] = field(default_factory=set)
+
+    @property
+    def is_super(self) -> bool:
+        """Admin and Executive Producer bypass every scope check."""
+        return is_super(self.account.role)
 
     def has_any_scope(self, perm: str) -> bool:
+        if perm in DATE_PERMISSIONS and self.account.power < self.drag_power_min:
+            return False
         if self.role.name == "admin":
             return True
+        if self.is_super:
+            return self.permissions.get(perm, "none") != "none"
         if self.project_status == "archived" and perm in WRITE_PERMISSION_KEYS:
             return False
         return self.permissions.get(perm, "none") != "none"
+
+
+def entity_level_allows(auth: AuthContext, entity_id: UUID, perm: str) -> bool:
+    """Folder/entity grants can narrow what a role may do on one entity."""
+    level = auth.entity_levels.get(entity_id)
+    if level is None or auth.is_super:
+        return True
+    if perm == "task.comment":
+        return level >= COMMENT
+    return level >= EDIT or perm not in WRITE_PERMISSION_KEYS
 
 
 def role_uuid_for_name(name: str) -> UUID:
@@ -320,31 +356,24 @@ async def seed_project_auth(
             for perm_key in perms:
                 db.add(CapacityPermission(assignment_role=cap_role, permission_key=perm_key))
 
-    admin_role = existing_roles["admin"]
-    admin_user = (
-        await db.execute(select(User).where(User.username == "admin"))
-    ).scalar_one_or_none()
-    if admin_user is None:
-        # Check if legacy 'artist' row exists and promote it to admin
-        legacy = (
-            await db.execute(select(User).where(User.username == "artist"))
-        ).scalar_one_or_none()
-        if legacy is not None:
-            legacy.username = "admin"
-            legacy.full_name = "Administrator"
-            legacy.role_id = admin_role.id
-            legacy.password_hash = hash_password(settings.initial_admin_password)
-            legacy.must_change_password = True
-            legacy.has_initial_password = True
-            legacy.is_active = True
-        else:
+    # The first administrator exists only on a fresh install and only from the environment: there
+    # is no built-in password. Every other person is a global account (services.identity_service).
+    if app_db is not None and (await app_db.execute(select(Account.id).limit(1))).first() is None:
+        has_user = (await db.execute(select(User.id).limit(1))).first() is not None
+        if not has_user:
+            if len(settings.initial_admin_password) < 10:
+                raise AppError(
+                    "initial_password_missing",
+                    "Set ORGANUM_INITIAL_ADMIN_PASSWORD (at least 10 characters) and restart "
+                    "before creating the first project",
+                    status_code=400,
+                )
             db.add(
                 User(
-                    username="admin",
-                    full_name="Administrator",
-                    email=None,
+                    username=settings.default_user_username,
+                    full_name=settings.default_user_display_name,
                     password_hash=hash_password(settings.initial_admin_password),
-                    role_id=admin_role.id,
+                    role_id=existing_roles["admin"].id,
                     is_active=True,
                     must_change_password=True,
                     has_initial_password=True,
@@ -366,7 +395,13 @@ async def seed_project_auth(
 def can_see_client_comments(auth: AuthContext) -> bool:
     """Confirmed CR03 rule: client-visible comments/annotations are visible ONLY to
     client, producer (Production), director (Direction), and admin — never artists."""
-    return auth.role.name in {"admin", "producer", "director", "client"}
+    return auth.role.name in {
+        "admin",
+        "executive_producer",
+        "producer",
+        "director",
+        "client",
+    }
 
 
 def can_access_annotation_visibility(auth: AuthContext, visibility: str) -> bool:
@@ -508,11 +543,19 @@ async def can(
     if (
         auth.project_status == "archived"
         and perm in WRITE_PERMISSION_KEYS
-        and auth.role.name != "admin"
+        and not auth.is_super
     ):
         return False, None
     if auth.role.name == "admin":
         return True, "role:admin"
+    if auth.is_super and auth.permissions.get(perm, "none") != "none":
+        return True, f"role:{auth.role.name}"
+    if task is not None and not entity_level_allows(auth, task.entity_id, perm):
+        return False, None
+
+    # Moving dates also needs the power threshold from global Settings.
+    if perm in DATE_PERMISSIONS and auth.account.power < auth.drag_power_min:
+        return False, None
 
     scope = auth.permissions.get(perm, "none")
     if task is None:
@@ -552,7 +595,7 @@ async def visible_task_ids(
     perm: str = "task.view",
 ) -> set[UUID] | None:
     """Return None when unrestricted ('all'), or set of permitted task IDs for SQL scoping."""
-    if auth.role.name == "admin":
+    if auth.is_super:
         return None
     scope = auth.permissions.get(perm, "none")
     if scope == "all":
@@ -704,5 +747,6 @@ def serialize_auth_payload(
         "project_uuid": auth.project_uuid,
         "project_status": auth.project_status,
         "permissions": auth.permissions,
+        "capabilities": sorted(auth.capabilities),
         "capacity_permissions": {k: sorted(v) for k, v in auth.capacity_permissions.items()},
     }
