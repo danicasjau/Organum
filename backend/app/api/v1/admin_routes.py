@@ -19,6 +19,7 @@ from app.core.security import (
     require_not_archived,
 )
 from app.models.project_db import Product, ProductVersion, ProjectMeta, Task
+from app.models.tasks import TaskEvent
 from app.models.user import (
     AuditLog,
     CapacityPermission,
@@ -52,7 +53,13 @@ from app.schemas.api import (
 )
 from app.services.auth_service import write_audit
 from app.services.db_viewer import browse_db_table, execute_readonly_sql, list_db_tables
-from app.services.permissions import ALL_PERMISSION_KEYS, VALID_CAPACITIES, AuthContext, assert_can
+from app.services.permissions import (
+    ALL_PERMISSION_KEYS,
+    DEFAULT_ROLE_PERMISSIONS,
+    VALID_CAPACITIES,
+    AuthContext,
+    assert_can,
+)
 
 router = APIRouter(tags=["admin"])
 
@@ -61,8 +68,18 @@ def _role_to_out(r: Role) -> RoleOut:
     perms = {k: "none" for k in ALL_PERMISSION_KEYS}
     for rp in r.permissions:
         perms[rp.permission_key] = rp.scope
+    seeded = DEFAULT_ROLE_PERMISSIONS.get(r.name)
+    defaults = (
+        {k: seeded.get(k, "none") for k in ALL_PERMISSION_KEYS} if seeded is not None else None
+    )
     return RoleOut(
-        id=r.id, name=r.name, label=r.label, rank=r.rank, is_system=r.is_system, permissions=perms
+        id=r.id,
+        name=r.name,
+        label=r.label,
+        rank=r.rank,
+        is_system=r.is_system,
+        permissions=perms,
+        default_permissions=defaults,
     )
 
 
@@ -313,6 +330,7 @@ async def get_project_settings(
         enforce_dependencies_in_gantt=meta.enforce_dependencies_in_gantt,
         admin_sql_console_enabled=meta.admin_sql_console_enabled,
         link_dependency_depth=meta.link_dependency_depth,
+        styled_exports=meta.styled_exports,
     )
 
 
@@ -329,7 +347,7 @@ async def patch_project_settings(
     if "status" in fields:
         if not auth.has_any_scope("project.status"):
             raise AppError("forbidden", "Missing permission 'project.status'", status_code=403)
-        if auth.project_status == "archived" and auth.role.name != "admin":
+        if auth.project_status == "archived" and not auth.is_super:
             raise AppError(
                 "forbidden",
                 "Only administrators can unarchive a project",
@@ -338,7 +356,7 @@ async def patch_project_settings(
     other_fields = fields - {"status"}
     if other_fields:
         await require_not_archived(auth)
-        if not auth.has_any_scope("role.manage") and auth.role.name != "admin":
+        if not auth.has_any_scope("role.manage") and not auth.is_super:
             raise AppError(
                 "forbidden",
                 "Only admins/role managers can update project settings",
@@ -373,6 +391,8 @@ async def patch_project_settings(
         meta.admin_sql_console_enabled = payload.admin_sql_console_enabled
     if "link_dependency_depth" in fields and payload.link_dependency_depth is not None:
         meta.link_dependency_depth = payload.link_dependency_depth
+    if "styled_exports" in fields and payload.styled_exports is not None:
+        meta.styled_exports = payload.styled_exports
 
     if "status" in fields and payload.status != old_status:
         await write_audit(
@@ -407,6 +427,7 @@ async def patch_project_settings(
         enforce_dependencies_in_gantt=meta.enforce_dependencies_in_gantt,
         admin_sql_console_enabled=meta.admin_sql_console_enabled,
         link_dependency_depth=meta.link_dependency_depth,
+        styled_exports=meta.styled_exports,
     )
 
 
@@ -461,6 +482,16 @@ async def put_task_assignments(
         raise NotFoundError("task", str(task_id))
     via = await assert_can(db, auth, "task.assign", task)
 
+    before = {
+        (u, r)
+        for u, r in (
+            await db.execute(
+                select(TaskAssignment.user_id, TaskAssignment.assignment_role).where(
+                    TaskAssignment.task_id == task_id
+                )
+            )
+        ).all()
+    }
     await db.execute(delete(TaskAssignment).where(TaskAssignment.task_id == task_id))
     seen: set[tuple[UUID, str]] = set()
     for item in payload.assignments:
@@ -480,6 +511,18 @@ async def put_task_assignments(
         )
         seen.add(key)
 
+    if seen != before:
+        db.add(
+            TaskEvent(
+                task_id=task_id,
+                user_id=auth.user.id,
+                acted_as=via,
+                source="user",
+                field="assignments",
+                old_value=", ".join(sorted(f"{u}:{r}" for u, r in before)),
+                new_value=", ".join(sorted(f"{u}:{r}" for u, r in seen)),
+            )
+        )
     await write_audit(
         db,
         user_id=auth.user.id,

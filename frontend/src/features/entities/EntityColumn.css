@@ -78,9 +78,10 @@
     flex: 1;
     min-height: 0;
     overflow-y: auto;
-    padding: var(--space-3);
+    padding: 0;
     background: var(--surface-field);
     outline: none;
+    container-type: inline-size;
   }
 
   .org-ecol__vinner {
@@ -95,20 +96,25 @@
     left: 0;
     right: 0;
     transform: translateY(var(--ec-offset, 0));
-    padding-bottom: var(--space-2);
+    padding-bottom: 0;
   }
 
   .org-ecol__card {
     display: flex;
     align-items: center;
     gap: var(--space-4);
+    width: 100%;
+    min-width: 0;
     height: var(--entity-card-h);
-    padding: var(--space-2) var(--space-4);
-    border: 1px solid var(--border-dark);
+    padding: var(--space-2) var(--space-4) var(--space-2) var(--space-3);
+    border: 0;
+    border-bottom: 1px solid var(--groove-dark);
+    box-shadow: inset 0 calc(-1 * var(--border-w)) 0 var(--groove-light);
     border-left: var(--dirty-bar-w) solid transparent;
     background: var(--surface-panel);
     cursor: pointer;
     user-select: none;
+    overflow: hidden;
   }
 
   .org-ecol__card:hover {
@@ -173,5 +179,38 @@
     gap: var(--space-1);
     flex-wrap: nowrap;
     overflow: hidden;
+    min-width: 0;
+  }
+
+  .org-ecol__body > * {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .org-ecol__title-row {
+    flex-wrap: nowrap;
+    overflow: hidden;
+  }
+
+  /* Narrow column: drop secondary lines and chips instead of breaking words */
+  @container (max-width: 220px) {
+    .org-ecol__title-row > :not(.org-ecol__title),
+    .org-ecol__body > :not(.org-ecol__title-row) {
+      display: none;
+    }
+
+    .org-ecol__card {
+      gap: var(--space-2);
+      padding-left: var(--space-2);
+      padding-right: var(--space-2);
+    }
+  }
+
+  @container (max-width: 150px) {
+    .org-ecol__thumb {
+      display: none;
+    }
   }
 }

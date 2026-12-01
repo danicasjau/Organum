@@ -31,13 +31,13 @@ test.describe('Phase 2 /viewer Vertical Slice', () => {
 
     // 1. Open beauty_aovs.exr, verify Structure & Info merged tab (AOVs top + File Info bottom)
     await selectDemoFile(page, 'beauty', /beauty_aovs\.exr/);
-    await page.getByRole('tab', { name: 'Structure & Info' }).click();
+    await page.getByRole('radio', { name: 'Structure & Info' }).click();
     await expect(page.getByText('depth.Z')).toBeVisible();
     await expect(page.getByText('File Info')).toBeVisible();
     await page.getByRole('button', { name: /depth\.Z/ }).click();
 
     // 2. Adjust exposure & zoom on EXR + check NumberField fill, switch to PSD & back -> state restored
-    const evInput = page.getByRole('spinbutton', { name: 'Exposure stops' });
+    const evInput = page.getByRole('slider', { name: 'Exposure stops slider' });
     await evInput.dblclick();
     await evInput.fill('1.5');
     await evInput.press('Enter');
@@ -73,7 +73,7 @@ test.describe('Phase 2 /viewer Vertical Slice', () => {
         await page.waitForTimeout(150);
       }
       await expect(page.getByRole('tab', { name: 'Annotations (0)' })).toBeVisible({ timeout: 5000 });
-      await page.getByRole('tab', { name: 'Structure & Info' }).click();
+      await page.getByRole('radio', { name: 'Structure & Info' }).click();
     }
 
     await page.getByRole('button', { name: 'Free Draw' }).click();

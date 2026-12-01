@@ -1,8 +1,9 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useMemo, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import type { ThemeMode } from '../../app/App';
 import {
   Badge,
-  Banner,
   Button,
   Checkbox,
   Panel,
@@ -11,12 +12,46 @@ import {
   Tabs,
   Text,
   TextField,
+  useFlashToast,
 } from '../../components/ui';
 import { apiClient, type ProjectSettingsOut, type RoleOut } from '../../lib/api/client';
-import { useAuthStore } from '../auth/authStore';
+import { AuthenticatedShell } from '../auth/AuthenticatedShell';
+import { hasPerm, useAuthStore } from '../auth/authStore';
+import { AdminDatabaseSection } from './AdminDatabaseSection';
+import { AdminDefaultTasksSection } from './AdminDefaultTasksSection';
+import { AdminDepTemplatesSection } from './AdminDepTemplatesSection';
+import { AdminRulesSection } from './AdminRulesSection';
+import {
+  EMPTY_PERMISSION_FILTER,
+  differsFromDefault,
+  filterPermissionKeys,
+  isFilterActive,
+  permissionGroups,
+  visibleRoles,
+  type PermissionFilter,
+} from './permissionFilter';
 import './AdminPage.css';
 
-export type AdminSection = 'roles' | 'project' | 'audit';
+type AdminSection =
+  | 'roles'
+  | 'default_tasks'
+  | 'dep_templates'
+  | 'rules'
+  | 'project'
+  | 'database'
+  | 'audit'
+  | 'users'
+  | 'departments';
+
+const WEEKDAY_OPTIONS: ReadonlyArray<{ day: number; label: string }> = [
+  { day: 1, label: 'Mon' },
+  { day: 2, label: 'Tue' },
+  { day: 3, label: 'Wed' },
+  { day: 4, label: 'Thu' },
+  { day: 5, label: 'Fri' },
+  { day: 6, label: 'Sat' },
+  { day: 7, label: 'Sun' },
+];
 
 type PermScope = 'all' | 'company' | 'mine' | 'shared' | 'none';
 
@@ -38,14 +73,36 @@ const CAPACITY_COLS: ReadonlyArray<'artist' | 'lead' | 'supervisor'> = [
  * Administration sections (roles matrix, project settings, audit log) rendered
  * inside the unified Users panel.
  */
-export function AdminConsoleContent({ section }: { section: AdminSection }) {
+export function AdminConsoleContent({
+  section: embeddedSection,
+  theme,
+  onToggleTheme,
+}: {
+  section?: AdminSection;
+  theme?: ThemeMode;
+  onToggleTheme?: () => void;
+}) {
+  const navigate = useNavigate();
   const auth = useAuthStore((s) => s.auth);
   const queryClient = useQueryClient();
   const projectUuid = auth?.project_uuid ?? null;
+  const canManageRoles = hasPerm(auth?.permissions, 'role.manage');
+  const canManageRules = hasPerm(auth?.permissions, 'rules.manage');
+  const canManageEntities = hasPerm(auth?.permissions, 'entity.manage');
+  const canAdminDb = auth?.user.role_name === 'admin' && hasPerm(auth?.permissions, 'admin.db');
+  const canViewUsers = hasPerm(auth?.permissions, 'user.view');
 
+  const [currentSection, setCurrentSection] = useState<AdminSection>(
+    () => embeddedSection ?? (hasPerm(auth?.permissions, 'role.manage') ? 'roles' : 'rules'),
+  );
+  useEffect(() => {
+    if (embeddedSection) setCurrentSection(embeddedSection);
+  }, [embeddedSection]);
   const [matrixTab, setMatrixTab] = useState('role-matrix');
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
+  useFlashToast(statusMsg, () => setStatusMsg(null), 'success');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  useFlashToast(errorMsg, () => setErrorMsg(null), 'danger');
   const [newRoleName, setNewRoleName] = useState('');
   const [newRoleLabel, setNewRoleLabel] = useState('');
   const [auditFilter, setAuditFilter] = useState('');
@@ -53,13 +110,13 @@ export function AdminConsoleContent({ section }: { section: AdminSection }) {
   const rolesQuery = useQuery({
     queryKey: ['admin-roles', projectUuid],
     queryFn: () => apiClient.listRoles(projectUuid),
-    enabled: Boolean(projectUuid),
+    enabled: Boolean(projectUuid && canManageRoles),
   });
 
   const capsQuery = useQuery({
     queryKey: ['admin-capacities', projectUuid],
     queryFn: () => apiClient.getCapacities(projectUuid),
-    enabled: Boolean(projectUuid),
+    enabled: Boolean(projectUuid && canManageRoles),
   });
 
   const projSettingsQuery = useQuery({
@@ -71,7 +128,7 @@ export function AdminConsoleContent({ section }: { section: AdminSection }) {
   const auditQuery = useQuery({
     queryKey: ['admin-audit', projectUuid, auditFilter],
     queryFn: () => apiClient.listAuditLogs(auditFilter || undefined, 150, projectUuid),
-    enabled: Boolean(projectUuid) && section === 'audit',
+    enabled: Boolean(projectUuid && canManageRoles && currentSection === 'audit'),
   });
 
   const roles = useMemo(() => rolesQuery.data ?? [], [rolesQuery.data]);
@@ -102,6 +159,15 @@ export function AdminConsoleContent({ section }: { section: AdminSection }) {
     const first = roles[0]?.permissions ?? {};
     return Object.keys(first).sort();
   }, [roles]);
+
+  const [permFilter, setPermFilter] = useState<PermissionFilter>(EMPTY_PERMISSION_FILTER);
+  const patchPermFilter = (patch: Partial<PermissionFilter>) =>
+    setPermFilter((prev) => ({ ...prev, ...patch }));
+  const shownRoles = useMemo(() => visibleRoles(roles, permFilter), [roles, permFilter]);
+  const shownKeys = useMemo(
+    () => filterPermissionKeys(permissionKeys, roles, permFilter),
+    [permissionKeys, roles, permFilter],
+  );
 
   const handleUpdateRoleScope = async (role: RoleOut, permKey: string, nextScope: PermScope) => {
     setErrorMsg(null);
@@ -169,6 +235,7 @@ export function AdminConsoleContent({ section }: { section: AdminSection }) {
           name: projDraft.name,
           status: projDraft.status,
           hours_per_day: projDraft.hours_per_day,
+          working_days: projDraft.working_days,
           task_code_pattern: projDraft.task_code_pattern,
           require_version_to_submit: projDraft.require_version_to_submit,
           enforce_dependencies_in_gantt: projDraft.enforce_dependencies_in_gantt,
@@ -186,13 +253,45 @@ export function AdminConsoleContent({ section }: { section: AdminSection }) {
     }
   };
 
-  return (
+  const content = (
     <div className="org-admin-shell" data-ui="admin-page">
-      <section className="org-admin-content">
-        {errorMsg && <Banner severity="danger">{errorMsg}</Banner>}
-        {statusMsg && <Banner severity="success">{statusMsg}</Banner>}
+      {!embeddedSection && (
+        <aside className="org-admin-nav" aria-label="Admin sections">
+          <div className="org-admin-nav__title">Admin Console</div>
+          {(
+            [
+              ['users', 'Users', canViewUsers],
+              ['roles', 'Roles & Permissions', canManageRoles],
+              ['departments', 'Departments', canViewUsers],
+              ['default_tasks', 'Default Tasks', canManageEntities],
+              ['dep_templates', 'Dependency Templates', canManageEntities],
+              ['rules', 'Rules', canManageRules],
+              ['project', 'Project', canManageRoles],
+              ['database', 'Database', canAdminDb],
+              ['audit', 'Audit Log', canManageRoles],
+            ] as ReadonlyArray<readonly [AdminSection, string, boolean]>
+          )
+            .filter(([, , visible]) => visible)
+            .map(([id, label]) => (
+              <button
+                key={id}
+                type="button"
+                className="org-admin-nav__item"
+                data-active={currentSection === id ? 'true' : undefined}
+                onClick={() => {
+                  if (id === 'users') navigate('/users');
+                  else if (id === 'departments') navigate('/users?tab=departments');
+                  else setCurrentSection(id);
+                }}
+              >
+                {label}
+              </button>
+            ))}
+        </aside>
+      )}
 
-        {section === 'roles' && (
+      <section className="org-admin-content">
+        {currentSection === 'roles' && (
           <Tabs
             activeId={matrixTab}
             onChange={setMatrixTab}
@@ -218,12 +317,56 @@ export function AdminConsoleContent({ section }: { section: AdminSection }) {
                       </Button>
                     </div>
 
+                    <div
+                      className="org-admin-toolbar org-admin-permfilter"
+                      role="search"
+                      aria-label="Filter permissions"
+                    >
+                      <TextField
+                        aria-label="Search permissions"
+                        placeholder="Search key, role or scope (e.g. gantt, company)..."
+                        value={permFilter.text}
+                        onChange={(e) => patchPermFilter({ text: e.target.value })}
+                      />
+                      <Select
+                        ariaLabel="Permission group"
+                        value={permFilter.group}
+                        onChange={(group) => patchPermFilter({ group })}
+                        options={[
+                          { value: '', label: 'All groups' },
+                          ...permissionGroups(permissionKeys).map((g) => ({ value: g, label: g })),
+                        ]}
+                      />
+                      <Select
+                        ariaLabel="Role column"
+                        value={permFilter.roleId}
+                        onChange={(roleId) => patchPermFilter({ roleId })}
+                        options={[
+                          { value: '', label: 'All roles' },
+                          ...roles.map((r) => ({ value: r.id, label: r.label })),
+                        ]}
+                      />
+                      <Checkbox
+                        label="Only differences from default"
+                        checked={permFilter.onlyDifferences}
+                        onChange={(onlyDifferences) => patchPermFilter({ onlyDifferences })}
+                      />
+                      <Text size="sm" variant="muted" aria-live="polite">
+                        {shownKeys.length} of {permissionKeys.length} permissions
+                      </Text>
+                      {isFilterActive(permFilter) && (
+                        <Button size="sm" onClick={() => setPermFilter(EMPTY_PERMISSION_FILTER)}>
+                          Clear filters
+                        </Button>
+                      )}
+                    </div>
+
                     <div className="org-admin-table-wrap">
                       <table className="org-admin-matrix" aria-label="Role permissions matrix">
                         <thead>
                           <tr>
                             <th>Permission</th>
-                            {roles.map((r) => (
+                            {shownRoles.map((r) => (
                               <th key={r.id} title={r.name}>
                                 {r.label}
                               </th>
@@ -231,14 +374,40 @@ export function AdminConsoleContent({ section }: { section: AdminSection }) {
                           </tr>
                         </thead>
                         <tbody>
-                          {permissionKeys.map((perm) => (
+                          {shownKeys.length === 0 && (
+                            <tr>
+                              <td colSpan={shownRoles.length + 1}>
+                                <Text size="sm" variant="muted">
+                                  No permissions match the current filters.
+                                </Text>
+                              </td>
+                            </tr>
+                          )}
+                          {shownKeys.map((perm) => (
                             <tr key={perm}>
                               <td className="org-admin-matrix__perm">{perm}</td>
-                              {roles.map((role) => {
+                              {shownRoles.map((role) => {
                                 const scope = (role.permissions?.[perm] ?? 'none') as PermScope;
                                 const locked = role.name === 'admin';
+                                const changed = differsFromDefault(role, perm);
                                 return (
-                                  <td key={`${role.id}:${perm}`}>
+                                  <td
+                                    key={`${role.id}:${perm}`}
+                                    data-changed={changed ? 'true' : undefined}
+                                    title={
+                                      changed
+                                        ? `Changed from default (${role.default_permissions?.[perm] ?? 'none'})`
+                                        : undefined
+                                    }
+                                  >
+                                    {changed && (
+                                      <span
+                                        className="org-admin-matrix__changed"
+                                        aria-label={`changed from default ${role.default_permissions?.[perm] ?? 'none'}`}
+                                      >
+                                        *
+                                      </span>
+                                    )}
                                     {locked ? (
                                       <Badge tone="neutral">all</Badge>
                                     ) : (
@@ -311,7 +480,7 @@ export function AdminConsoleContent({ section }: { section: AdminSection }) {
           />
         )}
 
-        {section === 'project' && projDraft && (
+        {currentSection === 'project' && projDraft && (
           <Panel title="Project Lifecycle & Security Settings">
             <Stack gap="2">
               <label className="org-admin-field">
@@ -361,6 +530,46 @@ export function AdminConsoleContent({ section }: { section: AdminSection }) {
                   }
                 />
               </label>
+              <div className="org-admin-field">
+                <Text size="sm" variant="muted">
+                  Working Days
+                </Text>
+                <div className="org-admin-toolbar">
+                  {WEEKDAY_OPTIONS.map((w) => {
+                    const active = (projDraft.working_days ?? []).includes(w.day);
+                    return (
+                      <Checkbox
+                        key={w.day}
+                        label={w.label}
+                        checked={active}
+                        onChange={(checked) => {
+                          const next = new Set(projDraft.working_days ?? []);
+                          if (checked) next.add(w.day);
+                          else next.delete(w.day);
+                          setProjDraft({
+                            ...projDraft,
+                            working_days: Array.from(next).sort((a, b) => a - b),
+                          });
+                        }}
+                      />
+                    );
+                  })}
+                </div>
+              </div>
+              <label className="org-admin-field">
+                <Text size="sm" variant="muted">
+                  Link Dependency Depth
+                </Text>
+                <Select
+                  ariaLabel="Link Dependency Depth"
+                  value={String(projDraft.link_dependency_depth ?? 1)}
+                  onChange={(v) => setProjDraft({ ...projDraft, link_dependency_depth: Number(v) })}
+                  options={[
+                    { value: '1', label: '1 hop (direct links)' },
+                    { value: '2', label: '2 hops (indirect links)' },
+                  ]}
+                />
+              </label>
               <Checkbox
                 label="Require published version to submit for review"
                 checked={projDraft.require_version_to_submit}
@@ -389,7 +598,26 @@ export function AdminConsoleContent({ section }: { section: AdminSection }) {
           </Panel>
         )}
 
-        {section === 'audit' && (
+        {currentSection === 'default_tasks' && canManageEntities && (
+          <AdminDefaultTasksSection projectUuid={projectUuid} />
+        )}
+
+        {currentSection === 'dep_templates' && canManageEntities && (
+          <AdminDepTemplatesSection projectUuid={projectUuid} />
+        )}
+
+        {currentSection === 'rules' && canManageRules && (
+          <AdminRulesSection projectUuid={projectUuid} />
+        )}
+
+        {currentSection === 'database' && canAdminDb && (
+          <AdminDatabaseSection
+            projectUuid={projectUuid}
+            sqlConsoleEnabled={Boolean(projSettingsQuery.data?.admin_sql_console_enabled)}
+          />
+        )}
+
+        {currentSection === 'audit' && (
           <Panel title="Security & Production Audit Log">
             <Stack gap="2">
               <div className="org-admin-toolbar">
@@ -434,4 +662,27 @@ export function AdminConsoleContent({ section }: { section: AdminSection }) {
       </section>
     </div>
   );
+
+  if (theme && onToggleTheme) {
+    return (
+      <AuthenticatedShell
+        theme={theme}
+        onToggleTheme={onToggleTheme}
+        statusText={`Admin Console — ${auth?.project_status ?? 'active'}`}
+      >
+        {content}
+      </AuthenticatedShell>
+    );
+  }
+  return content;
+}
+
+export function AdminPage({
+  theme,
+  onToggleTheme,
+}: {
+  theme: ThemeMode;
+  onToggleTheme: () => void;
+}) {
+  return <AdminConsoleContent theme={theme} onToggleTheme={onToggleTheme} />;
 }

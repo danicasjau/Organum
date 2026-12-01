@@ -15,7 +15,9 @@ from app.core.deps import get_app_db, get_project_registry, get_settings_dep
 from app.core.errors import AppError, NotFoundError
 from app.core.project_registry import ProjectRegistry
 from app.core.security import (
+    AccountAuth,
     check_origin,
+    get_account_auth,
     get_current_auth,
     get_optional_auth,
     require_admin_global,
@@ -34,6 +36,7 @@ from app.schemas.api import (
     UiPrefOut,
     UiPrefPutRequest,
 )
+from app.services.identity_service import accessible_projects, default_departments
 from app.services.launcher_service import autodetect_launchers, is_loopback_client
 from app.services.permissions import AuthContext
 
@@ -59,17 +62,11 @@ def _to_known_out(k: KnownProject) -> KnownProjectOut:
 
 @router.get("/projects", response_model=list[KnownProjectOut])
 async def list_known_projects(
-    auth: Annotated[AuthContext, Depends(get_current_auth)],
+    auth: Annotated[AccountAuth, Depends(get_account_auth)],
     app_db: Annotated[AsyncSession, Depends(get_app_db)],
 ) -> list[KnownProjectOut]:
-    rows = (
-        (await app_db.execute(select(KnownProject).order_by(KnownProject.last_opened.desc())))
-        .scalars()
-        .all()
-    )
-    if auth.role.name in {"client", "external"}:
-        rows = [r for r in rows if r.uuid == auth.project_uuid]
-    return [_to_known_out(r) for r in rows]
+    rows = await accessible_projects(app_db, auth.account)
+    return [_to_known_out(r) for r in sorted(rows, key=lambda r: r.last_opened, reverse=True)]
 
 
 @router.post("/projects", response_model=KnownProjectOut, status_code=201)
@@ -82,34 +79,45 @@ async def create_new_project(
     auth: Annotated[AuthContext | None, Depends(get_optional_auth)] = None,
 ) -> KnownProjectOut:
     check_origin(request, settings)
-    has_existing = await _has_valid_projects(app_db)
-    if has_existing:
-        if auth is None:
-            raise AppError(
-                "unauthorized", "Authentication required to create projects", status_code=401
-            )
-        if auth.role.name != "admin":
-            raise AppError(
-                "forbidden", "Only administrators can create new projects", status_code=403
-            )
+    await _require_admin_unless_bootstrapping(app_db, auth, "create projects")
     ctx = await registry.create_project(
         app_db,
         path=Path(payload.path),
         name=payload.name,
-        starter_departments=payload.starter_departments,
+        # An explicit list (even empty) wins over the global defaults.
+        starter_departments=payload.starter_departments
+        if "starter_departments" in payload.model_fields_set
+        else (await default_departments(app_db) or payload.starter_departments),
     )
     known = await app_db.get(KnownProject, ctx.uuid)
     assert known is not None
     return _to_known_out(known)
 
 
+async def _require_admin_unless_bootstrapping(
+    app_db: AsyncSession, auth: AuthContext | None, action: str
+) -> None:
+    """Allow anonymous access only while no usable project exists (first run)."""
+    if not await _has_valid_projects(app_db):
+        return
+    if auth is None:
+        raise AppError("unauthorized", f"Authentication required to {action}", status_code=401)
+    if not auth.is_super:
+        raise AppError("forbidden", f"Only administrators can {action}", status_code=403)
+
+
 @router.post("/projects/open", response_model=KnownProjectOut)
 async def open_existing_project(
     payload: ProjectOpenRequest,
-    _auth: Annotated[AuthContext, Depends(require_admin_global())],
+    request: Request,
     app_db: Annotated[AsyncSession, Depends(get_app_db)],
     registry: Annotated[ProjectRegistry, Depends(get_project_registry)],
+    settings: Annotated[Settings, Depends(get_settings_dep)],
+    auth: Annotated[AuthContext | None, Depends(get_optional_auth)] = None,
 ) -> KnownProjectOut:
+    check_origin(request, settings)
+    # First run with only stale entries: "locate" an existing project folder anonymously.
+    await _require_admin_unless_bootstrapping(app_db, auth, "open projects")
     ctx, _ = await registry.open_project(app_db, Path(payload.path))
     known = await app_db.get(KnownProject, ctx.uuid)
     assert known is not None

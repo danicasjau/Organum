@@ -19,6 +19,13 @@
     background: var(--surface-window);
   }
 
+  .org-tpage__title {
+    font-size: var(--font-size-lg);
+    font-weight: 700;
+    color: var(--text);
+    white-space: nowrap;
+  }
+
   .org-tpage__top-actions {
     display: flex;
     align-items: center;

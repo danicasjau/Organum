@@ -26,6 +26,8 @@ import { DepartmentTag } from '../departments/DepartmentTag';
 import { useProjectStore } from '../project/projectStore';
 import { TaskUnreadDot } from '../reviews/TaskUnreadDot';
 import { ConfirmTrashDialog, PromptNameDialog } from './EntityDialogs';
+import { useInspectPopupStore } from '../viewer/inspectPopupStore';
+import { downloadUrl } from '../../lib/download';
 import './DeptTaskColumn.css';
 
 export function DeptTaskColumn({
@@ -47,6 +49,7 @@ export function DeptTaskColumn({
   const toast = useToast();
   const activeProjectUuid = useProjectStore((s) => s.activeProjectUuid);
   const openSettings = useProjectStore((s) => s.openSettings);
+  const showTask = useInspectPopupStore((s) => s.showTask);
 
   const [collapsedDepts, setCollapsedDepts] = useState<Record<string, boolean>>({});
   const [newTaskForEd, setNewTaskForEd] = useState<EntityDepartmentOut | null>(null);
@@ -162,20 +165,23 @@ export function DeptTaskColumn({
                     <span className="org-dtcol__label">
                       <DepartmentTag id={ed.department_id} name={ed.name} variant="text" />
                     </span>
-                    <Text size="sm" variant="muted">
-                      {(ed.tasks ?? []).length}
-                    </Text>
-                    <Button
-                      variant="icon"
-                      size="sm"
+                    <span className="org-dtcol__count">
+                      <Text size="sm" variant="muted">
+                        {(ed.tasks ?? []).length}
+                      </Text>
+                    </span>
+                    <button
+                      type="button"
+                      className="org-dtcol__add"
                       aria-label={`New task in ${ed.name}`}
+                      title={`New task in ${ed.name}`}
                       onClick={(e) => {
                         e.stopPropagation();
                         setNewTaskForEd(ed);
                       }}
                     >
                       <Icon name="plus" size="sm" />
-                    </Button>
+                    </button>
                   </div>
                 </ContextMenu>
 
@@ -186,6 +192,19 @@ export function DeptTaskColumn({
                       <ContextMenu
                         key={task.id}
                         items={[
+                          {
+                            id: 'show',
+                            label: 'Show Task…',
+                            onSelect: () => showTask(task.id),
+                          },
+                          {
+                            id: 'download',
+                            label: 'Download product (.zip)',
+                            disabled: !task.product || (task.product.versions ?? []).length === 0,
+                            onSelect: () =>
+                              downloadUrl(apiClient.taskDownloadUrl(task.id, activeProjectUuid)),
+                          },
+                          { id: 'sep-show', label: '', separator: true },
                           {
                             id: 'rename',
                             label: 'Rename Task...',
@@ -231,9 +250,11 @@ export function DeptTaskColumn({
                               size="sm"
                             />
                           ))}
-                          <Text size="sm" variant="muted">
-                            {task.product?.versions?.length ?? 0}v
-                          </Text>
+                          <span className="org-dtcol__vcount">
+                            <Text size="sm" variant="muted">
+                              {task.product?.versions?.length ?? 0}v
+                            </Text>
+                          </span>
                         </button>
                       </ContextMenu>
                     );

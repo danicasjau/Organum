@@ -6,9 +6,15 @@ import {
   type PointerEvent,
   type WheelEvent,
 } from 'react';
-import { Banner, Spinner, Text } from '../../../components/ui';
+import {
+  Banner,
+  Spinner,
+  Text,
+  readCssToken,
+} from '../../../components/ui';
 import { apiClient, type FileSummaryOut, type InspectionDocument } from '../../../lib/api/client';
 import { AnnotationLayer2D } from '../AnnotationLayer2D';
+import { useZoomTool } from './useZoomTool';
 import {
   useViewerStore,
   type AnnotationTool,
@@ -380,7 +386,7 @@ export function ImageViewer2D({
             const g = buf.floatData ? buf.floatData[idx + 1]! : (buf.uint8Data?.[idx + 1] ?? 0) / 255;
             const b = buf.floatData ? buf.floatData[idx + 2]! : (buf.uint8Data?.[idx + 2] ?? 0) / 255;
             const luma = 0.2126 * r + 0.7152 * g + 0.0722 * b;
-            ctx.fillStyle = luma > 0.5 ? '#0F172A' : '#E2E8F0';
+            ctx.fillStyle = luma > 0.5 ? '#111111' : '#f0f0f0'; // contrast against pixel content, not theme
             const cx = imgOriginX + (px + 0.5) * effectiveZoom;
             const cy = imgOriginY + (py + 0.5) * effectiveZoom;
             ctx.fillText(`${r.toFixed(2)}`, cx, cy - 10);
@@ -397,7 +403,7 @@ export function ImageViewer2D({
       const sy = imgOriginY + Math.min(roiBox.y0, roiBox.y1) * effectiveZoom;
       const sw = Math.abs(roiBox.x1 - roiBox.x0) * effectiveZoom;
       const sh = Math.abs(roiBox.y1 - roiBox.y0) * effectiveZoom;
-      ctx.strokeStyle = '#38BDF8';
+      ctx.strokeStyle = readCssToken('--zone-focus', '#e8a33d');
       ctx.lineWidth = 1;
       ctx.setLineDash([4, 2]);
       ctx.strokeRect(sx, sy, sw, sh);
@@ -492,20 +498,29 @@ export function ImageViewer2D({
     if (!rect) return;
     const factor = e.deltaY < 0 ? 1.15 : 1 / 1.15;
     const nextZoom = Math.max(0.05, Math.min(64.0, effectiveZoom * factor));
+    zoomAt(e.clientX - rect.left, e.clientY - rect.top, nextZoom);
+  };
 
-    const sx = e.clientX - rect.left;
-    const sy = e.clientY - rect.top;
+  function zoomAt(sx: number, sy: number, nextZoom: number) {
     const imgX = (sx - imgOriginX) / effectiveZoom;
     const imgY = (sy - imgOriginY) / effectiveZoom;
-
     const nextPanX = sx - viewportSize.width / 2 - (imgX - imgSize.width / 2) * nextZoom;
     const nextPanY = sy - viewportSize.height / 2 - (imgY - imgSize.height / 2) * nextZoom;
     onUpdateState({ zoom: nextZoom, panX: nextPanX, panY: nextPanY });
-  };
+  }
 
   const isPanMode = activeTool === 'pan' || spaceHeld;
+  const isZoomMode = activeTool === 'zoom' && !spaceHeld;
+  const zoomTool = useZoomTool({
+    active: isZoomMode,
+    zoom: effectiveZoom,
+    min: 0.05,
+    max: 64,
+    zoomAt,
+  });
 
   const handlePointerDown = (e: PointerEvent<HTMLDivElement>) => {
+    if (zoomTool.onPointerDown(e)) return;
     if (e.button === 1 || (e.button === 0 && isPanMode)) {
       panDragRef.current = {
         x: e.clientX,
@@ -525,6 +540,7 @@ export function ImageViewer2D({
   };
 
   const handlePointerMove = (e: PointerEvent<HTMLDivElement>) => {
+    if (zoomTool.onPointerMove(e)) return;
     if (panDragRef.current) {
       const dx = e.clientX - panDragRef.current.x;
       const dy = e.clientY - panDragRef.current.y;
@@ -543,6 +559,7 @@ export function ImageViewer2D({
   };
 
   const handlePointerUp = (e: PointerEvent<HTMLDivElement>) => {
+    if (zoomTool.onPointerUp(e)) return;
     panDragRef.current = null;
     roiStartRef.current = null;
     if (e.currentTarget.hasPointerCapture(e.pointerId)) {
@@ -555,6 +572,7 @@ export function ImageViewer2D({
       ref={containerRef}
       data-ui="image-viewer-2d"
       data-tool={isPanMode ? 'pan' : activeTool}
+      onPointerCancel={handlePointerUp}
       data-bg={viewportBg}
       className="org-viewer2d"
       onWheel={handleWheel}
@@ -573,7 +591,7 @@ export function ImageViewer2D({
         zoom={effectiveZoom}
         viewportWidth={viewportSize.width}
         viewportHeight={viewportSize.height}
-        interactive={!isPanMode}
+        interactive={!isPanMode && !isZoomMode}
         noteDraft={noteDraft}
         onNoteDraftChange={onNoteDraftChange}
         cameraJson={annotationCameraJson}

@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 
 export type ChannelMode = 'RGB' | 'R' | 'G' | 'B' | 'A' | 'Y';
-export type AnnotationTool = 'pan' | 'rect' | 'ellipse' | 'free' | 'closed' | 'eraser' | 'laser';
+export type AnnotationTool = 'pan' | 'zoom' | 'rect' | 'ellipse' | 'free' | 'closed' | 'eraser' | 'laser';
 export type SaveStatus = 'idle' | 'saving' | 'saved' | 'error';
 export type ShadingMode =
   | 'shaded'
@@ -60,6 +60,9 @@ export interface PerFileViewerState {
   selectedUdimTiles: number[];
   // 3D state
   shadingMode: ShadingMode;
+  /** 3D: false hides every light (rig + lights embedded in the scene) and shows
+   *  only the geometry under a neutral camera headlight. */
+  showLights: boolean;
   cameraMode: CameraMode;
   projectionMode: 'surface' | 'float';
   surfaceOffset: number | null;
@@ -128,6 +131,7 @@ export const DEFAULT_FILE_VIEWER_STATE: PerFileViewerState = {
   activePage: 0,
   selectedUdimTiles: [],
   shadingMode: 'shaded',
+  showLights: true,
   cameraMode: 'perspective',
   projectionMode: 'surface',
   surfaceOffset: null,
@@ -167,6 +171,8 @@ interface ViewerStoreState {
   activeTool: AnnotationTool;
   strokeColor: string;
   strokeSize: number;
+  /** 0.05–1, applied to new strokes. */
+  strokeOpacity: number;
   closedFill: boolean;
   showAnnotations: boolean;
   selectedAnnotationId: string | null;
@@ -188,6 +194,7 @@ interface ViewerStoreState {
   setActiveTool: (tool: AnnotationTool) => void;
   setStrokeColor: (color: string) => void;
   setStrokeSize: (size: number) => void;
+  setStrokeOpacity: (opacity: number) => void;
   setClosedFill: (fill: boolean) => void;
   setShowAnnotations: (show: boolean) => void;
   setSelectedAnnotationId: (id: string | null) => void;
@@ -211,6 +218,7 @@ export const useViewerStore = create<ViewerStoreState>((set) => ({
   activeTool: 'pan',
   strokeColor: '#8B5CF6',
   strokeSize: 3,
+  strokeOpacity: 1,
   closedFill: true,
   showAnnotations: true,
   selectedAnnotationId: null,
@@ -267,7 +275,9 @@ export const useViewerStore = create<ViewerStoreState>((set) => ({
 
   setActiveTool: (activeTool) => set({ activeTool }),
   setStrokeColor: (strokeColor) => set({ strokeColor }),
-  setStrokeSize: (strokeSize) => set({ strokeSize: Math.max(1, Math.min(64, strokeSize)) }),
+  setStrokeSize: (strokeSize) => set({ strokeSize: Math.max(1, Math.min(512, Math.round(strokeSize))) }),
+  setStrokeOpacity: (strokeOpacity) =>
+    set({ strokeOpacity: Math.max(0.05, Math.min(1, Math.round(strokeOpacity * 100) / 100)) }),
   setClosedFill: (closedFill) => set({ closedFill }),
   setShowAnnotations: (showAnnotations) => set({ showAnnotations }),
   setSelectedAnnotationId: (selectedAnnotationId) => set({ selectedAnnotationId }),

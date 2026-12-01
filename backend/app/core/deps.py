@@ -10,6 +10,7 @@ from app.core.project_registry import ProjectContext, ProjectRegistry
 from app.core.settings import Settings
 from app.formats.base import FormatRegistry
 from app.jobs.base import JobRunner
+from app.services.notify import Collector, dispatch_safely
 from app.storage.base import StorageBackend
 
 
@@ -36,10 +37,16 @@ async def get_project_context(
 
 
 async def get_db(
+    request: Request,
     ctx: Annotated[ProjectContext, Depends(get_project_context)],
 ) -> AsyncGenerator[AsyncSession, None]:
     async with ctx.session_factory() as session:
+        # Lazily read by services.visibility once the caller is authenticated.
+        session.sync_session.info["request_state"] = request.state
+        collector = Collector()
+        session.sync_session.info["notify"] = collector
         yield session
+    await dispatch_safely(request.app, ctx.uuid, collector, request.state)
 
 
 def get_storage(

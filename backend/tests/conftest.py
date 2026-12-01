@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 import uuid
 from collections.abc import AsyncIterator
 from pathlib import Path
@@ -15,6 +16,8 @@ from app.main import create_app
 from app.services.auth_service import CSRF_COOKIE_NAME, reset_lockouts
 
 TEST_ADMIN_PASSWORD = "TestAdminPass123!"
+os.environ["ORGANUM_PERIODIC_SECONDS"] = "0"
+os.environ["ORGANUM_INITIAL_ADMIN_PASSWORD"] = "InitialTestPass1!"
 
 
 def attach_csrf_hook(client: AsyncClient) -> None:
@@ -46,10 +49,16 @@ async def login_client(
 async def authenticate_project_admin(
     client: AsyncClient,
     project_uuid: str,
-    initial_password: str = "magicadmin**",
+    initial_password: str = "InitialTestPass1!",
     new_password: str = TEST_ADMIN_PASSWORD,
 ) -> None:
     """Log into a newly created project as admin and satisfy initial password change."""
+    # Accounts are global: a later project reuses the admin whose password was already changed.
+    probe = await client.post(
+        "/api/v1/auth/login", json={"username": "admin", "password": new_password}
+    )
+    if probe.status_code == 200:
+        return
     await login_client(client, project_uuid, "admin", initial_password)
     ch_resp = await client.post(
         f"/api/v1/projects/{project_uuid}/auth/change-password",

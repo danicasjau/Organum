@@ -32,7 +32,24 @@ import {
   EditEntityDialog,
 } from './EntityDialogs';
 import { EntityLinkPickerDialog } from './EntityLinkDialogs';
+import { useInspectPopupStore } from '../viewer/inspectPopupStore';
 import './EntityColumn.css';
+import { v04, type FolderRow } from '../../lib/api/v04';
+import { AccessDialog, type AccessTarget } from '../project/AccessDialog';
+import { ColorDot } from '../project/ShellExtras';
+import { ShareDialog } from '../share/ShareDialog';
+
+const NO_CAPS: ReadonlyArray<string> = [];
+
+function FolderThumb({ project, row }: { project: string | null; row: FolderRow | undefined }) {
+  const url = project && row ? v04.folderImageUrl(project, row) : null;
+  return (
+    <div className="org-ecol__thumb">
+      {url ? <img src={url} alt="" /> : <Icon name="folder" size="lg" />}
+      {row?.color && <ColorDot color={row.color} />}
+    </div>
+  );
+}
 
 type BrowseItem =
   | { kind: 'folder'; id: string; name: string; relPath: string }
@@ -66,6 +83,8 @@ function EntityCard({
   onResetThumb,
   onReveal,
   onDelete,
+  onAccess,
+  onShare,
   createItems,
 }: {
   entity: EntityOut;
@@ -83,16 +102,23 @@ function EntityCard({
   onResetThumb: () => void;
   onReveal: () => void;
   onDelete: () => void;
+  onAccess?: () => void;
+  onShare?: () => void;
   createItems: ReadonlyArray<MenuEntry>;
 }) {
   const [imgErr, setImgErr] = useState(false);
+  const showEntity = useInspectPopupStore((s) => s.showEntity);
   const showThumb = Boolean(entity.resolved_thumbnail_file_id) && !imgErr;
 
   return (
     <ContextMenu
       items={[
+        { id: 'show', label: 'Show Entity…', onSelect: () => showEntity(entity) },
+        { id: 'sep-show', label: '', separator: true },
         { id: 'edit', label: 'Rename / Edit Tags & Type...', onSelect: onEdit },
         { id: 'dept', label: 'Add Department...', onSelect: onAddDept },
+        ...(onShare ? [{ id: 'share', label: 'Share for review…', onSelect: onShare }] : []),
+        ...(onAccess ? [{ id: 'access', label: 'Permissions…', onSelect: onAccess }] : []),
         ...(canLink
           ? [
               {
@@ -300,6 +326,19 @@ export function EntityColumn({
     ];
   }, [tree, search, filterType, filterDept, filterTags, currentFolder]);
 
+  const caps = useAuthStore((s) => s.auth?.capabilities) ?? NO_CAPS;
+  const [access, setAccess] = useState<AccessTarget | null>(null);
+  const [sharing, setSharing] = useState<string | null>(null);
+  const { data: folderData } = useQuery({
+    queryKey: ['folders', activeProjectUuid],
+    queryFn: () => v04.folders(activeProjectUuid ?? ''),
+    enabled: Boolean(activeProjectUuid),
+  });
+  const folderRows = useMemo(
+    () => new Map((folderData ?? []).map((f) => [f.rel_path, f])),
+    [folderData],
+  );
+
   const scrollRef = useRef<HTMLDivElement>(null);
   const virtualizer = useVirtualizer({
     count: items.length,
@@ -505,6 +544,15 @@ export function EntityColumn({
         </div>
       </div>
 
+      {access && activeProjectUuid && (
+        <AccessDialog
+          key={access.kind === 'folder' ? access.relPath : access.id}
+          project={activeProjectUuid}
+          target={access}
+          onClose={() => setAccess(null)}
+        />
+      )}
+      {sharing && <ShareDialog entityId={sharing} onClose={() => setSharing(null)} />}
       <ContextMenu items={backgroundItems}>
         <div
           ref={scrollRef}
@@ -539,6 +587,15 @@ export function EntityColumn({
                             label: 'Open Folder',
                             onSelect: () => setCurrentFolder(item.relPath),
                           },
+                          ...(caps.includes('folder.permissions')
+                            ? [
+                                {
+                                  id: 'access',
+                                  label: 'Folder settings…',
+                                  onSelect: () => setAccess({ kind: 'folder', relPath: item.relPath }),
+                                },
+                              ]
+                            : []),
                           {
                             id: 'promote',
                             label: 'Promote to Entity',
@@ -581,13 +638,17 @@ export function EntityColumn({
                             if (e.key === 'Enter') setCurrentFolder(item.relPath);
                           }}
                         >
-                          <div className="org-ecol__thumb">
-                            <Icon name="folder" size="lg" />
-                          </div>
+                          <FolderThumb project={activeProjectUuid} row={folderRows.get(item.relPath)} />
                           <div className="org-ecol__body">
                             <div className="org-ecol__title-row">
-                              <span className="org-ecol__title">{item.name}</span>
-                              <Badge tone="neutral">Folder</Badge>
+                              <span className="org-ecol__title">
+                                {folderRows.get(item.relPath)?.display_name || item.name}
+                              </span>
+                              <Badge tone="neutral">
+                                {folderRows.get(item.relPath)?.visibility === 'restricted'
+                                  ? 'Restricted'
+                                  : 'Folder'}
+                              </Badge>
                             </div>
                             <Text size="sm" variant="muted">
                               Double-click to open
@@ -663,6 +724,20 @@ export function EntityColumn({
                           await apiClient.revealPath(item.entity.rel_path, activeProjectUuid);
                         }}
                         onDelete={() => setDeletingEntity(item.entity)}
+                        onAccess={
+                          caps.includes('folder.permissions')
+                            ? () =>
+                                setAccess({
+                                  kind: 'entity',
+                                  id: item.entity.id,
+                                  name: item.entity.name,
+                                  document: (item.entity.entity_type ?? '').toLowerCase() === 'document',
+                                })
+                            : undefined
+                        }
+                        onShare={
+                          caps.includes('share.create') ? () => setSharing(item.entity.id) : undefined
+                        }
                         createItems={createItems}
                       />
                     )}

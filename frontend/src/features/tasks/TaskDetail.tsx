@@ -14,8 +14,10 @@ import {
   Icon,
   Inline,
   NumberField,
-  PriorityMarker,
+  PriorityFlag,
+  PrioritySegmented,
   ScrollArea,
+  SegmentedControl,
   Select,
   Spinner,
   Stack,
@@ -24,8 +26,12 @@ import {
   TextArea,
   TextField,
   ReviewCard,
+  ReviewPanel,
+  toPriorityLevel,
   UserPicker,
   useToast,
+  type PriorityLevel,
+  type ReviewThreadItem,
   type UserPickerOption,
 } from '../../components/ui';
 import {
@@ -38,6 +44,7 @@ import {
 } from '../../lib/api/client';
 import { hasPerm, useAuthStore } from '../auth/authStore';
 import { DepartmentTag } from '../departments/DepartmentTag';
+import { WatchToggle } from '../notifications/NotifyChoice';
 import { useProjectStore } from '../project/projectStore';
 import { buildReviewFeed } from '../reviews/reviewFeed';
 import { useReviewSeenStore } from '../reviews/reviewSeenStore';
@@ -50,10 +57,20 @@ import {
   PRIORITY_OPTIONS,
   splitMentionSegments,
 } from './taskHelpers';
+import { downloadUrl } from '../../lib/download';
 import { TaskTransitionDialog } from './TaskTransitionDialog';
 import './TaskDetail.css';
 
 const EMPTY_USERS: UserOut[] = [];
+
+const COMPLEXITY_OPTIONS = [
+  { value: 'none', label: '–', title: 'Unset' },
+  { value: '1', label: '1', title: '1 · Simple' },
+  { value: '2', label: '2', title: '2 · Easy' },
+  { value: '3', label: '3', title: '3 · Medium' },
+  { value: '4', label: '4', title: '4 · Hard' },
+  { value: '5', label: '5', title: '5 · Hero' },
+];
 const EMPTY_COMPANIES: CompanyOut[] = [];
 
 const PEOPLE_ROLES = [
@@ -67,6 +84,13 @@ function isHiddenAdminTransition(opt: TransitionOptionOut): boolean {
   if (opt.acted_as !== 'role:admin') return false;
   const action = opt.action.toLowerCase();
   return action.startsWith('start') || action.startsWith('hold');
+}
+
+function formatFeedTime(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  const p = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
 }
 
 function SectionBlock({
@@ -118,6 +142,11 @@ function CommentBody({ body }: { body: string }) {
 export interface TaskDetailProps {
   taskId: string;
   compact?: boolean;
+  /**
+   * Lateral dock layout (/tasks): priority & complexity live in the header,
+   * so the Summary block, bid hours and time logging are not shown.
+   */
+  dock?: boolean;
   onClose?: () => void;
   onOpenInViewer?: (opts: {
     taskId: string;
@@ -130,6 +159,7 @@ export interface TaskDetailProps {
 export function TaskDetail({
   taskId,
   compact = false,
+  dock = false,
   onClose,
   onOpenInViewer,
   onSelectTask,
@@ -171,6 +201,14 @@ export function TaskDetail({
   });
   const companies = companiesData ?? EMPTY_COMPANIES;
 
+  // CR04 §6: scheduled outside an assignee's / department's / studio's activation period.
+  const { data: scheduleWarnings } = useQuery({
+    queryKey: ['schedule-warnings', activeProjectUuid, taskId],
+    queryFn: () => apiClient.listScheduleWarnings(taskId, activeProjectUuid),
+    enabled: Boolean(activeProjectUuid && taskId && !isClientRole),
+    retry: false,
+  });
+
   const [depPickerOpen, setDepPickerOpen] = useState(false);
   const { data: depCandidateResp } = useQuery({
     queryKey: ['tasks-dep-candidates', activeProjectUuid],
@@ -190,6 +228,7 @@ export function TaskDetail({
   const [depThreshold, setDepThreshold] = useState<'APP' | 'PUBLISHED' | 'ANY_STATUS'>('APP');
   const [commentDraft, setCommentDraft] = useState('');
   const [commentClientVis, setCommentClientVis] = useState(false);
+  const [reviewBusy, setReviewBusy] = useState(false);
   const [savedNotice, setSavedNotice] = useState(false);
   const [conflictMsg, setConflictMsg] = useState<string | null>(null);
   const [pendingTransition, setPendingTransition] = useState<TransitionOptionOut | null>(null);
@@ -320,16 +359,12 @@ export function TaskDetail({
     }
   };
 
-  const handlePostComment = async () => {
+  const handlePostComment = async (kind: 'note' | 'review' = 'note') => {
     const body = commentDraft.trim();
     if (!body) return;
     try {
       const visibility = isClientRole || commentClientVis ? 'client' : 'internal';
-      await apiClient.createTaskComment(
-        taskId,
-        { body, kind: 'note', visibility },
-        activeProjectUuid,
-      );
+      await apiClient.createTaskComment(taskId, { body, kind, visibility }, activeProjectUuid);
       setCommentDraft('');
       await invalidateTask();
       flashSaved();
@@ -460,7 +495,7 @@ export function TaskDetail({
                     size="sm"
                     variant="primary"
                     disabled={!commentDraft.trim()}
-                    onClick={() => void handlePostComment()}
+                    onClick={() => void handlePostComment('note')}
                   >
                     Post Client Comment
                   </Button>
@@ -567,75 +602,218 @@ export function TaskDetail({
     unreadAfter: seenBaseline?.taskId === full.id ? seenBaseline.at : undefined,
   });
 
+  // ---- v1 review panel wiring (real task actions) ----
+  const latestVersionLabel = versions.length > 0 ? (versions[versions.length - 1]?.label ?? null) : null;
+  const artistId = assignForRole('artist')[0];
+  const artistUser = artistId ? userById.get(artistId) : undefined;
+  const submitter = artistUser
+    ? {
+        username: artistUser.username,
+        fullName: artistUser.full_name,
+        avatarUrl: artistUser.avatar_file
+          ? apiClient.userAvatarUrl(artistUser.id, activeProjectUuid)
+          : null,
+      }
+    : null;
+  const findTransition = (pred: (o: TransitionOptionOut) => boolean) =>
+    visibleTransitions.find(pred) ?? null;
+  const isRejectAction = (o: TransitionOptionOut) => /reject/i.test(o.action);
+  const approveOpt = findTransition((o) => o.to === 'APP');
+  const rejectOpt = findTransition((o) => isRejectAction(o));
+  const changesOpt = findTransition((o) => o.to === 'RTK' && !isRejectAction(o));
+  const holdOpt = findTransition((o) => o.to === 'HLD');
+  const reviewAction = (opt: TransitionOptionOut | null) =>
+    opt
+      ? {
+          title: opt.action,
+          onClick: () => {
+            const note = commentDraft.trim();
+            // A note in the panel satisfies a required comment; versions still go through the dialog.
+            if (opt.requires_comment && !opt.requires_version && note) {
+              void executeTransition(opt, { comment: note }).then(() => setCommentDraft(''));
+            } else {
+              handleTransitionClick(opt);
+            }
+          },
+        }
+      : { disabled: true, title: 'Not available for this task right now' };
+  const handleMarkViewed = () => {
+    const latest = feed.length > 0 ? feed[feed.length - 1]!.at : new Date().toISOString();
+    markSeen(full.id, latest);
+    setSeenBaseline({ taskId: full.id, at: latest });
+    toast.push('success', 'Marked as viewed');
+  };
+  const handleAttach = async (files: File[]) => {
+    setReviewBusy(true);
+    try {
+      const ver = await apiClient.publishUploads(
+        taskId,
+        files,
+        commentDraft.trim(),
+        null,
+        activeProjectUuid,
+      );
+      toast.push('success', `Attached as ${ver.label}`);
+      setCommentDraft('');
+      await invalidateTask();
+    } catch (err) {
+      toast.push('danger', err instanceof Error ? err.message : 'Attach failed');
+    } finally {
+      setReviewBusy(false);
+    }
+  };
+  const reviewThread: ReviewThreadItem[] = feed.map((item) => {
+    const isReview = item.key.startsWith('rev:') || item.title.startsWith('Review');
+    const tag: ReviewThreadItem['tag'] = isReview
+      ? item.tone === 'danger' || item.tone === 'warning'
+        ? 'changes'
+        : 'sent'
+      : 'comment';
+    return {
+      key: item.key,
+      author: item.author,
+      role: item.authorLabel,
+      time: formatFeedTime(item.at),
+      tag,
+      unread: item.unread,
+      body: item.body ? <CommentBody body={item.body} /> : undefined,
+      extra:
+        item.chips.length > 0 || item.fileId ? (
+          <div className="org-tdet__thread-extra">
+            {item.chips.map((c) => (
+              <Badge key={c.label} tone={c.tone ?? 'neutral'}>
+                {c.label}
+              </Badge>
+            ))}
+            {item.fileId && (
+              <Button size="sm" onClick={() => handleOpenViewer(item.fileId, item.frame)}>
+                Open in viewer
+                {item.frame !== null && item.frame !== undefined ? ` · F${item.frame}` : ''}
+              </Button>
+            )}
+          </div>
+        ) : undefined,
+    };
+  });
+
   return (
     <div
       className={`org-tdet${compact ? ' org-tdet--compact' : ''}`}
       data-ui="task-detail"
       data-task-id={full.id}
     >
+      {(scheduleWarnings ?? []).length > 0 && (
+        <Banner severity="warning" title="Outside activation period">
+          <ul className="org-tdet__warn-list" data-ui="task-activation-warnings">
+            {(scheduleWarnings ?? []).map((w) => (
+              <li key={`${w.kind}:${w.target_id}`}>{w.message}</li>
+            ))}
+          </ul>
+        </Banner>
+      )}
       <div className="org-tdet__hdr">
-        <div className="org-tdet__hdr-top">
-          <span className="org-tdet__code">{full.task_code}</span>
-          <StatusChip status={full.status} />
-          <PriorityMarker priority={full.priority ?? 'normal'} />
-          {full.blocked_upstream && (
-            <span title="An upstream dependency is currently unmet">
-              <Badge tone="danger">Blocked</Badge>
+        {/* Review-style info label: title, department and status on top. */}
+        <div className="org-review__info org-tdet__info">
+          <div className="org-review__info-head">
+            <div className="org-review__info-text">
+              <span className="org-review__etched">{full.task_code}</span>
+              <span className="org-tdet__title" title={full.task_name}>
+                {full.task_name}
+              </span>
+              <span className="org-tdet__context">
+                <DepartmentTag
+                  id={full.department_id}
+                  name={full.department_name}
+                  color={full.department_color}
+                  className="org-tdet__dept"
+                />
+                <button
+                  type="button"
+                  className="org-tdet__entity"
+                  title="Open entity in the Entities browser"
+                  onClick={() => navigate(`/entities?task=${full.id}`)}
+                >
+                  {full.entity_name}
+                </button>
+                {full.parent_entity_type && <Badge tone="accent">{full.parent_entity_type}</Badge>}
+              </span>
+            </div>
+            <div className="org-tdet__info-side">
+              <StatusChip status={full.status} />
+              {(full.product?.versions ?? []).length > 0 && (
+                <Button
+                  size="sm"
+                  variant="icon"
+                  aria-label="Download product (.zip)"
+                  title="Download the master (or latest) version as .zip"
+                  onClick={() => downloadUrl(apiClient.taskDownloadUrl(full.id, activeProjectUuid))}
+                >
+                  <Icon name="download" size="sm" />
+                </Button>
+              )}
+              {onClose && (
+                <Button size="sm" variant="icon" aria-label="Close task detail" onClick={onClose}>
+                  <Icon name="close" size="sm" />
+                </Button>
+              )}
+            </div>
+          </div>
+          <div className="org-review__meta">
+            <PriorityFlag priority={toPriorityLevel(full.priority)} />
+            <span className="org-review__meta-item" title="Complexity">
+              <Icon name="sliders" size="sm" />
+              <span className="org-review__mono">
+                {full.complexity_rating ? `${full.complexity_rating}/5` : '—'}
+              </span>
             </span>
-          )}
-          {savedNotice && <Badge tone="success">Saved</Badge>}
-          {onClose && (
-            <Button size="sm" variant="icon" aria-label="Close task detail" onClick={onClose}>
-              <Icon name="close" size="sm" />
-            </Button>
-          )}
+            <span className="org-review__meta-item" title="Planned start → finish">
+              <Icon name="calendar" size="sm" />
+              <span className={`org-review__mono${overdue ? ' org-tdet__fact-value--danger' : ''}`}>
+                {formatDisplayDate(full.ideal_start_date) || '—'} →{' '}
+                {formatDisplayDate(full.ideal_finish_date) || '—'}
+              </span>
+            </span>
+            {full.blocked_upstream && (
+              <span title="An upstream dependency is currently unmet">
+                <Badge tone="danger">Blocked</Badge>
+              </span>
+            )}
+            {myCaps.length > 0 && <CapacityBadgeList capacities={myCaps} />}
+            {savedNotice && <Badge tone="success">Saved</Badge>}
+            {activeProjectUuid && <WatchToggle project={activeProjectUuid} target={full.id} />}
+          </div>
         </div>
 
-        <h2 className="org-tdet__title" title={full.task_name}>
-          {full.task_name}
-        </h2>
-
-        <div className="org-tdet__context">
-          <DepartmentTag
-            id={full.department_id}
-            name={full.department_name}
-            color={full.department_color}
-            className="org-tdet__dept"
-          />
-          <button
-            type="button"
-            className="org-tdet__entity"
-            title="Open entity in the Entities browser"
-            onClick={() => navigate(`/entities?task=${full.id}`)}
-          >
-            {full.entity_name}
-          </button>
-          {full.parent_entity_type && <Badge tone="accent">{full.parent_entity_type}</Badge>}
-        </div>
-
-        <div className="org-tdet__keyfacts">
-          <span className="org-tdet__fact">
-            <span className="org-tdet__fact-label">Planned</span>
-            <span
-              className={`org-tdet__fact-value${overdue ? ' org-tdet__fact-value--danger' : ''}`}
-            >
-              {formatDisplayDate(full.ideal_start_date) || '—'} →{' '}
-              {formatDisplayDate(full.ideal_finish_date) || '—'}
-            </span>
-          </span>
-          <span className="org-tdet__fact">
-            <span className="org-tdet__fact-label">Time</span>
-            <span className="org-tdet__fact-value">
-              {full.logged_hours ?? 0}h / {full.bid_hours ?? 0}h
-            </span>
-          </span>
-          {myCaps.length > 0 && (
-            <span className="org-tdet__fact">
-              <span className="org-tdet__fact-label">You are</span>
-              <CapacityBadgeList capacities={myCaps} />
-            </span>
-          )}
-        </div>
+        {canEditFields && (
+          <div className="org-tdet__levers">
+            <div className="org-review__priority">
+              <span className="org-review__etched">Priority</span>
+              <PrioritySegmented
+                size="sm"
+                ariaLabel="Task priority"
+                value={toPriorityLevel(full.priority)}
+                levels={['normal', 'high', 'critical']}
+                onChange={(p) =>
+                  void patchWithConflict({ priority: p === 'critical' ? 'stopper' : p })
+                }
+              />
+            </div>
+            <div className="org-review__priority">
+              <span className="org-review__etched">Complexity</span>
+              <SegmentedControl<string>
+                size="sm"
+                ariaLabel="Task complexity"
+                value={full.complexity_rating ? String(full.complexity_rating) : 'none'}
+                onChange={(val) =>
+                  void patchWithConflict({
+                    complexity_rating: val === 'none' ? null : Number(val),
+                  })
+                }
+                options={COMPLEXITY_OPTIONS}
+              />
+            </div>
+          </div>
+        )}
 
         {conflictMsg && (
           <Banner severity="warning">
@@ -682,7 +860,7 @@ export function TaskDetail({
             className="org-tdet__switch-btn"
             onClick={() => setPanel('overview')}
           >
-            Summary · People · Schedule
+            {dock ? 'People · Schedule' : 'Summary · People · Schedule'}
           </button>
           <button
             type="button"
@@ -725,7 +903,7 @@ export function TaskDetail({
                                     ? apiClient.userAvatarUrl(a.user_id, activeProjectUuid)
                                     : null
                                 }
-                                size="lg"
+                                size="sm"
                               />
                               <span className="org-tdet__person-text">
                                 <span className="org-tdet__person-name">{a.full_name}</span>
@@ -823,6 +1001,8 @@ export function TaskDetail({
                   </Text>
                 </div>
 
+                {!dock && (
+                <>
                 <div className="org-tdet__grid2">
                   <Stack gap="1">
                     <Text size="sm" variant="muted">
@@ -945,9 +1125,12 @@ export function TaskDetail({
                     </div>
                   </ContextMenu>
                 ))}
+                </>
+                )}
               </Stack>
             </section>
 
+            {!dock && (
             <section className="org-tdet__block">
               <h3 className="org-tdet__block-title">Summary</h3>
               <Stack gap="2">
@@ -1107,6 +1290,7 @@ export function TaskDetail({
                 </Stack>
               </Stack>
             </section>
+            )}
           </div>
         ) : (
           <>
@@ -1283,12 +1467,27 @@ export function TaskDetail({
                           <Badge tone="success">approved</Badge>
                         )}
                       </Inline>
-                      <Button
-                        size="sm"
-                        onClick={() => handleOpenViewer(ver.files?.[0]?.id ?? null)}
-                      >
-                        Open in viewer
-                      </Button>
+                      <Inline gap="1">
+                        <Button
+                          size="sm"
+                          onClick={() => handleOpenViewer(ver.files?.[0]?.id ?? null)}
+                        >
+                          Open in viewer
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="icon"
+                          aria-label={`Download ${ver.label} (.zip)`}
+                          title={`Download ${ver.label} (.zip)`}
+                          onClick={() =>
+                            downloadUrl(
+                              apiClient.productVersionDownloadUrl(full.id, ver.id, activeProjectUuid),
+                            )
+                          }
+                        >
+                          <Icon name="download" size="sm" />
+                        </Button>
+                      </Inline>
                     </div>
                   ))
                 )}
@@ -1296,82 +1495,47 @@ export function TaskDetail({
             </SectionBlock>
 
             <SectionBlock title="Reviews" badge={String(feed.length)}>
-              <Stack gap="2">
-                {feed.length === 0 ? (
-                  <Text size="sm" variant="muted">
-                    No reviews or comments yet.
-                  </Text>
-                ) : (
-                  feed.map((item) => (
-                    <ReviewCard
-                      key={item.key}
-                      title={item.title}
-                      tone={item.tone}
-                      tag={item.tag}
-                      author={item.author}
-                      authorLabel={item.authorLabel}
-                      at={item.at}
-                      taskLabel={full.task_code}
-                      chips={item.chips}
-                      unread={item.unread}
-                      imageUrl={
-                        item.fileId
-                          ? apiClient.fileThumbnailUrl(item.fileId, activeProjectUuid)
-                          : null
-                      }
-                      imageAlt="Painted review"
-                      onImageClick={
-                        item.fileId ? () => handleOpenViewer(item.fileId, item.frame) : undefined
-                      }
-                      body={item.body ? <CommentBody body={item.body} /> : undefined}
-                      actions={
-                        item.fileId ? (
-                          <Button
-                            size="sm"
-                            onClick={() => handleOpenViewer(item.fileId, item.frame)}
-                          >
-                            Open in viewer
-                            {item.frame !== null && item.frame !== undefined
-                              ? ` · F${item.frame}`
-                              : ''}
-                          </Button>
-                        ) : undefined
-                      }
+              <ReviewPanel
+                title={full.task_code}
+                subtitle={full.task_name}
+                status={full.status}
+                priority={toPriorityLevel(full.priority)}
+                dueDate={formatDisplayDate(full.ideal_finish_date) || null}
+                version={latestVersionLabel}
+                submitter={submitter}
+                onPriorityChange={
+                  canEditFields && !dock
+                    ? (p: PriorityLevel) =>
+                        void patchWithConflict({ priority: p === 'critical' ? 'stopper' : p })
+                    : undefined
+                }
+                priorityLevels={['normal', 'high', 'critical']}
+                thread={reviewThread}
+                emptyThreadText="No reviews or comments yet."
+                notes={commentDraft}
+                onNotesChange={setCommentDraft}
+                notesPlaceholder="Write a note for the artist... (use @username to reference)"
+                notesAriaLabel="New task comment"
+                notesExtra={
+                  canShareClient ? (
+                    <Checkbox
+                      label="Visible to client"
+                      checked={commentClientVis}
+                      onChange={setCommentClientVis}
                     />
-                  ))
-                )}
-
-                {canComment && (
-                  <Stack gap="1">
-                    <TextArea
-                      aria-label="New task comment"
-                      rows={3}
-                      placeholder="Write a review comment (use @username to reference)..."
-                      value={commentDraft}
-                      onChange={(e) => setCommentDraft(e.target.value)}
-                    />
-                    <div className="org-tdet__cmt-foot">
-                      {canShareClient ? (
-                        <Checkbox
-                          label="Visible to client"
-                          checked={commentClientVis}
-                          onChange={setCommentClientVis}
-                        />
-                      ) : (
-                        <span />
-                      )}
-                      <Button
-                        size="sm"
-                        variant="primary"
-                        disabled={!commentDraft.trim()}
-                        onClick={() => void handlePostComment()}
-                      >
-                        Post Comment
-                      </Button>
-                    </div>
-                  </Stack>
-                )}
-              </Stack>
+                  ) : undefined
+                }
+                readOnly={!canComment}
+                busy={reviewBusy}
+                onSend={() => void handlePostComment('review')}
+                onComment={() => void handlePostComment('note')}
+                onAttach={(files) => void handleAttach(files)}
+                onMarkViewed={handleMarkViewed}
+                approve={reviewAction(approveOpt)}
+                requestChanges={reviewAction(changesOpt)}
+                reject={reviewAction(rejectOpt)}
+                hold={reviewAction(holdOpt)}
+              />
             </SectionBlock>
 
             <SectionBlock

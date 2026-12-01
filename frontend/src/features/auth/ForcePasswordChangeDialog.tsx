@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { Banner, Button, Dialog, Panel, Stack, Text, TextField } from '../../components/ui';
-import { apiClient } from '../../lib/api/client';
+import { v04 } from '../../lib/api/v04';
 import { useAuthStore } from './authStore';
 import './AuthPages.css';
 
@@ -31,13 +31,7 @@ export function ForcePasswordChangeDialog() {
     }
     setSubmitting(true);
     try {
-      const updated = await apiClient.changePassword(
-        {
-          current_password: currentPassword || null,
-          new_password: newPassword,
-        },
-        auth.project_uuid,
-      );
+      const updated = await v04.changePassword(currentPassword, newPassword);
       setAuth(updated);
       setCurrentPassword('');
       setNewPassword('');
@@ -60,7 +54,7 @@ export function ForcePasswordChangeDialog() {
             </Banner>
             {error && <Banner severity="danger">{error}</Banner>}
             <label className="org-auth-field">
-              <Text size="sm" variant="muted">Current Password (optional if initial)</Text>
+              <Text size="sm" variant="muted">Current Password</Text>
               <TextField
                 type="password"
                 value={currentPassword}

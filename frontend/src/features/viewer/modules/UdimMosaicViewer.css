@@ -58,5 +58,13 @@
     gap: var(--space-2);
     background: var(--surface-panel);
   }
-}
 
+  .org-udimview {
+    touch-action: none;
+  }
+
+  .org-udimview[data-tool='zoom'],
+  .org-udimview[data-tool='zoom']:active {
+    cursor: zoom-in;
+  }
+}

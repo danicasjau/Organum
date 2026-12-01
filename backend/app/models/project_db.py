@@ -18,6 +18,8 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
     Uuid,
+    false,
+    true,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -47,6 +49,10 @@ class ProjectMeta(TimestampMixin, Base):
     )
     admin_sql_console_enabled: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     link_dependency_depth: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
+    # CR04 §10: exports offer a styled XLSX next to plain CSV (on by default).
+    styled_exports: Mapped[bool] = mapped_column(
+        Boolean, default=True, server_default=true(), nullable=False
+    )
 
 
 class Department(TimestampMixin, Base):
@@ -103,6 +109,12 @@ class Entity(TimestampMixin, Base):
     thumbnail_source: Mapped[str] = mapped_column(String(16), default="auto", nullable=False)
     is_missing: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     archived_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    visibility: Mapped[str] = mapped_column(
+        String(16), default="inherit", server_default="inherit", nullable=False
+    )  # 'inherit' | 'restricted'
+    cost_sensitive: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default=false(), nullable=False
+    )
 
     departments: Mapped[list[EntityDepartment]] = relationship(
         back_populates="entity",

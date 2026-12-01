@@ -26,7 +26,7 @@ test.describe('Phase 3 3D Viewer & Annotation Plane', () => {
     await selectDemoFile(page, 'main', /robot\.usda/);
     await expect(page.locator('.org-vp3d__hud')).toContainText(/Tris: [1-9]\d*/);
     await expect(page.locator('[data-ui="viewport-3d"] .org-vp3d__status')).toHaveCount(0);
-    await page.getByRole('tab', { name: 'Structure & Info' }).click();
+    await page.getByRole('radio', { name: 'Structure & Info' }).click();
     await expect(page.getByRole('tree', { name: 'Scene hierarchy' })).toBeVisible();
     await expect(page.getByRole('tree', { name: 'Scene hierarchy' }).getByText('Robot')).toBeVisible();
     await expect(page.getByRole('tree', { name: 'Scene hierarchy' }).getByText('Body')).toBeVisible();
@@ -57,7 +57,7 @@ test.describe('Phase 3 3D Viewer & Annotation Plane', () => {
         await page.waitForTimeout(150);
       }
       await expect(page.getByRole('tab', { name: 'Annotations (0)' })).toBeVisible({ timeout: 5000 });
-      await page.getByRole('tab', { name: 'Structure & Info' }).click();
+      await page.getByRole('radio', { name: 'Structure & Info' }).click();
     }
 
     // 3. Draw on 3D annotation plane
@@ -95,15 +95,15 @@ test.describe('Phase 3 3D Viewer & Annotation Plane', () => {
     await page.getByRole('button', { name: 'Toggle theme' }).click();
 
     // 5. Instant Freeze Frame <-> Live 3D toggle
-    await page.getByRole('button', { name: 'Freeze' }).click();
+    await page.getByRole('button', { name: 'Freeze 3D frame' }).click();
     await expect(page.getByText('FROZEN 2D')).toBeVisible();
-    await expect(page.getByRole('spinbutton', { name: 'Exposure stops' })).toBeEnabled();
+    await expect(page.getByRole('slider', { name: 'Exposure stops slider' })).toBeEnabled();
     await page.screenshot({ path: path.join(SCREENSHOTS_DIR, 'phase3-3d-frozen.png') });
-    await page.getByRole('button', { name: 'Freeze' }).click();
+    await page.getByRole('button', { name: 'Freeze 3D frame' }).click();
     await expect(page.getByText('FROZEN 2D')).toHaveCount(0);
 
     // 6. Texture viewer + Back to 3D Scene
-    await page.getByRole('tab', { name: 'Structure & Info' }).click();
+    await page.getByRole('radio', { name: 'Structure & Info' }).click();
     await page.getByRole('button', { name: /2D View/ }).first().click();
     await expect(page.getByRole('button', { name: 'Back to 3D Scene' })).toBeVisible();
     await page.getByRole('button', { name: 'Back to 3D Scene' }).click();

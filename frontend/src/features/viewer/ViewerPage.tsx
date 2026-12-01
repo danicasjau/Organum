@@ -1,7 +1,8 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Suspense, useEffect, useMemo, useState } from 'react';
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import type { ThemeMode } from '../../app/App';
+import { useStandardMenus } from '../../app/useStandardMenus';
 import { useWorkspacePanels } from '../../app/useWorkspacePanels';
 import {
   AppShell,
@@ -20,7 +21,7 @@ import {
   Table,
   Text,
   useGroupRef,
-  type MenuBarMenu,
+  type MenuEntry,
   type TableColumn,
 } from '../../components/ui';
 import {
@@ -34,13 +35,15 @@ import { hasPerm, useAuthStore } from '../auth/authStore';
 import { EntitiesWorkspaceDock } from '../entities/EntitiesWorkspaceDock';
 import { useEntitiesStore } from '../entities/entitiesStore';
 import { useProjectStore } from '../project/projectStore';
-import { SettingsDialog } from '../settings/SettingsDialog';
+import { ShellActions, ShellProjectTitle } from '../project/ShellExtras';
+import { InspectPopups } from './InspectPopups';
 import { InspectorPanel } from './InspectorPanel';
 import { LayerStrip, hasLayerStripContent } from './LayerStrip';
 import { ViewerToolStrip } from './ViewerToolStrip';
 import { ViewerTopbar, type UdimOverrideInfo } from './ViewerTopbar';
 import { getViewerModule } from './moduleRegistry';
-import { DEFAULT_FILE_VIEWER_STATE, useViewerStore, type ChannelMode } from './viewerStore';
+import { AnnotationNavigator } from './AnnotationNavigator';
+import { DEFAULT_FILE_VIEWER_STATE, useViewerStore, type AnnotationTool, type ChannelMode } from './viewerStore';
 import './ViewerPage.css';
 
 const HOTKEY_COLS: TableColumn[] = [
@@ -92,7 +95,6 @@ export function ViewerPage({
 
   const activeProjectUuid = useProjectStore((s) => s.activeProjectUuid);
   const setActiveProject = useProjectStore((s) => s.setActiveProject);
-  const openSettings = useProjectStore((s) => s.openSettings);
   const auth = useAuthStore((s) => s.auth);
   const logout = useAuthStore((s) => s.logout);
 
@@ -101,6 +103,7 @@ export function ViewerPage({
   const selectFile = useViewerStore((s) => s.selectFile);
   const updateFileState = useViewerStore((s) => s.updateFileState);
   const activeTool = useViewerStore((s) => s.activeTool);
+  const zoomSpringRef = useRef<{ prev: AnnotationTool; at: number } | null>(null);
   const setActiveTool = useViewerStore((s) => s.setActiveTool);
   const strokeColor = useViewerStore((s) => s.strokeColor);
   const setStrokeColor = useViewerStore((s) => s.setStrokeColor);
@@ -143,6 +146,18 @@ export function ViewerPage({
     selectedEntityState && selectedEntityState.projectUuid === activeProjectUuid
       ? selectedEntityState.entity
       : null;
+  // Stable callback + bail-out when nothing changed: an inline arrow here re-ran the dock's
+  // effect every render and looped (it blocked route transitions away from /entities).
+  const handleSelectedEntityChange = useCallback(
+    (ent: EntityOut | null) => {
+      setSelectedEntityState((prev) => {
+        if (!ent || !activeProjectUuid) return prev === null ? prev : null;
+        if (prev && prev.projectUuid === activeProjectUuid && prev.entity === ent) return prev;
+        return { projectUuid: activeProjectUuid, entity: ent };
+      });
+    },
+    [activeProjectUuid],
+  );
   const outerGroupRef = useGroupRef();
   const entitiesMaximized = useEntitiesStore((s) => s.entitiesMaximized);
   const toggleEntitiesMaximized = useEntitiesStore((s) => s.toggleMaximized);
@@ -172,8 +187,6 @@ export function ViewerPage({
       setActiveProject(preferred.uuid, queryClient);
     }
   }, [projects, activeProjectUuid, setActiveProject, queryClient]);
-
-  const activeProject = projects.find((p) => p.uuid === activeProjectUuid) ?? null;
 
   useEffect(() => {
     if (selectedFileState && selectedFileState.projectUuid !== activeProjectUuid) {
@@ -340,6 +353,35 @@ export function ViewerPage({
     setStatusMessage(`Previewing scenefile ${entry.name}`);
   };
 
+  // Space is the navigation modifier in every viewer: it must never "press"
+  // whichever toolbar button happens to have focus (browsers click focused
+  // buttons on Space). Swallow it on buttons, toggles and tabs and drop focus.
+  useEffect(() => {
+    const isButtonLike = (el: Element | null) =>
+      Boolean(
+        el &&
+          (el.tagName === 'BUTTON' ||
+            (el.tagName === 'INPUT' &&
+              ['checkbox', 'radio', 'button', 'range'].includes((el as HTMLInputElement).type)) ||
+            ['button', 'tab', 'radio', 'switch', 'checkbox', 'menuitem', 'slider', 'option'].includes(
+              el.getAttribute('role') ?? '',
+            )),
+      );
+    const onKey = (e: KeyboardEvent) => {
+      if (e.code !== 'Space') return;
+      const el = document.activeElement;
+      if (!isButtonLike(el)) return;
+      e.preventDefault();
+      if (e.type === 'keydown') (el as HTMLElement).blur();
+    };
+    window.addEventListener('keydown', onKey, true);
+    window.addEventListener('keyup', onKey, true);
+    return () => {
+      window.removeEventListener('keydown', onKey, true);
+      window.removeEventListener('keyup', onKey, true);
+    };
+  }, []);
+
   // Global viewer hotkeys
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -404,7 +446,15 @@ export function ViewerPage({
         window.dispatchEvent(new CustomEvent('organum:set-view-preset', { detail: 'top' }));
       } else if (k === 's') updateFileState(currentFileId, { bypass: !viewerState.bypass });
       else if (k === 'h') setShowAnnotations(!showAnnotations);
-      else if (k === 'v') setActiveTool('pan');
+      else if (k === 'z' && !e.altKey) {
+        // Photoshop behaviour: tap Z to pick the Zoom tool, hold Z to use it
+        // temporarily and fall back to the previous tool on release.
+        if (e.repeat) return;
+        const st = useViewerStore.getState();
+        zoomSpringRef.current =
+          st.activeTool === 'zoom' ? null : { prev: st.activeTool, at: performance.now() };
+        setActiveTool('zoom');
+      } else if (k === 'v') setActiveTool('pan');
       else if (k === 'b') setActiveTool('free');
       else if (k === 'p') setActiveTool('closed');
       else if (k === 'e') setActiveTool('eraser');
@@ -428,8 +478,18 @@ export function ViewerPage({
         window.dispatchEvent(new CustomEvent('organum:step-layer', { detail: 1 }));
       }
     };
+    const onKeyUp = (e: KeyboardEvent) => {
+      if (e.key.toLowerCase() !== 'z') return;
+      const spring = zoomSpringRef.current;
+      zoomSpringRef.current = null;
+      if (spring && performance.now() - spring.at > 350) setActiveTool(spring.prev);
+    };
     window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
+    window.addEventListener('keyup', onKeyUp);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
+    };
   }, [
     currentFileId,
     selectedFile,
@@ -472,93 +532,53 @@ export function ViewerPage({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tree]);
 
-  const menus: MenuBarMenu[] = useMemo(
+  const workspaceExtras: MenuEntry[] = useMemo(
     () => [
       {
-        id: 'file',
-        label: 'File',
-        items: [
-          {
-            id: 'rescan',
-            label: 'Reconcile Project Disk & DB',
-            shortcut: 'Ctrl+R',
-            onSelect: async () => {
-              if (!activeProjectUuid) return;
-              const res = await apiClient.reconcileProject(activeProjectUuid);
-              await queryClient.invalidateQueries({ queryKey: ['entities', activeProjectUuid] });
-              setStatusMessage(
-                `Reconciled ${res.entities_scanned} entities (${res.files_scanned} files)`,
-              );
-            },
-          },
-          { id: 'sep-p', label: '', separator: true },
-          {
-            id: 'settings-proj',
-            label: 'Project & Preferences...',
-            onSelect: () => openSettings('project'),
-          },
-        ],
-      },
-      {
-        id: 'view',
-        label: 'View',
-        items: [
-          {
-            id: 'toggle-left',
-            label: `${leftCollapsed ? 'Show' : 'Hide'} Entities Panel`,
-            onSelect: () => {
-              const next = !leftCollapsed;
-              setLeftCollapsed(next);
-              localStorage.setItem('organum.leftCollapsed', String(next));
-            },
-          },
-          {
-            id: 'toggle-right',
-            label: `${rightCollapsed ? 'Show' : 'Hide'} Inspector Panel`,
-            onSelect: () => {
-              const next = !rightCollapsed;
-              setRightCollapsed(next);
-              localStorage.setItem('organum.rightCollapsed', String(next));
-            },
-          },
-          { id: 'sep', label: '', separator: true },
-          {
-            id: 'gallery',
-            label: 'Open Widget Gallery',
-            onSelect: () => navigate('/gallery'),
-          },
-          {
-            id: 'theme',
-            label: `Switch to ${theme === 'dark' ? 'Light' : 'Dark'} Theme`,
-            onSelect: onToggleTheme,
-          },
-        ],
-      },
-      {
-        id: 'help',
-        label: 'Help',
-        items: [
-          {
-            id: 'keys',
-            label: 'Keyboard Shortcuts',
-            shortcut: '?',
-            onSelect: () => setHelpOpen(true),
-          },
-        ],
+        id: 'rescan',
+        label: 'Reconcile Project Disk & DB',
+        shortcut: 'Ctrl+R',
+        onSelect: async () => {
+          if (!activeProjectUuid) return;
+          const res = await apiClient.reconcileProject(activeProjectUuid);
+          await queryClient.invalidateQueries({ queryKey: ['entities', activeProjectUuid] });
+          setStatusMessage(
+            `Reconciled ${res.entities_scanned} entities (${res.files_scanned} files)`,
+          );
+        },
       },
     ],
-    [
-      leftCollapsed,
-      rightCollapsed,
-      theme,
-      navigate,
-      onToggleTheme,
-      queryClient,
-      setHelpOpen,
-      activeProjectUuid,
-      openSettings,
-    ],
+    [activeProjectUuid, queryClient],
   );
+  const viewExtras: MenuEntry[] = useMemo(
+    () => [
+      {
+        id: 'toggle-left',
+        label: `${leftCollapsed ? 'Show' : 'Hide'} Entities Panel`,
+        onSelect: () => {
+          const next = !leftCollapsed;
+          setLeftCollapsed(next);
+          localStorage.setItem('organum.leftCollapsed', String(next));
+        },
+      },
+      {
+        id: 'toggle-right',
+        label: `${rightCollapsed ? 'Show' : 'Hide'} Inspector Panel`,
+        onSelect: () => {
+          const next = !rightCollapsed;
+          setRightCollapsed(next);
+          localStorage.setItem('organum.rightCollapsed', String(next));
+        },
+      },
+    ],
+    [leftCollapsed, rightCollapsed],
+  );
+  const showShortcuts = useCallback(() => setHelpOpen(true), [setHelpOpen]);
+  const menus = useStandardMenus(theme, onToggleTheme, {
+    workspace: workspaceExtras,
+    view: viewExtras,
+    onShowShortcuts: showShortcuts,
+  });
 
   const isUdimActive = Boolean(
     selectedFile?.is_sequence &&
@@ -601,7 +621,8 @@ export function ViewerPage({
 
   const panelItems = useWorkspacePanels();
 
-  const canAdmin = hasPerm(auth?.permissions, 'role.manage');
+  const canAdmin =
+    hasPerm(auth?.permissions, 'role.manage') || hasPerm(auth?.permissions, 'rules.manage');
   const isClientRole = auth?.user.role_name === 'client';
 
   const visibleEntityTaskId = useMemo(() => {
@@ -620,8 +641,9 @@ export function ViewerPage({
     <AppShell
       menus={menus}
       panels={panelItems}
-      projectName={activeProject?.name ?? null}
-      onOpenSettings={isClientRole ? undefined : () => openSettings()}
+      brandExtra={<ShellProjectTitle />}
+      actions={<ShellActions />}
+      onOpenSettings={isClientRole ? undefined : () => navigate('/settings')}
       theme={theme}
       onToggleTheme={onToggleTheme}
       userName={auth?.user.username ?? 'user'}
@@ -634,7 +656,16 @@ export function ViewerPage({
       }
       canAdmin={canAdmin}
       onOpenMyUser={() => navigate('/me')}
-      onOpenAdmin={canAdmin ? () => navigate('/users?section=roles') : undefined}
+      onOpenAdmin={
+        canAdmin
+          ? () =>
+              navigate(
+                hasPerm(auth?.permissions, 'role.manage')
+                  ? '/users?section=roles'
+                  : '/users?section=rules',
+              )
+          : undefined
+      }
       onLogout={() => {
         void logout().then(() => navigate('/login', { replace: true }));
       }}
@@ -652,6 +683,14 @@ export function ViewerPage({
               {roiStats.mean[1].toFixed(2)},{roiStats.mean[2].toFixed(2)}]
             </StatusBarSegment>
           )}
+          <StatusBarSegment>
+            <AnnotationNavigator
+              fileId={selectedFile?.id ?? null}
+              onUpdateState={(patch) => {
+                if (currentFileId) updateFileState(currentFileId, patch);
+              }}
+            />
+          </StatusBarSegment>
           <StatusBarSegment mono>
             {saveStatus === 'saving'
               ? 'Saving...'
@@ -682,13 +721,7 @@ export function ViewerPage({
                   selectedFileId={selectedFile?.id ?? null}
                   onSelectFile={handleSelectFile}
                   onOpenMediaScenefile={handleOpenMediaScenefile}
-                  onSelectedEntityChange={(ent) => {
-                    if (!ent || !activeProjectUuid) {
-                      setSelectedEntityState(null);
-                    } else {
-                      setSelectedEntityState({ projectUuid: activeProjectUuid, entity: ent });
-                    }
-                  }}
+                  onSelectedEntityChange={handleSelectedEntityChange}
                   onStatusMessage={setStatusMessage}
                 />
               </div>
@@ -868,7 +901,7 @@ export function ViewerPage({
         <Table columns={HOTKEY_COLS} rows={HOTKEY_ROWS} />
       </Dialog>
 
-      <SettingsDialog theme={theme} onToggleTheme={onToggleTheme} />
+      <InspectPopups />
     </AppShell>
   );
 }

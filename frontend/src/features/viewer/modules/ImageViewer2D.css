@@ -58,4 +58,13 @@
     border: 1px solid var(--border-dark);
     background: var(--surface-window);
   }
+
+  .org-viewer2d {
+    touch-action: none;
+  }
+
+  .org-viewer2d[data-tool='zoom'],
+  .org-viewer2d[data-tool='zoom']:active {
+    cursor: zoom-in;
+  }
 }

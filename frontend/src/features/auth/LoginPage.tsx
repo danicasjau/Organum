@@ -1,5 +1,5 @@
-import { useEffect, useState, type FormEvent } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   Banner,
   BrandWordmark,
@@ -8,15 +8,13 @@ import {
   Dialog,
   Icon,
   Panel,
-  Select,
   Stack,
   Text,
   TextField,
   Topbar,
-  type SelectOption,
 } from '../../components/ui';
 import { apiClient, type FsBrowseResponse } from '../../lib/api/client';
-import { useProjectStore } from '../project/projectStore';
+import { v04 } from '../../lib/api/v04';
 import { useAuthStore } from './authStore';
 import './AuthPages.css';
 
@@ -37,9 +35,12 @@ export function LoginPage({
   const refreshBootstrap = useAuthStore((s) => s.refreshBootstrap);
   const clearNotice = useAuthStore((s) => s.clearNotice);
 
-  const [selectedProjectUuid, setSelectedProjectUuid] = useState('');
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
+  const [remember, setRemember] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [searchParams, setSearchParams] = useSearchParams();
+  const resetToken = searchParams.get('reset');
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
@@ -50,45 +51,43 @@ export function LoginPage({
   const [browseOpen, setBrowseOpen] = useState(false);
   const [browseData, setBrowseData] = useState<FsBrowseResponse | null>(null);
   const [browseError, setBrowseError] = useState<string | null>(null);
+  /** What "Use Current Folder" does: fill the create form, or locate a moved project. */
+  const [browseMode, setBrowseMode] = useState<'create' | 'locate'>('create');
+  const [bootError, setBootError] = useState<string | null>(null);
 
-  useEffect(() => {
-    void refreshBootstrap();
+  const loadBootstrap = useCallback(async () => {
+    try {
+      await refreshBootstrap();
+      setBootError(null);
+    } catch (err) {
+      setBootError(
+        err instanceof Error && err.message
+          ? `Cannot reach the ORGANUM server: ${err.message}`
+          : 'Cannot reach the ORGANUM server.',
+      );
+    }
   }, [refreshBootstrap]);
 
   useEffect(() => {
+    void loadBootstrap();
+  }, [loadBootstrap]);
+
+  useEffect(() => {
     if (auth && !auth.user.must_change_password) {
-      navigate('/entities', { replace: true });
+      navigate('/projects', { replace: true });
     }
   }, [auth, navigate]);
 
-  const activeProjectUuid = useProjectStore((s) => s.activeProjectUuid);
-  const effectiveProjectUuid =
-    selectedProjectUuid ||
-    (bootstrap?.projects?.some((p) => p.uuid === activeProjectUuid)
-      ? activeProjectUuid
-      : null) ||
-    bootstrap?.projects?.[0]?.uuid ||
-    '';
-
-  const projectOptions: SelectOption[] = (bootstrap?.projects ?? []).map((p) => ({
-    value: p.uuid,
-    label: p.name,
-  }));
-
   const handleLogin = async (e: FormEvent) => {
     e.preventDefault();
-    if (!effectiveProjectUuid) {
-      setError('Select a project first.');
-      return;
-    }
     setError(null);
     clearNotice();
     setSubmitting(true);
     try {
-      const me = await apiClient.login(effectiveProjectUuid, username.trim(), password);
+      const me = await v04.login(username.trim(), password, remember);
       setAuth(me);
       if (!me.user.must_change_password) {
-        navigate('/entities', { replace: true });
+        navigate('/projects', { replace: true });
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Sign-in failed');
@@ -97,10 +96,47 @@ export function LoginPage({
     }
   };
 
-  const openBrowser = async (path = '') => {
+  const forgot = async () => {
+    setError(null);
+    try {
+      await v04.forgotPassword(username.trim());
+      setNotice(
+        'If the account has an email and email is configured, a reset link is on its way. ' +
+          'Otherwise ask an administrator.',
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Request failed');
+    }
+  };
+
+  const handleReset = async (e: FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    setSubmitting(true);
+    try {
+      await v04.resetPassword(resetToken ?? '', password);
+      setPassword('');
+      setSearchParams({}, { replace: true });
+      setNotice('Password changed. Sign in with the new one.');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Reset failed');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const openBrowser = async (path = '', mode?: 'create' | 'locate') => {
+    if (mode) setBrowseMode(mode);
     setBrowseError(null);
     try {
-      const data = await apiClient.browseFs(path);
+      let data: FsBrowseResponse;
+      try {
+        data = await apiClient.browseFs(path);
+      } catch (err) {
+        // A stale/missing folder: start browsing from the default location instead.
+        if (!path) throw err;
+        data = await apiClient.browseFs('');
+      }
       setBrowseData(data);
       setBrowseOpen(true);
     } catch (err) {
@@ -125,7 +161,7 @@ export function LoginPage({
         starter_departments: depts,
       });
       await refreshBootstrap();
-      setSelectedProjectUuid(created.uuid);
+      setNotice(`Project '${created.name}' is ready. Sign in to continue.`);
       setUsername('admin');
       setPassword('');
     } catch (err) {
@@ -135,7 +171,23 @@ export function LoginPage({
     }
   };
 
+  const locateProject = async (path: string) => {
+    setError(null);
+    setSubmitting(true);
+    try {
+      const opened = await apiClient.openProject(path);
+      setBrowseOpen(false);
+      await refreshBootstrap();
+      setNotice(`Project '${opened.name}' was found.`);
+    } catch (err) {
+      setBrowseError(err instanceof Error ? err.message : 'Could not open that folder');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
   const isBootstrapMode = Boolean(bootstrap?.bootstrap_allowed);
+  const staleProjects = bootstrap?.stale_projects ?? [];
 
   return (
     <div className="org-login-shell" data-ui="login-page">
@@ -156,18 +208,68 @@ export function LoginPage({
 
       <main className="org-login-main">
         <div className="org-login-card">
-          <Panel title={isBootstrapMode ? 'Bootstrap First Project' : 'Sign In — ORGANUM'}>
+          <Panel
+            title={
+              bootError
+                ? 'Server Unreachable'
+                : isBootstrapMode
+                  ? 'Create Project'
+                  : 'Sign In — ORGANUM'
+            }
+          >
             <Stack gap="2">
+              {bootError && (
+                <>
+                  <Banner severity="danger">{bootError}</Banner>
+                  <Text size="sm" variant="muted">
+                    Start the backend (see docs/LAUNCHING.md), then retry.
+                  </Text>
+                  <div className="org-auth-actions">
+                    <Button size="sm" variant="primary" onClick={() => void loadBootstrap()}>
+                      Retry
+                    </Button>
+                  </div>
+                </>
+              )}
               {autoLogoutNotice && <Banner severity="warning">{autoLogoutNotice}</Banner>}
+              {notice && <Banner severity="info">{notice}</Banner>}
               {error && <Banner severity="danger">{error}</Banner>}
-              {browseError && <Banner severity="danger">{browseError}</Banner>}
+              {!browseOpen && browseError && <Banner severity="danger">{browseError}</Banner>}
 
-              {isBootstrapMode ? (
-                <form onSubmit={handleCreateFirstProject} className="org-auth-form">
+              {bootError ? null : !bootstrap ? (
+                <Text size="sm" variant="muted">Checking server…</Text>
+              ) : isBootstrapMode ? (
+                <form
+                  onSubmit={handleCreateFirstProject}
+                  className="org-auth-form"
+                  data-ui="bootstrap-create-project"
+                >
                   <Stack gap="2">
+                    {staleProjects.length > 0 && (
+                      <Banner severity="warning">
+                        <div data-ui="stale-projects">
+                          {staleProjects.map((sp) => (
+                            <div key={sp.uuid} className="org-auth-stale">
+                              <span>
+                                Project <strong>{sp.name}</strong> was not found at{' '}
+                                <code>{sp.path}</code>.
+                              </span>
+                              <Button
+                                size="sm"
+                                onClick={() => void openBrowser(sp.path, 'locate')}
+                              >
+                                Locate…
+                              </Button>
+                            </div>
+                          ))}
+                          <span>Locate the moved folder, or create a new project below.</span>
+                        </div>
+                      </Banner>
+                    )}
                     <Banner severity="info">
                       No projects exist yet. Create the first project to seed the initial
-                      administrator account (<code>admin</code>).
+                      administrator account (<code>admin</code>) with the password set in
+                      <code> ORGANUM_INITIAL_ADMIN_PASSWORD</code>. You will sign in right after.
                     </Banner>
                     <label className="org-auth-field">
                       <Text size="sm" variant="muted">Project Name</Text>
@@ -187,7 +289,7 @@ export function LoginPage({
                           placeholder="M:\Projects\MyShow"
                           required
                         />
-                        <Button size="sm" onClick={() => void openBrowser(projPath)}>
+                        <Button size="sm" onClick={() => void openBrowser(projPath, 'create')}>
                           Browse…
                         </Button>
                       </div>
@@ -213,19 +315,30 @@ export function LoginPage({
                     </div>
                   </Stack>
                 </form>
+              ) : resetToken ? (
+                <form onSubmit={handleReset} className="org-auth-form">
+                  <Stack gap="2">
+                    <label className="org-auth-field">
+                      <Text size="sm" variant="muted">New password (at least 10 characters)</Text>
+                      <TextField
+                        type="password"
+                        value={password}
+                        onChange={(e) => setPassword(e.target.value)}
+                        autoComplete="new-password"
+                        required
+                        minLength={10}
+                      />
+                    </label>
+                    <div className="org-auth-actions">
+                      <Button type="submit" size="sm" variant="primary" disabled={submitting}>
+                        Set password
+                      </Button>
+                    </div>
+                  </Stack>
+                </form>
               ) : (
                 <form onSubmit={handleLogin} className="org-auth-form">
                   <Stack gap="2">
-                    <label className="org-auth-field">
-                      <Text size="sm" variant="muted">Project</Text>
-                      <Select
-                        ariaLabel="Project"
-                        options={projectOptions}
-                        value={effectiveProjectUuid}
-                        onChange={setSelectedProjectUuid}
-                        placeholder="Select project..."
-                      />
-                    </label>
                     <label className="org-auth-field">
                       <Text size="sm" variant="muted">Username</Text>
                       <TextField
@@ -247,7 +360,16 @@ export function LoginPage({
                         required
                       />
                     </label>
+                    <Checkbox label="Remember me" checked={remember} onChange={setRemember} />
                     <div className="org-auth-actions">
+                      <Button
+                        size="sm"
+                        disabled={submitting || !username.trim()}
+                        title="Type your username first"
+                        onClick={() => void forgot()}
+                      >
+                        Forgot password
+                      </Button>
                       <Button type="submit" size="sm" variant="primary" disabled={submitting}>
                         {submitting ? 'Signing in...' : 'Sign In'}
                       </Button>
@@ -260,9 +382,14 @@ export function LoginPage({
         </div>
       </main>
 
-      <Dialog open={browseOpen} onOpenChange={setBrowseOpen} title="Choose Project Directory">
+      <Dialog
+        open={browseOpen}
+        onOpenChange={setBrowseOpen}
+        title={browseMode === 'locate' ? 'Locate Existing Project' : 'Choose Project Directory'}
+      >
         <Panel title={browseData?.current_path ?? 'Filesystem'}>
           <Stack gap="2">
+            {browseOpen && browseError && <Banner severity="danger">{browseError}</Banner>}
             <div className="org-auth-row">
               {browseData?.parent_path && (
                 <Button size="sm" onClick={() => void openBrowser(browseData.parent_path ?? '')}>
@@ -272,12 +399,18 @@ export function LoginPage({
               <Button
                 size="sm"
                 variant="primary"
+                disabled={submitting}
                 onClick={() => {
-                  if (browseData) setProjPath(browseData.current_path);
+                  if (!browseData) return;
+                  if (browseMode === 'locate') {
+                    void locateProject(browseData.current_path);
+                    return;
+                  }
+                  setProjPath(browseData.current_path);
                   setBrowseOpen(false);
                 }}
               >
-                Use Current Folder
+                {browseMode === 'locate' ? 'Open Project Here' : 'Use Current Folder'}
               </Button>
             </div>
             <div className="org-fs-list">

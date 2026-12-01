@@ -2,7 +2,16 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { Badge, Button, Icon, Spinner, Text, Timebar, TransportControls } from '../../../components/ui';
+import {
+  Badge,
+  Button,
+  Icon,
+  readCssToken,
+  Spinner,
+  Text,
+  Timebar,
+  TransportControls,
+} from '../../../components/ui';
 import {
   apiClient,
   isScenefilePreviewId,
@@ -91,6 +100,7 @@ export function Viewport3D({
 
   const strokeColor = useViewerStore((s) => s.strokeColor);
   const strokeSize = useViewerStore((s) => s.strokeSize);
+  const strokeOpacity = useViewerStore((s) => s.strokeOpacity);
   const closedFill = useViewerStore((s) => s.closedFill);
   const showAnnotations = useViewerStore((s) => s.showAnnotations);
   const setSaveStatus = useViewerStore((s) => s.setSaveStatus);
@@ -100,9 +110,9 @@ export function Viewport3D({
   const [error, setError] = useState<string | null>(null);
   const [stats, setStats] = useState({ tris: 0, verts: 0, fps: 60 });
   const [gizmoAxes, setGizmoAxes] = useState<Array<{ label: string; x: number; y: number; color: string }>>([
-    { label: 'X', x: 34, y: 20, color: '#E06C75' },
-    { label: 'Y', x: 20, y: 6, color: '#98C379' },
-    { label: 'Z', x: 12, y: 28, color: '#61AFEF' },
+    { label: 'X', x: 34, y: 20, color: readCssToken('--axis-x', '#c77a7a') },
+    { label: 'Y', x: 20, y: 6, color: readCssToken('--axis-y', '#8fb86a') },
+    { label: 'Z', x: 12, y: 28, color: readCssToken('--axis-z', '#7a9cc6') },
   ]);
 
   const [frozenBuffer, setFrozenBuffer] = useState<DirectImageBuffer | null>(null);
@@ -237,7 +247,10 @@ export function Viewport3D({
             })();
         obj.material = cloned;
       } else if (mode === 'wireframe') {
-        obj.material = new THREE.MeshBasicMaterial({ color: '#A78BFA', wireframe: true });
+        obj.material = new THREE.MeshBasicMaterial({
+          color: readCssToken('--vp-wire', '#74a6d4'),
+          wireframe: true,
+        });
       } else if (mode === 'shaded_wire') {
         obj.material = orig;
       } else if (mode === 'normals') {
@@ -283,6 +296,19 @@ export function Viewport3D({
     const rim = new THREE.DirectionalLight('#C4B5FD', 0.45);
     rim.position.set(0, -4, -10);
     scene.add(hemi, key, fill, rim);
+    const rigLights: Array<{ light: THREE.Light; base: number }> = [
+      { light: hemi, base: hemi.intensity },
+      { light: key, base: key.intensity },
+      { light: fill, base: fill.intensity },
+      { light: rim, base: rim.intensity },
+    ];
+    // Neutral "geometry only" rig: soft ambient + a headlight that follows the camera.
+    const geoAmbient = new THREE.HemisphereLight('#FFFFFF', '#5A5A5A', 0.9);
+    const headlight = new THREE.DirectionalLight('#FFFFFF', 1.1);
+    geoAmbient.visible = false;
+    headlight.visible = false;
+    scene.add(geoAmbient, headlight, headlight.target);
+    let colorSig = '';
 
     const grid = createInfiniteGrid();
     scene.add(grid.mesh);
@@ -315,6 +341,12 @@ export function Viewport3D({
     });
     ro.observe(container);
 
+    let vpThemeSeen: string | null | undefined;
+    let vpBgDefault = '#1a1a1a';
+    let vpBgGray = '#4b4b4b';
+    let axisX = readCssToken('--axis-x', '#c77a7a');
+    let axisY = readCssToken('--axis-y', '#8fb86a');
+    let axisZ = readCssToken('--axis-z', '#7a9cc6');
     let gradTexDark: THREE.CanvasTexture | null = null;
     let gradTexLight: THREE.CanvasTexture | null = null;
     const getGradTex = (dark: boolean): THREE.CanvasTexture => {
@@ -326,11 +358,11 @@ export function Viewport3D({
       const ctx = cv.getContext('2d')!;
       const g = ctx.createLinearGradient(0, 0, 0, 256);
       if (dark) {
-        g.addColorStop(0, '#263449');
-        g.addColorStop(1, '#090D16');
+        g.addColorStop(0, readCssToken('--vp-grad-top', '#2e2e2e'));
+        g.addColorStop(1, readCssToken('--vp-grad-bottom', '#121212'));
       } else {
-        g.addColorStop(0, '#E2E8F0');
-        g.addColorStop(1, '#94A3B8');
+        g.addColorStop(0, readCssToken('--vp-grad-top', '#ece8e1'));
+        g.addColorStop(1, readCssToken('--vp-grad-bottom', '#c9c4b9'));
       }
       ctx.fillStyle = g;
       ctx.fillRect(0, 0, 2, 256);
@@ -347,16 +379,63 @@ export function Viewport3D({
 
     const animate = () => {
       rafId = requestAnimationFrame(animate);
-      const isDark = document.documentElement.getAttribute('data-theme') !== 'light';
+      const themeAttr = document.documentElement.getAttribute('data-theme');
+      const isDark = themeAttr !== 'light' && themeAttr !== 'paper';
+      if (themeAttr !== vpThemeSeen) {
+        vpThemeSeen = themeAttr;
+        vpBgDefault = readCssToken('--vp-bg-default', isDark ? '#1a1a1a' : '#dedad2');
+        vpBgGray = readCssToken('--vp-bg-gray', '#4b4b4b');
+        axisX = readCssToken('--axis-x', axisX);
+        axisY = readCssToken('--axis-y', axisY);
+        axisZ = readCssToken('--axis-z', axisZ);
+        gradTexDark = null;
+        gradTexLight = null;
+      }
       const bgMode = useViewerStore.getState().viewportBg;
       if (bgMode === 'black') scene.background = new THREE.Color('#000000');
       else if (bgMode === 'white') scene.background = new THREE.Color('#FFFFFF');
-      else if (bgMode === 'gray') scene.background = new THREE.Color('#4B5563');
+      else if (bgMode === 'gray') scene.background = new THREE.Color(vpBgGray);
       else if (bgMode === 'gradient') scene.background = getGradTex(isDark);
-      else scene.background = new THREE.Color(isDark ? '#0F172A' : '#CBD5E1');
-      const cam =
-        useViewerStore.getState().byFile[file.id]?.cameraMode === 'ortho' ? ortho : persp;
+      else scene.background = new THREE.Color(vpBgDefault);
+      const fileState = useViewerStore.getState().byFile[file.id];
+      const cam = fileState?.cameraMode === 'ortho' ? ortho : persp;
       grid.update(cam, isDark && bgMode !== 'white');
+
+      // Colour controls drive the light exposure: Ev scales it in stops, and
+      // raising gamma or saturation also brightens the rig. Sat/Hue are also
+      // applied to the rendered image; Bypass resets everything to neutral.
+      const bypass = fileState?.bypass ?? false;
+      const ev = bypass ? 0 : (fileState?.exposure ?? 0);
+      const gam = bypass ? 1 : (fileState?.gamma ?? 1);
+      const sat = bypass ? 1 : (fileState?.saturation ?? 1);
+      const hue = bypass ? 0 : (fileState?.hue ?? 0);
+      const lightsOn = fileState?.showLights ?? true;
+      const sig = `${ev}|${gam}|${sat}|${hue}|${lightsOn}|${modelRoot.children.length}`;
+      if (sig !== colorSig) {
+        colorSig = sig;
+        const gain =
+          2 ** ev * Math.max(0.25, gam) ** 0.85 * (1 + Math.max(0, sat - 1) * 0.5);
+        for (const { light, base } of rigLights) {
+          light.intensity = base * gain;
+          light.visible = lightsOn;
+        }
+        geoAmbient.visible = !lightsOn;
+        headlight.visible = !lightsOn;
+        geoAmbient.intensity = 0.9 * gain;
+        headlight.intensity = 1.1 * gain;
+        modelRoot.traverse((obj) => {
+          if (!(obj instanceof THREE.Light)) return;
+          if (obj.userData.__baseIntensity === undefined) obj.userData.__baseIntensity = obj.intensity;
+          obj.intensity = (obj.userData.__baseIntensity as number) * gain;
+          obj.visible = lightsOn;
+        });
+        renderer.domElement.style.filter =
+          sat === 1 && hue === 0 ? '' : `saturate(${sat}) hue-rotate(${hue}deg)`;
+      }
+      if (headlight.visible) {
+        headlight.position.copy(cam.position);
+        headlight.target.position.copy(targetRef.current);
+      }
 
       // Update ephemeral 3D laser ribbons
       const now = performance.now();
@@ -393,9 +472,9 @@ export function Viewport3D({
         // Project world axes into 40x40 gizmo
         const invQ = cam.quaternion.clone().invert();
         const axes = [
-          { label: 'X', vec: new THREE.Vector3(1, 0, 0), color: '#E06C75' },
-          { label: 'Y', vec: new THREE.Vector3(0, 1, 0), color: '#98C379' },
-          { label: 'Z', vec: new THREE.Vector3(0, 0, 1), color: '#61AFEF' },
+          { label: 'X', vec: new THREE.Vector3(1, 0, 0), color: axisX },
+          { label: 'Y', vec: new THREE.Vector3(0, 1, 0), color: axisY },
+          { label: 'Z', vec: new THREE.Vector3(0, 0, 1), color: axisZ },
         ].map((a) => {
           const v = a.vec.applyQuaternion(invQ);
           return { label: a.label, x: 20 + v.x * 14, y: 20 - v.y * 14, color: a.color };
@@ -453,7 +532,7 @@ export function Viewport3D({
           const wireOverlay = new THREE.Mesh(
             g,
             new THREE.MeshBasicMaterial({
-              color: '#A78BFA',
+              color: readCssToken('--vp-wire', '#74a6d4'),
               wireframe: true,
               transparent: true,
               opacity: 0.45,
@@ -547,6 +626,8 @@ export function Viewport3D({
         const g = buildStrokeRibbonGeometry(s, plane);
         const m = new THREE.MeshBasicMaterial({
           color: s.color,
+          transparent: (s.opacity ?? 1) < 1,
+          opacity: s.opacity ?? 1,
           side: THREE.DoubleSide,
           depthTest: plane.depthTest,
           depthWrite: false,
@@ -598,7 +679,10 @@ export function Viewport3D({
     if (!plane || !mountRef.current) return;
     const aspect = mountRef.current.clientWidth / Math.max(1, mountRef.current.clientHeight);
     const geom = buildPlanePreviewOutline(plane, aspect);
-    const mat = new THREE.LineBasicMaterial({ color: '#8B5CF6', depthTest: false });
+    const mat = new THREE.LineBasicMaterial({
+      color: readCssToken('--vp-gizmo', '#5b93c7'),
+      depthTest: false,
+    });
     pg.add(new THREE.LineLoop(geom, mat));
   }, []);
 
@@ -904,6 +988,30 @@ export function Viewport3D({
 
   // Pointer orbit / pan / dolly / 3D annotation drawing
   const dragModeRef = useRef<'none' | 'orbit' | 'pan' | 'dolly' | 'draw' | 'laser'>('none');
+  const spaceHeldRef = useRef(false);
+  useEffect(() => {
+    const typing = () => {
+      const el = document.activeElement as HTMLElement | null;
+      return Boolean(el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable));
+    };
+    const down = (e: KeyboardEvent) => {
+      if (e.code === 'Space' && !typing()) spaceHeldRef.current = true;
+    };
+    const up = (e: KeyboardEvent) => {
+      if (e.code === 'Space') spaceHeldRef.current = false;
+    };
+    const blur = () => {
+      spaceHeldRef.current = false;
+    };
+    window.addEventListener('keydown', down);
+    window.addEventListener('keyup', up);
+    window.addEventListener('blur', blur);
+    return () => {
+      window.removeEventListener('keydown', down);
+      window.removeEventListener('keyup', up);
+      window.removeEventListener('blur', blur);
+    };
+  }, []);
   const lastPtrRef = useRef({ x: 0, y: 0, moved: false });
 
   const ensureActivePlane = (): AnnotationPlaneData => {
@@ -933,7 +1041,12 @@ export function Viewport3D({
     lastPtrRef.current = { x: e.clientX, y: e.clientY, moved: false };
     e.currentTarget.setPointerCapture(e.pointerId);
 
-    const isOrbit = (e.button === 0 && activeTool === 'pan' && !e.shiftKey) || (e.button === 0 && e.altKey);
+    // Space held = navigate (orbit; Shift pans) whatever tool is active, like the 2D viewers.
+    const spaceNav = spaceHeldRef.current && e.button === 0;
+    const isOrbit =
+      (e.button === 0 && activeTool === 'pan' && !e.shiftKey) ||
+      (e.button === 0 && e.altKey) ||
+      (spaceNav && !e.shiftKey);
     const isPan = e.button === 1 || (e.button === 0 && e.shiftKey);
     const isDolly = e.button === 2 && e.altKey;
 
@@ -1011,6 +1124,7 @@ export function Viewport3D({
           id: `s3d_${Date.now()}`,
           tool: activeTool,
           color: strokeColor,
+          opacity: strokeOpacity < 1 ? strokeOpacity : undefined,
           sizePx: strokeSize,
           worldWidth: worldW,
           closedFill: activeTool === 'closed' ? closedFill : false,
@@ -1108,7 +1222,7 @@ export function Viewport3D({
         const base = origMaterialsRef.current.get(hitMesh);
         if (base && !Array.isArray(base) && 'emissive' in base) {
           const hl = (base as THREE.MeshStandardMaterial).clone();
-          hl.emissive = new THREE.Color('#8B5CF6');
+          hl.emissive = new THREE.Color(readCssToken('--zone-focus', '#e8a33d'));
           hl.emissiveIntensity = 0.35;
           hitMesh.material = hl;
         }

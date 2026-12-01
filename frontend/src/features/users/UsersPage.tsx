@@ -6,42 +6,77 @@ import type { ThemeMode } from '../../app/App';
 import {
   Avatar,
   Badge,
-  Banner,
   Button,
-  Checkbox,
-  ColorPicker,
   Dialog,
   Panel,
   SearchField,
+  SideNav,
   Select,
   Stack,
   Text,
   TextField,
+  useFlashToast,
 } from '../../components/ui';
 import { useCssVarRef } from '../../components/ui/_internal/useCssVar';
-import { apiClient, type CompanyOut, type DepartmentOut, type UserOut } from '../../lib/api/client';
+import { apiClient, type DepartmentOut, type UserOut } from '../../lib/api/client';
 import { AdminConsoleContent } from '../admin/AdminPage';
 import { AuthenticatedShell } from '../auth/AuthenticatedShell';
 import { hasPerm, useAuthStore } from '../auth/authStore';
 import { deptColorHex } from '../departments/deptColors';
+import { ActivationPeriodsEditor } from '../people/ActivationPeriodsEditor';
+import { CompaniesSection } from '../people/CompaniesSection';
+import { DepartmentsSection } from '../people/DepartmentsSection';
+import { DepartmentMultiSelect } from '../people/DepartmentMultiSelect';
+import { WorkHoursEditor } from '../people/WorkHoursEditor';
+import { AccountsSection } from './AccountsSection';
 import { TimeCapacitySection } from './TimeCapacitySection';
 import './UsersPage.css';
 
-type UsersSection = 'users' | 'companies' | 'departments' | 'time' | 'roles' | 'project' | 'audit';
+type UsersSection =
+  | 'accounts'
+  | 'users'
+  | 'companies'
+  | 'departments'
+  | 'time'
+  | 'roles'
+  | 'default_tasks'
+  | 'dep_templates'
+  | 'rules'
+  | 'project'
+  | 'database'
+  | 'audit';
+type AdminSectionId = Exclude<UsersSection, 'accounts' | 'users' | 'companies' | 'departments' | 'time'>;
+
+/** Admin-console sections rendered through AdminConsoleContent, and the permission each needs. */
+type AdminGate = 'roles' | 'entities' | 'rules' | 'db';
+const ADMIN_SECTION_IDS: ReadonlyArray<UsersSection> = [
+  'roles',
+  'default_tasks',
+  'dep_templates',
+  'rules',
+  'project',
+  'database',
+  'audit',
+];
 
 const USERS_SECTIONS: ReadonlyArray<{
   id: UsersSection;
   label: string;
   group: 'People' | 'Time' | 'Settings';
-  admin?: boolean;
+  gate?: AdminGate;
 }> = [
-  { id: 'users', label: 'Users', group: 'People' },
+  { id: 'accounts', label: 'Users', group: 'People' },
+  { id: 'users', label: 'In this project', group: 'People' },
   { id: 'companies', label: 'Companies', group: 'People' },
   { id: 'departments', label: 'Departments', group: 'People' },
   { id: 'time', label: 'Time & Capacity', group: 'Time' },
-  { id: 'roles', label: 'Roles & Permissions', group: 'Settings', admin: true },
-  { id: 'project', label: 'Project Settings', group: 'Settings', admin: true },
-  { id: 'audit', label: 'Audit Log', group: 'Settings', admin: true },
+  { id: 'roles', label: 'Roles & Permissions', group: 'Settings', gate: 'roles' },
+  { id: 'default_tasks', label: 'Default Tasks', group: 'Settings', gate: 'entities' },
+  { id: 'dep_templates', label: 'Dependency Templates', group: 'Settings', gate: 'entities' },
+  { id: 'rules', label: 'Rules', group: 'Settings', gate: 'rules' },
+  { id: 'project', label: 'Project Settings', group: 'Settings', gate: 'roles' },
+  { id: 'database', label: 'Database', group: 'Settings', gate: 'db' },
+  { id: 'audit', label: 'Audit Log', group: 'Settings', gate: 'roles' },
 ];
 
 function VirtualUserRow({
@@ -123,24 +158,32 @@ export function UsersPage({
   const canAdmin = hasPerm(auth?.permissions, 'role.manage');
   const canViewUsers = hasPerm(auth?.permissions, 'user.view');
   const requested = (searchParams.get('section') ?? searchParams.get('tab') ?? '') as UsersSection;
-  const navSections = USERS_SECTIONS.filter((sec) => (sec.admin ? canAdmin : canViewUsers));
+  const gates: Record<AdminGate, boolean> = {
+    roles: canAdmin,
+    entities: hasPerm(auth?.permissions, 'entity.manage'),
+    rules: hasPerm(auth?.permissions, 'rules.manage'),
+    db: auth?.user.role_name === 'admin' && hasPerm(auth?.permissions, 'admin.db'),
+  };
+  const navSections = USERS_SECTIONS.filter((sec) => (sec.gate ? gates[sec.gate] : canViewUsers));
   const activeTab: UsersSection = navSections.some((sec) => sec.id === requested)
     ? requested
     : (navSections[0]?.id ?? 'users');
   const setActiveTab = (next: UsersSection) =>
-    setSearchParams(next === 'users' ? {} : { section: next }, { replace: true });
+    setSearchParams(next === 'accounts' ? {} : { section: next }, { replace: true });
 
   const projectUuid = auth?.project_uuid ?? null;
   const queryClient = useQueryClient();
   const canManageUsers = hasPerm(auth?.permissions, 'user.manage');
   const canManageDepts = hasPerm(auth?.permissions, 'entity.manage');
+  const canEditActivation = canManageUsers || hasPerm(auth?.permissions, 'task.edit_schedule');
 
   const [query, setQuery] = useState('');
   const [roleFilter, setRoleFilter] = useState('all');
   const [selectedUserId, setSelectedUserId] = useState<string | null>(null);
-  const [selectedCompanyId, setSelectedCompanyId] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
+  useFlashToast(feedback, () => setFeedback(null), 'success');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  useFlashToast(errorMsg, () => setErrorMsg(null), 'danger');
 
   const [createUserOpen, setCreateUserOpen] = useState(false);
   const [newUsername, setNewUsername] = useState('');
@@ -154,14 +197,6 @@ export function UsersPage({
   const [resetPwOpen, setResetPwOpen] = useState(false);
   const [resetPwValue, setResetPwValue] = useState('');
 
-  const [newCompanyName, setNewCompanyName] = useState('');
-  const [newCompanyCode, setNewCompanyCode] = useState('');
-  const [newCompanyKind, setNewCompanyKind] = useState<'internal' | 'external' | 'group'>(
-    'internal',
-  );
-
-  const [newDeptName, setNewDeptName] = useState('');
-  const [newDeptCode, setNewDeptCode] = useState('');
 
   const avatarInputRef = useRef<HTMLInputElement>(null);
   const listParentRef = useRef<HTMLDivElement>(null);
@@ -222,11 +257,6 @@ export function UsersPage({
     [filteredUsers, users, selectedUserId],
   );
 
-  const selectedCompany: CompanyOut | null = useMemo(
-    () => companies.find((c) => c.id === selectedCompanyId) ?? companies[0] ?? null,
-    [companies, selectedCompanyId],
-  );
-
   const invalidateUsers = async () => {
     await queryClient.invalidateQueries({ queryKey: ['users', projectUuid] });
   };
@@ -282,14 +312,11 @@ export function UsersPage({
     }
   };
 
-  const handleToggleUserDept = async (user: UserOut, deptId: string) => {
+  const handleSetUserDepts = async (user: UserOut, ids: string[]) => {
     if (!projectUuid || !canManageUsers) return;
-    const set = new Set(user.department_ids ?? []);
-    if (set.has(deptId)) set.delete(deptId);
-    else set.add(deptId);
     setErrorMsg(null);
     try {
-      await apiClient.setUserDepartments(user.id, Array.from(set), projectUuid);
+      await apiClient.setUserDepartments(user.id, ids, projectUuid);
       await invalidateUsers();
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Unable to update user departments');
@@ -329,54 +356,14 @@ export function UsersPage({
     }
   };
 
-  const handleCreateCompany = async (e: FormEvent) => {
-    e.preventDefault();
-    if (!projectUuid) return;
+  const handleCreateDeptNamed = async (name: string, code: string) => {
+    if (!projectUuid || !name.trim()) return;
     setErrorMsg(null);
     try {
-      const created = await apiClient.createCompany(
-        {
-          name: newCompanyName.trim(),
-          short_code: newCompanyCode.trim().toUpperCase(),
-          kind: newCompanyKind,
-          color: '--series-1',
-          notes: '',
-        },
-        projectUuid,
-      );
-      setNewCompanyName('');
-      setNewCompanyCode('');
-      setSelectedCompanyId(created.id);
-      await queryClient.invalidateQueries({ queryKey: ['companies', projectUuid] });
-      setFeedback(`Created company ${created.name}.`);
-    } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Unable to create company');
-    }
-  };
-
-  const handleToggleCompanyDept = async (comp: CompanyOut, deptId: string) => {
-    if (!projectUuid || !canManageUsers) return;
-    const set = new Set(comp.department_ids ?? []);
-    if (set.has(deptId)) set.delete(deptId);
-    else set.add(deptId);
-    try {
-      await apiClient.setCompanyDepartments(comp.id, Array.from(set), projectUuid);
-      await queryClient.invalidateQueries({ queryKey: ['companies', projectUuid] });
-    } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Unable to update company departments');
-    }
-  };
-
-  const handleCreateDept = async (e: FormEvent) => {
-    e.preventDefault();
-    if (!projectUuid || !newDeptName.trim()) return;
-    setErrorMsg(null);
-    try {
-      await apiClient.createDepartment(newDeptName.trim(), projectUuid);
-      setNewDeptName('');
-      setNewDeptCode('');
+      const created = await apiClient.createDepartment(name.trim(), projectUuid, code.trim() || undefined);
       await queryClient.invalidateQueries({ queryKey: ['departments', projectUuid] });
-      setFeedback('Department created.');
+      setFeedback(`Department ${name.trim()} created.`);
+      return created;
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Unable to create department');
     }
@@ -413,42 +400,30 @@ export function UsersPage({
       onToggleTheme={onToggleTheme}
       statusText={`Users & Admin — ${users.length} users`}
     >
-      <div className="org-users-shell">
-        <aside className="org-users-nav" aria-label="Users & administration sections">
-          {(['People', 'Time', 'Settings'] as const).map((group) => {
-            const items = navSections.filter((sec) => sec.group === group);
-            if (items.length === 0) return null;
-            return (
-              <div key={group} className="org-users-nav__group">
-                <div className="org-users-nav__title">{group}</div>
-                {items.map((sec) => (
-                  <button
-                    key={sec.id}
-                    type="button"
-                    className="org-users-nav__item"
-                    data-active={activeTab === sec.id ? 'true' : undefined}
-                    aria-current={activeTab === sec.id ? 'page' : undefined}
-                    onClick={() => setActiveTab(sec.id)}
-                  >
-                    <span>{sec.label}</span>
-                    {sec.id === 'users' && (
-                      <span className="org-users-nav__count">{users.length}</span>
-                    )}
-                    {sec.id === 'companies' && (
-                      <span className="org-users-nav__count">{companies.length}</span>
-                    )}
-                    {sec.id === 'departments' && (
-                      <span className="org-users-nav__count">{departments.length}</span>
-                    )}
-                  </button>
-                ))}
-              </div>
-            );
-          })}
-        </aside>
+      <div className="org-sidenav-shell">
+        <SideNav<UsersSection>
+          ariaLabel="Users & administration sections"
+          activeId={activeTab}
+          onSelect={setActiveTab}
+          groups={(['People', 'Time', 'Settings'] as const).map((group) => ({
+            title: group,
+            items: navSections
+              .filter((sec) => sec.group === group)
+              .map((sec) => ({
+                id: sec.id,
+                label: sec.label,
+                count:
+                  sec.id === 'users'
+                    ? users.length
+                    : sec.id === 'companies'
+                      ? companies.length
+                      : sec.id === 'departments'
+                        ? departments.length
+                        : undefined,
+              })),
+          }))}
+        />
         <div className="org-users-page" data-ui="users-page">
-          {errorMsg && <Banner severity="danger">{errorMsg}</Banner>}
-          {feedback && <Banner severity="success">{feedback}</Banner>}
 
           {(() => {
             const sections: Array<{ id: UsersSection; label: string; content: ReactNode }> = [
@@ -648,21 +623,14 @@ export function UsersPage({
                                   }
                                 />
                               </label>
-                              <label className="org-users-field">
+                              <div className="org-users-field">
                                 <Text size="sm" variant="muted">
-                                  Daily Capacity Hours
+                                  Daily Capacity (from working hours)
                                 </Text>
-                                <TextField
-                                  type="number"
-                                  disabled={!canManageUsers}
-                                  defaultValue={String(selectedUser.daily_capacity_hours)}
-                                  onBlur={(e) =>
-                                    void handlePatchUser(selectedUser, {
-                                      daily_capacity_hours: Number(e.target.value) || 8,
-                                    })
-                                  }
-                                />
-                              </label>
+                                <Badge tone="neutral">
+                                  {selectedUser.daily_capacity_hours}h / day
+                                </Badge>
+                              </div>
                               <label className="org-users-field">
                                 <Text size="sm" variant="muted">
                                   Timezone
@@ -683,17 +651,38 @@ export function UsersPage({
                               <Text size="sm">
                                 <strong>Departments</strong>
                               </Text>
-                              <div className="org-users-checks">
-                                {departments.map((d) => (
-                                  <Checkbox
-                                    key={d.id}
-                                    label={`${d.short_code} · ${d.name}`}
-                                    disabled={!canManageUsers}
-                                    checked={(selectedUser.department_ids ?? []).includes(d.id)}
-                                    onChange={() => void handleToggleUserDept(selectedUser, d.id)}
-                                  />
-                                ))}
-                              </div>
+                              <DepartmentMultiSelect
+                                ariaLabel="User departments"
+                                departments={departments}
+                                selectedIds={selectedUser.department_ids ?? []}
+                                disabled={!canManageUsers}
+                                onChange={(ids) => void handleSetUserDepts(selectedUser, ids)}
+                              />
+                            </div>
+
+                            <div className="org-users-section" data-ui="user-work-hours">
+                              <Text size="sm">
+                                <strong>Working Hours</strong>
+                              </Text>
+                              <WorkHoursEditor
+                                key={selectedUser.id}
+                                userId={selectedUser.id}
+                                projectUuid={projectUuid}
+                                editable={canManageUsers || selectedUser.id === auth?.user.id}
+                              />
+                            </div>
+
+                            <div className="org-users-section">
+                              <Text size="sm">
+                                <strong>Activation Periods</strong>
+                              </Text>
+                              <ActivationPeriodsEditor
+                                key={selectedUser.id}
+                                targetKind="user"
+                                targetId={selectedUser.id}
+                                projectUuid={projectUuid}
+                                editable={canEditActivation}
+                              />
                             </div>
 
                             <div className="org-users-section">
@@ -725,156 +714,34 @@ export function UsersPage({
                 id: 'companies',
                 label: `Companies (${companies.length})`,
                 content: (
-                  <div className="org-users-split">
-                    <div className="org-users-left">
-                      {canManageUsers && (
-                        <form onSubmit={handleCreateCompany} className="org-users-toolbar">
-                          <TextField
-                            value={newCompanyName}
-                            onChange={(e) => setNewCompanyName(e.target.value)}
-                            placeholder="Company name"
-                            required
-                          />
-                          <TextField
-                            value={newCompanyCode}
-                            onChange={(e) => setNewCompanyCode(e.target.value)}
-                            placeholder="CODE"
-                            required
-                          />
-                          <Select
-                            ariaLabel="New company kind"
-                            value={newCompanyKind}
-                            onChange={(v) =>
-                              setNewCompanyKind(v as 'internal' | 'external' | 'group')
-                            }
-                            options={[
-                              { value: 'internal', label: 'internal' },
-                              { value: 'external', label: 'external' },
-                              { value: 'group', label: 'group' },
-                            ]}
-                          />
-                          <Button type="submit" size="sm" variant="primary">
-                            Add
-                          </Button>
-                        </form>
-                      )}
-                      <div className="org-users-simple-list">
-                        {companies.map((c) => (
-                          <button
-                            key={c.id}
-                            type="button"
-                            className="org-users-simple-row"
-                            data-selected={selectedCompany?.id === c.id ? 'true' : undefined}
-                            onClick={() => setSelectedCompanyId(c.id)}
-                          >
-                            <Badge tone="accent">{c.short_code}</Badge>
-                            <span className="org-users-vrow__name">{c.name}</span>
-                            <Badge tone="neutral">{c.kind}</Badge>
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                    <div className="org-users-right">
-                      {selectedCompany && (
-                        <Panel title={`Company — ${selectedCompany.name}`}>
-                          <Stack gap="2">
-                            <Text size="sm" variant="muted">
-                              Kind: {selectedCompany.kind} · Code: {selectedCompany.short_code}
-                            </Text>
-                            <Text size="sm">
-                              <strong>Responsible Departments</strong>
-                            </Text>
-                            <div className="org-users-checks">
-                              {departments.map((d) => (
-                                <Checkbox
-                                  key={d.id}
-                                  label={`${d.short_code} · ${d.name}`}
-                                  disabled={!canManageUsers}
-                                  checked={(selectedCompany.department_ids ?? []).includes(d.id)}
-                                  onChange={() =>
-                                    void handleToggleCompanyDept(selectedCompany, d.id)
-                                  }
-                                />
-                              ))}
-                            </div>
-                          </Stack>
-                        </Panel>
-                      )}
-                    </div>
-                  </div>
+                  <CompaniesSection
+                    companies={companies}
+                    departments={departments}
+                    users={users}
+                    projectUuid={projectUuid}
+                    canManage={canManageUsers}
+                    canEditActivation={canEditActivation}
+                    currentUserId={auth?.user.id ?? null}
+                  />
                 ),
               },
               {
                 id: 'departments',
                 label: `Departments (${departments.length})`,
                 content: (
-                  <div className="org-users-depts">
-                    {canManageDepts && (
-                      <form onSubmit={handleCreateDept} className="org-users-toolbar">
-                        <TextField
-                          value={newDeptName}
-                          onChange={(e) => setNewDeptName(e.target.value)}
-                          placeholder="New department name"
-                          required
-                        />
-                        <TextField
-                          value={newDeptCode}
-                          onChange={(e) => setNewDeptCode(e.target.value)}
-                          placeholder="Short code (optional)"
-                        />
-                        <Button type="submit" size="sm" variant="primary">
-                          Add Department
-                        </Button>
-                      </form>
-                    )}
-                    <div className="org-users-table-wrap">
-                      <table className="org-users-table" aria-label="Departments catalog">
-                        <thead>
-                          <tr>
-                            <th>Name</th>
-                            <th>Short Code</th>
-                            <th>Color</th>
-                            <th>Status</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {departments.map((d) => (
-                            <tr key={d.id}>
-                              <td>{d.name}</td>
-                              <td>
-                                <TextField
-                                  disabled={!canManageDepts}
-                                  defaultValue={d.short_code}
-                                  onBlur={(e) => {
-                                    const next = e.target.value.trim().toUpperCase();
-                                    if (next && next !== d.short_code) {
-                                      void handlePatchDept(d, { short_code: next });
-                                    }
-                                  }}
-                                />
-                              </td>
-                              <td>
-                                <ColorPicker
-                                  ariaLabel={`${d.name} color`}
-                                  disabled={!canManageDepts}
-                                  value={deptColorDrafts[d.id] ?? deptColorHex(d.color)}
-                                  onChange={(hex) => queueDeptColor(d, hex)}
-                                />
-                              </td>
-                              <td>
-                                <Checkbox
-                                  label={d.is_active ? 'Active' : 'Disabled'}
-                                  disabled={!canManageDepts}
-                                  checked={d.is_active}
-                                  onChange={(v) => void handlePatchDept(d, { is_active: v })}
-                                />
-                              </td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-                  </div>
+                  <DepartmentsSection
+                    departments={departments}
+                    users={users}
+                    companies={companies}
+                    projectUuid={projectUuid}
+                    canManage={canManageDepts}
+                    canManageCompanies={canManageUsers}
+                    canEditActivation={canEditActivation}
+                    colorValue={(d) => deptColorDrafts[d.id] ?? deptColorHex(d.color)}
+                    onColor={queueDeptColor}
+                    onPatch={handlePatchDept}
+                    onCreate={handleCreateDeptNamed}
+                  />
                 ),
               },
               {
@@ -888,8 +755,9 @@ export function UsersPage({
                 ),
               },
             ];
-            if (activeTab === 'roles' || activeTab === 'project' || activeTab === 'audit') {
-              return <AdminConsoleContent section={activeTab} />;
+            if (activeTab === 'accounts') return <AccountsSection />;
+            if (ADMIN_SECTION_IDS.includes(activeTab)) {
+              return <AdminConsoleContent section={activeTab as AdminSectionId} />;
             }
             return sections.find((sec) => sec.id === activeTab)?.content ?? null;
           })()}

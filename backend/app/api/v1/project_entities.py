@@ -84,9 +84,16 @@ from app.services.permissions import (
 from app.services.reconcile_service import _discover_production_tree, reconcile_project
 from app.services.rules_engine import run_trigger_rules
 from app.services.streaming import build_ranged_file_response
+from app.services.visibility import folder_hidden
 from app.storage.base import StorageBackend
 
 router = APIRouter(tags=["entities"])
+
+
+def _assert_folder_visible(auth: AuthContext, rel_path: str | None) -> None:
+    rel = (rel_path or "").replace("\\", "/").strip("/")
+    if rel and folder_hidden(rel, auth.hidden_folders):
+        raise NotFoundError("folder", rel)
 
 
 def _client_file_summary_out(f: FileEntry) -> ClientFileSummaryOut:
@@ -551,7 +558,11 @@ async def list_entities(
         project_uuid=ctx.uuid,
         project_name=ctx.name,
         entities=out_entities,
-        plain_folders=discovery.plain_folders if discovery is not None else [],
+        plain_folders=[
+            f for f in discovery.plain_folders if not folder_hidden(f, auth.hidden_folders)
+        ]
+        if discovery is not None
+        else [],
         available_types=available_types,
         available_tags=sorted(all_tags),
         next_cursor=next_cursor,
@@ -566,6 +577,7 @@ async def create_entity(
     ctx: Annotated[ProjectContext, Depends(get_project_context)],
     db: Annotated[AsyncSession, Depends(get_db)],
 ) -> EntityOut:
+    _assert_folder_visible(_auth, payload.parent_rel_path)
     ent = await create_entity_atomic(
         db,
         ctx,
@@ -593,6 +605,7 @@ async def patch_entity(
     ctx: Annotated[ProjectContext, Depends(get_project_context)],
     db: Annotated[AsyncSession, Depends(get_db)],
 ) -> EntityOut:
+    _assert_folder_visible(_auth, payload.parent_rel_path)
     fields = payload.model_fields_set
     await update_entity(
         db,
@@ -626,6 +639,7 @@ async def create_folder(
     _auth: Annotated[AuthContext, Depends(require("entity.manage", write=True))],
     ctx: Annotated[ProjectContext, Depends(get_project_context)],
 ) -> dict[str, str]:
+    _assert_folder_visible(_auth, payload.parent_rel_path)
     rel_path = await create_plain_folder(ctx, payload.parent_rel_path, payload.name)
     return {"rel_path": rel_path}
 
@@ -638,6 +652,7 @@ async def promote_folder_body(
     db: Annotated[AsyncSession, Depends(get_db)],
     registry: Annotated[FormatRegistry, Depends(get_format_registry)],
 ) -> EntityOut:
+    _assert_folder_visible(_auth, payload.rel_path)
     ent = await promote_folder_to_entity(db, ctx, registry, payload.rel_path)
     loaded = await _load_entity_full(db, ent.id)
     return await _entity_to_out(db, loaded)
@@ -651,6 +666,7 @@ async def promote_folder_path(
     db: Annotated[AsyncSession, Depends(get_db)],
     registry: Annotated[FormatRegistry, Depends(get_format_registry)],
 ) -> EntityOut:
+    _assert_folder_visible(_auth, rel_path)
     ent = await promote_folder_to_entity(db, ctx, registry, rel_path)
     loaded = await _load_entity_full(db, ent.id)
     return await _entity_to_out(db, loaded)

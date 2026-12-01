@@ -2,7 +2,6 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useMemo, useState, type DragEvent } from 'react';
 import {
   Badge,
-  Button,
   ContextMenu,
   Icon,
   Text,
@@ -19,6 +18,7 @@ import {
 } from '../../lib/api/client';
 import { useProjectStore } from '../project/projectStore';
 import { ConfirmTrashDialog, OpenWithDialog, PublishDialog } from './EntityDialogs';
+import { downloadUrl } from '../../lib/download';
 import './ProductsColumn.css';
 
 function iconForMedia(kind: string): IconName {
@@ -86,6 +86,8 @@ export function ProductsColumn({
     () => [...(product?.versions ?? [])].sort((a, b) => a.version_number - b.version_number),
     [product?.versions],
   );
+  // Newest first in the "All versions" list.
+  const versionsDesc = useMemo(() => [...versionsAsc].reverse(), [versionsAsc]);
   const masterVersion = useMemo(
     () => versionsAsc.find((v) => v.id === product?.master_version_id) ?? null,
     [versionsAsc, product?.master_version_id],
@@ -136,7 +138,7 @@ export function ProductsColumn({
 
   const activePublish = localPublish ?? pendingExternalPublish;
 
-  const renderFileRow = (f: FileSummaryOut, keyPrefix: string) => {
+  const renderFileRow = (f: FileSummaryOut, keyPrefix: string, versionId: string) => {
     const selected = f.id === selectedFileId;
     const canThumb = f.media_kind === 'image2d' || f.media_kind === 'video';
     return (
@@ -144,6 +146,19 @@ export function ProductsColumn({
         key={`${keyPrefix}:${f.id}`}
         items={[
           { id: 'open', label: 'Open in Viewer', onSelect: () => onSelectFile(f) },
+          f.is_sequence && task
+            ? {
+                id: 'download',
+                label: 'Download sequence (version .zip)',
+                onSelect: () =>
+                  downloadUrl(apiClient.productVersionDownloadUrl(task.id, versionId, activeProjectUuid)),
+              }
+            : {
+                id: 'download',
+                label: 'Download file',
+                onSelect: () =>
+                  downloadUrl(apiClient.fileDownloadUrl(f.id, activeProjectUuid), f.filename),
+              },
           ...(canThumb && entity
             ? [
                 {
@@ -252,6 +267,13 @@ export function ProductsColumn({
                 ]
               : []),
             {
+              id: 'download',
+              label: `Download ${ver.label} (.zip)`,
+              disabled: !task,
+              onSelect: () =>
+                task && downloadUrl(apiClient.productVersionDownloadUrl(task.id, ver.id, activeProjectUuid)),
+            },
+            {
               id: 'reveal',
               label: 'Reveal in File Manager',
               onSelect: async () => {
@@ -271,10 +293,12 @@ export function ProductsColumn({
             onClick={() => setExpandedVersions((prev) => ({ ...prev, [toggleKey]: !expanded }))}
           >
             <Icon name={expanded ? 'chevron-down' : 'chevron-right'} size="sm" />
-            <Button
-              variant="icon"
-              size="sm"
+            <button
+              type="button"
+              className="org-prodcol__star"
+              data-master={isMaster ? 'true' : undefined}
               aria-label={isMaster ? `${ver.label} is MASTER` : `Star ${ver.label} as MASTER`}
+              aria-pressed={isMaster}
               title={isMaster ? 'Current MASTER version' : 'Star as MASTER version'}
               onClick={(e) => {
                 e.stopPropagation();
@@ -282,20 +306,39 @@ export function ProductsColumn({
               }}
             >
               <Icon name={isMaster ? 'star-filled' : 'star'} size="sm" />
-            </Button>
-            {isMasterSlot && <Badge tone="accent">MASTER</Badge>}
+            </button>
+            {isMasterSlot && (
+              <span className="org-prodcol__master-tag">
+                <Badge tone="accent">MASTER</Badge>
+              </span>
+            )}
             <span className="org-prodcol__verlabel">{ver.label}</span>
+            <button
+              type="button"
+              className="org-prodcol__dl"
+              aria-label={`Download ${ver.label} as .zip`}
+              title={`Download ${ver.label} (.zip)`}
+              onClick={(e) => {
+                e.stopPropagation();
+                if (task) downloadUrl(apiClient.productVersionDownloadUrl(task.id, ver.id, activeProjectUuid));
+              }}
+            >
+              <Icon name="download" size="sm" />
+            </button>
             <span className="org-prodcol__comment" title={ver.comment}>
               {ver.comment || 'No comment'}
             </span>
-            <Text size="sm" variant="muted">
+            <span
+              className="org-prodcol__meta"
+              title={`${ver.author_name ?? 'artist'} · ${dateStr} · ${ver.files?.length ?? 0} files`}
+            >
               {ver.author_name ?? 'artist'} · {dateStr} · {ver.files?.length ?? 0}f
-            </Text>
+            </span>
           </div>
         </ContextMenu>
         {expanded && (
           <div className="org-prodcol__files">
-            {(ver.files ?? []).map((f) => renderFileRow(f, toggleKey))}
+            {(ver.files ?? []).map((f) => renderFileRow(f, toggleKey, ver.id))}
           </div>
         )}
       </div>
@@ -347,7 +390,7 @@ export function ProductsColumn({
                 All versions ({versionsAsc.length})
               </Text>
             </div>
-            {versionsAsc.map((v) => renderVersion(v, false))}
+            {versionsDesc.map((v) => renderVersion(v, false))}
           </>
         )}
       </div>

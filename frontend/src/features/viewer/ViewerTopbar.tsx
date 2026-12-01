@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   Badge,
   Button,
+  ColorPicker,
   Icon,
   Popover,
   SegmentedControl,
@@ -130,6 +131,12 @@ export function ViewerTopbar({
   onColorspaceChange,
 }: ViewerTopbarProps) {
   const viewportBg = useViewerStore((s) => s.viewportBg);
+  const strokeColor = useViewerStore((s) => s.strokeColor);
+  const setStrokeColor = useViewerStore((s) => s.setStrokeColor);
+  const strokeSize = useViewerStore((s) => s.strokeSize);
+  const setStrokeSize = useViewerStore((s) => s.setStrokeSize);
+  const strokeOpacity = useViewerStore((s) => s.strokeOpacity);
+  const setStrokeOpacity = useViewerStore((s) => s.setStrokeOpacity);
   const setViewportBg = useViewerStore((s) => s.setViewportBg);
   const rowARef = useRef<HTMLDivElement>(null);
   const rowBRef = useRef<HTMLDivElement>(null);
@@ -165,6 +172,8 @@ export function ViewerTopbar({
     mediaKind === 'udim' ||
     mediaKind === 'video' ||
     (is3D && (viewerState.frozen || viewerState.activeTextureIndex !== null));
+  // Live 3D also honours Ev / G / Sat / Hue (they drive the light rig exposure).
+  const isColorAdjustable = isVisualColor || isLive3D;
   const isZoomable2D =
     mediaKind === 'image2d' ||
     mediaKind === 'udim' ||
@@ -270,17 +279,19 @@ export function ViewerTopbar({
     {
       id: 'grid',
       priority: 5,
-      widthPx: 44,
+      widthPx: 30,
       element: (
-        <Tooltip content="Toggle pixel grid (visible >= 800%)">
+        <Tooltip content="Pixel grid: draws a line around every pixel once zoomed to 800% or more">
           <Button
             variant="toggle"
             size="sm"
+            className="org-vtopbar__ibtn"
             disabled={!isVisualColor}
             pressed={viewerState.pixelGrid}
+            aria-label="Pixel grid"
             onClick={() => onUpdate({ pixelGrid: !viewerState.pixelGrid })}
           >
-            Grid
+            <Icon name="grid" size="sm" />
           </Button>
         </Tooltip>
       ),
@@ -288,17 +299,22 @@ export function ViewerTopbar({
     {
       id: 'freeze',
       priority: is3D ? 2 : 13,
-      widthPx: 54,
+      widthPx: 30,
       element: (
-        <Tooltip content="Freeze 3D frame for 2D pixel inspection" shortcut="Tab">
+        <Tooltip
+          content="Freeze: captures the current 3D view as a still image so you can inspect and annotate its pixels in 2D"
+          shortcut="Tab"
+        >
           <Button
             variant="toggle"
             size="sm"
+            className="org-vtopbar__ibtn"
+            aria-label="Freeze 3D frame"
             disabled={!is3D || viewerState.activeTextureIndex !== null}
             pressed={viewerState.frozen}
             onClick={() => onUpdate({ frozen: !viewerState.frozen })}
           >
-            Freeze
+            <Icon name="snowflake" size="sm" />
           </Button>
         </Tooltip>
       ),
@@ -306,17 +322,19 @@ export function ViewerTopbar({
     {
       id: 'clip',
       priority: 7,
-      widthPx: 42,
+      widthPx: 30,
       element: (
-        <Tooltip content="Clipping overlay (out-of-gamut / >1.0 / <0.0)">
+        <Tooltip content="Clipping: highlights pixels that are out of gamut, above 1.0 or below 0.0">
           <Button
             variant="toggle"
             size="sm"
+            className="org-vtopbar__ibtn"
+            aria-label="Clipping overlay"
             disabled={!isVisualColor}
             pressed={viewerState.clipping}
             onClick={() => onUpdate({ clipping: !viewerState.clipping })}
           >
-            Clip
+            <Icon name="clip" size="sm" />
           </Button>
         </Tooltip>
       ),
@@ -324,18 +342,19 @@ export function ViewerTopbar({
     {
       id: 'falseColor',
       priority: 6,
-      widthPx: 66,
+      widthPx: 30,
       element: (
-        <Tooltip content="False color exposure / IRE overlay">
+        <Tooltip content="False colour: maps brightness to a colour scale (IRE) to judge exposure at a glance">
           <Button
             variant="toggle"
             size="sm"
+            className="org-vtopbar__ibtn"
             disabled={!isVisualColor}
             pressed={viewerState.falseColor}
             aria-label="False color"
             onClick={() => onUpdate({ falseColor: !viewerState.falseColor })}
           >
-            False
+            <Icon name="false-color" size="sm" />
           </Button>
         </Tooltip>
       ),
@@ -343,17 +362,19 @@ export function ViewerTopbar({
     {
       id: 'bypass',
       priority: 8,
-      widthPx: 56,
+      widthPx: 30,
       element: (
-        <Tooltip content="Bypass color adjustments" shortcut="S">
+        <Tooltip content="Bypass: shows the original image without Ev, gamma, saturation or hue changes" shortcut="S">
           <Button
             variant="toggle"
             size="sm"
-            disabled={!isVisualColor}
+            className="org-vtopbar__ibtn"
+            aria-label="Bypass colour adjustments"
+            disabled={!isColorAdjustable}
             pressed={viewerState.bypass}
             onClick={() => onUpdate({ bypass: !viewerState.bypass })}
           >
-            Bypass
+            <Icon name="bypass" size="sm" />
           </Button>
         </Tooltip>
       ),
@@ -361,17 +382,18 @@ export function ViewerTopbar({
     {
       id: 'viewBg',
       priority: 4,
-      widthPx: 46,
+      widthPx: 30,
       element: (
         <Popover
           trigger={
             <Button
               variant="default"
               size="sm"
+              className="org-vtopbar__ibtn"
               aria-label="View settings"
-              title="Viewport background & display options"
+              title="View: viewport background and display options"
             >
-              View
+              <Icon name="monitor" size="sm" />
             </Button>
           }
         >
@@ -405,6 +427,32 @@ export function ViewerTopbar({
             onChange={(val) => onUpdate({ shadingMode: val as ShadingMode })}
           />
         </div>
+      ),
+    },
+    {
+      id: 'lights',
+      priority: is3D ? 4 : 17,
+      widthPx: 30,
+      element: (
+        <Tooltip
+          content={
+            viewerState.showLights
+              ? 'Lights on: scene lights are used. Click to hide every light and show only the geometry'
+              : 'Geometry only: lights hidden, neutral headlight. Click to show the scene lights again'
+          }
+        >
+          <Button
+            variant="toggle"
+            size="sm"
+            className="org-vtopbar__ibtn"
+            aria-label="Show scene lights"
+            disabled={!isLive3D}
+            pressed={viewerState.showLights}
+            onClick={() => onUpdate({ showLights: !viewerState.showLights })}
+          >
+            <Icon name={viewerState.showLights ? 'bulb' : 'bulb-off'} size="sm" />
+          </Button>
+        </Tooltip>
       ),
     },
     {
@@ -517,12 +565,13 @@ export function ViewerTopbar({
     {
       id: 'ev',
       priority: 1,
-      widthPx: 192,
+      widthPx: 120,
       element: (
         <div className="org-vtopbar__color org-vtopbar__color--ev">
           <span className="org-vtopbar__clabel">Ev</span>
           <Slider
             ariaLabel="Exposure stops slider"
+            valueDisplay="overlay"
             inputAriaLabel="Exposure stops"
             value={viewerState.exposure}
             baselineValue={DEFAULT_FILE_VIEWER_STATE.exposure}
@@ -532,7 +581,7 @@ export function ViewerTopbar({
             softMax={4}
             step={0.1}
             precision={2}
-            disabled={!isVisualColor}
+            disabled={!isColorAdjustable}
             onChange={(exposure) => onUpdate({ exposure })}
           />
           {evDirty && (
@@ -551,12 +600,13 @@ export function ViewerTopbar({
     {
       id: 'gamma',
       priority: 2,
-      widthPx: 172,
+      widthPx: 120,
       element: (
         <div className="org-vtopbar__color org-vtopbar__color--g">
           <span className="org-vtopbar__clabel">G</span>
           <Slider
             ariaLabel="Gamma slider"
+            valueDisplay="overlay"
             inputAriaLabel="Gamma"
             value={viewerState.gamma}
             baselineValue={DEFAULT_FILE_VIEWER_STATE.gamma}
@@ -566,7 +616,7 @@ export function ViewerTopbar({
             softMax={3}
             step={0.05}
             precision={2}
-            disabled={!isVisualColor}
+            disabled={!isColorAdjustable}
             onChange={(gamma) => onUpdate({ gamma })}
           />
           {gDirty && (
@@ -585,12 +635,13 @@ export function ViewerTopbar({
     {
       id: 'sat',
       priority: 3,
-      widthPx: 172,
+      widthPx: 120,
       element: (
         <div className="org-vtopbar__color org-vtopbar__color--sat">
           <span className="org-vtopbar__clabel">Sat</span>
           <Slider
             ariaLabel="Saturation slider"
+            valueDisplay="overlay"
             inputAriaLabel="Saturation"
             value={viewerState.saturation}
             baselineValue={DEFAULT_FILE_VIEWER_STATE.saturation}
@@ -598,7 +649,7 @@ export function ViewerTopbar({
             max={3}
             step={0.05}
             precision={2}
-            disabled={!isVisualColor}
+            disabled={!isColorAdjustable}
             onChange={(saturation) => onUpdate({ saturation })}
           />
           {satDirty && (
@@ -617,12 +668,13 @@ export function ViewerTopbar({
     {
       id: 'hue',
       priority: 4,
-      widthPx: 172,
+      widthPx: 120,
       element: (
         <div className="org-vtopbar__color org-vtopbar__color--hue">
           <span className="org-vtopbar__clabel">Hue</span>
           <Slider
             ariaLabel="Hue rotation slider"
+            valueDisplay="overlay"
             inputAriaLabel="Hue rotation"
             value={viewerState.hue}
             baselineValue={DEFAULT_FILE_VIEWER_STATE.hue}
@@ -631,7 +683,7 @@ export function ViewerTopbar({
             step={1}
             precision={0}
             unit="°"
-            disabled={!isVisualColor}
+            disabled={!isColorAdjustable}
             onChange={(hue) => onUpdate({ hue })}
           />
           {hueDirty && (
@@ -710,6 +762,50 @@ export function ViewerTopbar({
             </Stack>
           </Popover>
         )}
+      </div>
+
+      {/* Row C: quick stroke settings (colour, opacity, size) */}
+      <div className="org-vtopbar__row org-vtopbar__row--stroke" data-row="c" aria-label="Stroke settings">
+        <div className="org-vtopbar__row-items">
+          <span className="org-vtopbar__clabel">Stroke</span>
+          <div className="org-vtopbar__stroke-color">
+            <ColorPicker ariaLabel="Stroke color" value={strokeColor} onChange={setStrokeColor} />
+          </div>
+          <div className="org-vtopbar__item org-vtopbar__item--grow">
+            <div className="org-vtopbar__color">
+              <span className="org-vtopbar__clabel">Opacity</span>
+              <Slider
+                ariaLabel="Stroke opacity slider"
+                valueDisplay="overlay"
+                value={Math.round(strokeOpacity * 100)}
+                baselineValue={100}
+                min={5}
+                max={100}
+                step={1}
+                mode="int"
+                unit="%"
+                onChange={(v) => setStrokeOpacity(v / 100)}
+              />
+            </div>
+          </div>
+          <div className="org-vtopbar__item org-vtopbar__item--grow">
+            <div className="org-vtopbar__color">
+              <span className="org-vtopbar__clabel">Size</span>
+              <Slider
+                ariaLabel="Stroke size slider"
+                valueDisplay="overlay"
+                value={strokeSize}
+                baselineValue={3}
+                min={1}
+                max={512}
+                logarithmic
+                mode="int"
+                unit=" px"
+                onChange={setStrokeSize}
+              />
+            </div>
+          </div>
+        </div>
       </div>
     </div>
   );

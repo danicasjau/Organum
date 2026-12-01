@@ -9,7 +9,7 @@ if errorlevel 1 (
   echo [ORGANUM] Error: 'uv' was not found on PATH.
   echo Install uv from https://docs.astral.sh/uv/ and retry.
   pause
-  exit /b 1
+  exit /b 1b
 )
 
 where npm >nul 2>nul
@@ -47,6 +47,11 @@ if not exist "%ROOT%\frontend\node_modules" (
 )
 
 if not exist "%ROOT%\data\demo_project\00_Pipeline\project.json" (
+  if not defined ORGANUM_INITIAL_ADMIN_PASSWORD (
+    echo [ORGANUM] First run: set ORGANUM_INITIAL_ADMIN_PASSWORD ^(at least 10 characters^) and start again.
+    pause
+    exit /b 1
+  )
   echo [ORGANUM] Generating demo project...
   pushd "%ROOT%\backend"
   call uv run python scripts/make_demo_data.py

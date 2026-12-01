@@ -24,12 +24,12 @@ test.describe('Phase 7D — Gantt, Workload Heatmap & Dual-Mode Dependency/Entit
 
     // 1. Producer (prod_maya) -> /tasks
     await loginAs(page, 'prod_maya', 'DemoPass123!', { targetPath: '/tasks' });
-    await expect(page.getByRole('tab', { name: 'Gantt' })).toBeVisible({ timeout: 10000 });
-    await expect(page.getByRole('tab', { name: 'Workload' })).toBeVisible();
+    await expect(page.getByRole('complementary', { name: 'Task views' }).getByRole('button', { name: /^Gantt/ })).toBeVisible({ timeout: 10000 });
+    await expect(page.getByRole('complementary', { name: 'Task views' }).getByRole('button', { name: /^Workload/ })).toBeVisible();
     await expect(page.getByRole('tab', { name: 'Graph' })).toBeVisible();
 
     // --- Gantt View ---
-    await page.getByRole('tab', { name: 'Gantt' }).click();
+    await page.getByRole('complementary', { name: 'Task views' }).getByRole('button', { name: /^Gantt/ }).click();
     const gantt = page.locator('[data-ui="gantt-view"]');
     await expect(gantt).toBeVisible();
     await expect(gantt.getByRole('button', { name: 'Links' })).toHaveAttribute(
@@ -78,7 +78,7 @@ test.describe('Phase 7D — Gantt, Workload Heatmap & Dual-Mode Dependency/Entit
     await page.getByRole('button', { name: 'Toggle theme' }).click();
 
     // --- Workload View ---
-    await page.getByRole('tab', { name: 'Workload' }).click();
+    await page.getByRole('complementary', { name: 'Task views' }).getByRole('button', { name: /^Workload/ }).click();
     const workload = page.locator('[data-ui="workload-view"]');
     await expect(workload).toBeVisible();
     await expect(workload.getByLabel('Utilization legend')).toBeVisible();
@@ -136,7 +136,7 @@ test.describe('Phase 7D — Gantt, Workload Heatmap & Dual-Mode Dependency/Entit
     // 2. Director (dir_alex): all planning views visible, zero 403s, task bars without supervisor cap are read-only
     await logoutViaMenu(page);
     await loginAs(page, 'dir_alex', 'DemoPass123!', { targetPath: '/tasks' });
-    await page.getByRole('tab', { name: 'Gantt' }).click();
+    await page.getByRole('complementary', { name: 'Task views' }).getByRole('button', { name: /^Gantt/ }).click();
     await expect(page.locator('[data-ui="gantt-view"]')).toBeVisible();
     const dirModBar = page
       .locator('[data-gantt-bar]')
@@ -145,7 +145,7 @@ test.describe('Phase 7D — Gantt, Workload Heatmap & Dual-Mode Dependency/Entit
     await expect(dirModBar).toBeVisible({ timeout: 10000 });
     await expect(dirModBar).not.toHaveClass(/is-editable/);
 
-    await page.getByRole('tab', { name: 'Workload' }).click();
+    await page.getByRole('complementary', { name: 'Task views' }).getByRole('button', { name: /^Workload/ }).click();
     await expect(page.locator('[data-ui="workload-view"]')).toBeVisible();
     await page.getByRole('tab', { name: 'Graph' }).click();
     await expect(page.locator('[data-ui="graph-view"]')).toBeVisible();
@@ -153,9 +153,9 @@ test.describe('Phase 7D — Gantt, Workload Heatmap & Dual-Mode Dependency/Entit
     // 3. Client (cli_jordan): Gantt, Workload, Graph excluded completely, zero 403s
     await logoutViaMenu(page);
     await loginAs(page, 'cli_jordan', 'DemoPass123!', { targetPath: '/tasks' });
-    await expect(page.getByRole('tab', { name: 'Grid' })).toBeVisible({ timeout: 10000 });
-    await expect(page.getByRole('tab', { name: 'Gantt' })).toHaveCount(0);
-    await expect(page.getByRole('tab', { name: 'Workload' })).toHaveCount(0);
+    await expect(page.getByRole('complementary', { name: 'Task views' }).getByRole('button', { name: /^Grid/ })).toBeVisible({ timeout: 10000 });
+    await expect(page.getByRole('complementary', { name: 'Task views' }).getByRole('button', { name: /^Gantt/ })).toHaveCount(0);
+    await expect(page.getByRole('complementary', { name: 'Task views' }).getByRole('button', { name: /^Workload/ })).toHaveCount(0);
     await expect(page.getByRole('tab', { name: 'Graph' })).toHaveCount(0);
 
     expect(forbiddenUrls).toEqual([]);

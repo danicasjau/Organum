@@ -77,6 +77,8 @@ class Company(TimestampMixin, Base):
     )  # 'internal' | 'external' | 'group'
     color: Mapped[str] = mapped_column(String(32), default="--series-1", nullable=False)
     notes: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    # Logo/avatar image stored under <pipeline>/company_logos/ (PNG), None = no logo.
+    logo_file: Mapped[str | None] = mapped_column(String(255), nullable=True, default=None)
 
     departments: Mapped[list[CompanyDepartment]] = relationship(
         back_populates="company",

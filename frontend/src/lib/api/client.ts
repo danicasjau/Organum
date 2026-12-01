@@ -97,7 +97,54 @@ export type EntityLinksGraphOut = components['schemas']['EntityLinksGraphOut'];
 export type SuggestedDependencyOut = components['schemas']['SuggestedDependencyOut'];
 export type ApplyDependenciesRequest = components['schemas']['ApplyDependenciesRequest'];
 export type SavedViewOut = components['schemas']['SavedViewOut'];
+export type ConfoGridOut = components['schemas']['ConfoGridOut'];
+export type WorkHoursOut = components['schemas']['WorkHoursOut'];
+export type MilestoneOut = components['schemas']['MilestoneOut'];
+export type MilestoneIn = components['schemas']['MilestoneIn'];
+export type DraftOut = components['schemas']['DraftOut'];
+export type DraftChangeIn = components['schemas']['DraftChangeIn'];
+export type DraftChangeOut = components['schemas']['DraftChangeOut'];
+export type DraftPreviewOut = components['schemas']['DraftPreviewOut'];
+export type ScheduleVersionOut = components['schemas']['ScheduleVersionOut'];
+export type ScheduleCompareOut = components['schemas']['ScheduleCompareOut'];
+export type WorkHoursPut = components['schemas']['WorkHoursPut'];
+export type WorkDay = components['schemas']['WorkDay'];
+export type WorkException = components['schemas']['WorkException'];
+export type ActivationPeriodOut = components['schemas']['ActivationPeriodOut'];
+export type ActivationPeriodIn = components['schemas']['ActivationPeriodIn'];
+export type ActivationPeriodUpdate = components['schemas']['ActivationPeriodUpdate'];
+export type CompanyCommentOut = components['schemas']['CompanyCommentOut'];
+export type CompanyMembersOut = components['schemas']['CompanyMembersOut'];
+export type ScheduleWarningOut = components['schemas']['ScheduleWarningOut'];
+export type ConfoColumnOut = components['schemas']['ConfoColumnOut'];
+export type ConfoColumnCreate = components['schemas']['ConfoColumnCreate'];
+export type ConfoColumnUpdate = components['schemas']['ConfoColumnUpdate'];
+export type ConfoRowOut = components['schemas']['ConfoRowOut'];
+export type ConfoCellChangeIn = components['schemas']['ConfoCellChangeIn'];
+export type ConfoCellsResult = components['schemas']['ConfoCellsResult'];
+export type ConfoImportRequest = components['schemas']['ConfoImportRequest'];
+export type ConfoImportPreviewOut = components['schemas']['ConfoImportPreviewOut'];
+export type ConfoImportCommitOut = components['schemas']['ConfoImportCommitOut'];
+export type ConfoImportMappingIn = components['schemas']['ConfoImportMappingIn'];
 export type SavedViewCreateRequest = components['schemas']['SavedViewCreateRequest'];
+export type RuleOut = components['schemas']['RuleOut'];
+export type RuleCreateRequest = components['schemas']['RuleCreateRequest'];
+export type RuleUpdateRequest = components['schemas']['RuleUpdateRequest'];
+export type RulePreviewRequest = components['schemas']['RulePreviewRequest'];
+export type RuleChangePreviewOut = components['schemas']['RuleChangePreviewOut'];
+export type RulePreviewOut = components['schemas']['RulePreviewOut'];
+export type RuleApplyRequest = components['schemas']['RuleApplyRequest'];
+export type RuleApplyOut = components['schemas']['RuleApplyOut'];
+export type DbColumnOut = components['schemas']['DbColumnOut'];
+export type DbTableSummaryOut = components['schemas']['DbTableSummaryOut'];
+export type DbTableRowsOut = components['schemas']['DbTableRowsOut'];
+export type DbQueryRequest = components['schemas']['DbQueryRequest'];
+export type DbQueryResultOut = components['schemas']['DbQueryResultOut'];
+export type DependencyTemplateOut = components['schemas']['DependencyTemplateOut'];
+export type DependencyTemplateCreateRequest = components['schemas']['DependencyTemplateCreateRequest'];
+export type DependencyTemplateUpdateRequest = components['schemas']['DependencyTemplateUpdateRequest'];
+export type DefaultTaskCreate = components['schemas']['DefaultTaskCreate'];
+export type DefaultTaskUpdate = components['schemas']['DefaultTaskUpdate'];
 
 export interface TaskListQuery {
   status?: string;
@@ -209,6 +256,11 @@ function readCsrfCookie(): string | null {
 
 let unauthorizedHandler: ((code?: string) => void) | null = null;
 let passwordChangeRequiredHandler: (() => void) | null = null;
+let authEpoch = 0;
+
+export function bumpAuthEpoch(): void {
+  authEpoch += 1;
+}
 
 export function registerAuthHandlers(handlers: {
   onUnauthorized?: (code?: string) => void;
@@ -218,48 +270,82 @@ export function registerAuthHandlers(handlers: {
   passwordChangeRequiredHandler = handlers.onPasswordChangeRequired ?? null;
 }
 
+export type NotifyScope = 'none' | 'involved' | 'connected';
+let notifyAsker: (() => Promise<NotifyScope | null>) | null = null;
+
+/** Registered by NotifyChoiceHost; returns an unregister function. */
+export function registerNotifyAsker(fn: () => Promise<NotifyScope | null>): () => void {
+  notifyAsker = fn;
+  return () => {
+    if (notifyAsker === fn) notifyAsker = null;
+  };
+}
+
+/** Ask the editor who to notify. Closing the dialog cancels the change. */
+async function notifyHeaders(needed: boolean): Promise<Record<string, string>> {
+  if (!needed || !notifyAsker) return {};
+  const scope = await notifyAsker();
+  if (scope === null) throw new Error('Change cancelled');
+  return { 'X-Notify': scope };
+}
+
+const hasDates = (p: object) => 'ideal_start_date' in p || 'ideal_finish_date' in p;
+
 export class ApiHttpError extends Error {
   status: number;
   code: string;
+  /** Structured error details (e.g. per-cell validation issues on 422). */
+  details: unknown;
 
-  constructor(status: number, code: string, message: string) {
+  constructor(status: number, code: string, message: string, details?: unknown) {
     super(message);
     this.status = status;
     this.code = code;
+    this.details = details;
   }
 }
 
 export async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
+  const reqEpoch = authEpoch;
   const method = (init?.method ?? 'GET').toUpperCase();
   const isMutating = method === 'POST' || method === 'PUT' || method === 'PATCH' || method === 'DELETE';
   const csrfToken = isMutating ? readCsrfCookie() : null;
   const isFormData = typeof FormData !== 'undefined' && init?.body instanceof FormData;
   const response = await fetch(path, {
     credentials: 'include',
+    ...init,
     headers: {
       ...(isFormData ? {} : { 'Content-Type': 'application/json' }),
       ...(csrfToken ? { 'X-CSRF-Token': csrfToken } : {}),
       ...(init?.headers ?? {}),
     },
-    ...init,
   });
   if (!response.ok) {
     let message = `HTTP ${response.status}`;
     let code = 'http_error';
+    let details: unknown;
     try {
       const body = (await response.json()) as ApiErrorEnvelope;
       if (body?.error?.message) message = body.error.message;
       if (body?.error?.code) code = body.error.code;
+      details = body?.error?.details;
     } catch {
       // ignore non-JSON body
     }
-    if (response.status === 401 && !path.includes('/auth/login') && !path.includes('/auth/me')) {
+    if (
+      response.status === 401 &&
+      reqEpoch === authEpoch &&
+      !path.includes('/auth/login') &&
+      !path.includes('/auth/me') &&
+      !path.includes('/auth/logout') &&
+      !path.startsWith('/api/v1/guest/')
+    ) {
       unauthorizedHandler?.(code);
     }
     if (response.status === 403 && code === 'password_change_required') {
       passwordChangeRequiredHandler?.();
     }
-    throw new ApiHttpError(response.status, code, message);
+    throw new ApiHttpError(response.status, code, message, details);
   }
   if (response.status === 204) {
     return undefined as T;
@@ -326,6 +412,75 @@ export const apiClient = {
   },
   userAvatarUrl: (userId: string, projectUuid?: string | null) =>
     `${getProjBase(projectUuid)}/users/${userId}/avatar`,
+
+  uploadCompanyLogo: (companyId: string, file: File, projectUuid?: string | null) => {
+    const fd = new FormData();
+    fd.append('file', file);
+    return apiFetch<CompanyOut>(`${getProjBase(projectUuid)}/companies/${companyId}/logo`, {
+      method: 'POST',
+      body: fd,
+    });
+  },
+  deleteCompanyLogo: (companyId: string, projectUuid?: string | null) =>
+    apiFetch<CompanyOut>(`${getProjBase(projectUuid)}/companies/${companyId}/logo`, {
+      method: 'DELETE',
+    }),
+  /** Logo URL with a cache-buster tied to the stored file (null when there is no logo). */
+  companyLogoUrl: (company: Pick<CompanyOut, 'id' | 'logo_file' | 'updated_at'>, projectUuid?: string | null) =>
+    company.logo_file
+      ? `${getProjBase(projectUuid)}/companies/${company.id}/logo?v=${encodeURIComponent(company.updated_at)}`
+      : null,
+
+  // ---- Downloads (Content-Disposition: attachment → browser download panel)
+  fileDownloadUrl: (fileId: string, projectUuid?: string | null) =>
+    `${getProjBase(projectUuid)}/files/${fileId}/content?download=1`,
+  scenefileDownloadUrl: (taskId: string, path: string, projectUuid?: string | null) =>
+    `${getProjBase(projectUuid)}/tasks/${taskId}/scenefiles/content?path=${encodeURIComponent(path)}&download=1`,
+  productVersionDownloadUrl: (taskId: string, versionId: string, projectUuid?: string | null) =>
+    `${getProjBase(projectUuid)}/tasks/${taskId}/product/versions/${versionId}/download`,
+  /** The task's master (starred) product version, else the newest, as a ZIP. */
+  taskDownloadUrl: (taskId: string, projectUuid?: string | null) =>
+    `${getProjBase(projectUuid)}/tasks/${taskId}/download`,
+  /** Styled .xlsx built server-side from exactly the rows the view shows. */
+  exportXlsx: async (
+    payload: {
+      title: string;
+      filename: string;
+      styled?: boolean;
+      sheets: Array<{
+        name: string;
+        columns: Array<{
+          key: string;
+          header: string;
+          kind?: 'text' | 'number' | 'integer' | 'date' | 'status' | 'priority' | 'boolean' | 'color';
+          width?: number;
+        }>;
+        rows: Array<Record<string, unknown>>;
+      }>;
+    },
+    projectUuid?: string | null,
+  ): Promise<Blob> => {
+    const res = await fetch(`${getProjBase(projectUuid)}/exports/xlsx`, {
+      method: 'POST',
+      credentials: 'include',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(readCsrfCookie() ? { 'X-CSRF-Token': readCsrfCookie()! } : {}),
+      },
+      body: JSON.stringify({ styled: true, ...payload }),
+    });
+    if (!res.ok) {
+      let message = `HTTP ${res.status}`;
+      try {
+        const body = (await res.json()) as ApiErrorEnvelope;
+        if (body?.error?.message) message = body.error.message;
+      } catch {
+        // ignore non-JSON body
+      }
+      throw new ApiHttpError(res.status, 'export_failed', message);
+    }
+    return res.blob();
+  },
 
   listCompanies: (projectUuid?: string | null) =>
     apiFetch<CompanyOut[]>(`${getProjBase(projectUuid)}/companies`),
@@ -416,13 +571,100 @@ export const apiClient = {
     qs.set('limit', String(limit));
     return apiFetch<AuditLogOut[]>(`${getProjBase(projectUuid)}/admin/audit?${qs.toString()}`);
   },
-  putTaskAssignments: (
+  listRules: (projectUuid?: string | null) =>
+    apiFetch<RuleOut[]>(`${getProjBase(projectUuid)}/rules`),
+  createRule: (payload: RuleCreateRequest, projectUuid?: string | null) =>
+    apiFetch<RuleOut>(`${getProjBase(projectUuid)}/rules`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  updateRule: (ruleId: string, payload: RuleUpdateRequest, projectUuid?: string | null) =>
+    apiFetch<RuleOut>(`${getProjBase(projectUuid)}/rules/${ruleId}`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    }),
+  deleteRule: (ruleId: string, projectUuid?: string | null) =>
+    apiFetch<void>(`${getProjBase(projectUuid)}/rules/${ruleId}`, {
+      method: 'DELETE',
+    }),
+  reorderRules: (ids: string[], projectUuid?: string | null) =>
+    apiFetch<RuleOut[]>(`${getProjBase(projectUuid)}/rules/reorder`, {
+      method: 'PUT',
+      body: JSON.stringify({ ids }),
+    }),
+  previewRule: (payload: RulePreviewRequest, projectUuid?: string | null) =>
+    apiFetch<RulePreviewOut>(`${getProjBase(projectUuid)}/rules/preview`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  applyRules: (payload: RuleApplyRequest, projectUuid?: string | null) =>
+    apiFetch<RuleApplyOut>(`${getProjBase(projectUuid)}/rules/apply`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  listDbTables: (projectUuid?: string | null) =>
+    apiFetch<DbTableSummaryOut[]>(`${getProjBase(projectUuid)}/admin/db/tables`),
+  browseDbTable: (
+    tableName: string,
+    opts?: {
+      page?: number;
+      pageSize?: number;
+      sort?: string;
+      sortDir?: 'asc' | 'desc';
+      filter?: string;
+    },
+    projectUuid?: string | null,
+  ) => {
+    const qs = new URLSearchParams();
+    if (opts?.page) qs.set('page', String(opts.page));
+    if (opts?.pageSize) qs.set('page_size', String(opts.pageSize));
+    if (opts?.sort) qs.set('sort', opts.sort);
+    if (opts?.sortDir) qs.set('sort_dir', opts.sortDir);
+    if (opts?.filter) qs.set('filter', opts.filter);
+    const suffix = qs.toString() ? `?${qs.toString()}` : '';
+    return apiFetch<DbTableRowsOut>(
+      `${getProjBase(projectUuid)}/admin/db/tables/${encodeURIComponent(tableName)}${suffix}`,
+    );
+  },
+  runDbQuery: (sql: string, projectUuid?: string | null) =>
+    apiFetch<DbQueryResultOut>(`${getProjBase(projectUuid)}/admin/db/query`, {
+      method: 'POST',
+      body: JSON.stringify({ sql }),
+    }),
+  listDependencyTemplates: (projectUuid?: string | null) =>
+    apiFetch<DependencyTemplateOut[]>(`${getProjBase(projectUuid)}/dependency-templates`),
+  createDependencyTemplate: (
+    payload: DependencyTemplateCreateRequest,
+    projectUuid?: string | null,
+  ) =>
+    apiFetch<DependencyTemplateOut>(`${getProjBase(projectUuid)}/dependency-templates`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  updateDependencyTemplate: (
+    templateId: string,
+    payload: DependencyTemplateUpdateRequest,
+    projectUuid?: string | null,
+  ) =>
+    apiFetch<DependencyTemplateOut>(
+      `${getProjBase(projectUuid)}/dependency-templates/${templateId}`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify(payload),
+      },
+    ),
+  deleteDependencyTemplate: (templateId: string, projectUuid?: string | null) =>
+    apiFetch<void>(`${getProjBase(projectUuid)}/dependency-templates/${templateId}`, {
+      method: 'DELETE',
+    }),
+  putTaskAssignments: async (
     taskId: string,
     assignments: TaskAssignmentItemIn[],
     projectUuid?: string | null,
   ) =>
     apiFetch<TaskAssignmentOut[]>(`${getProjBase(projectUuid)}/tasks/${taskId}/assignments`, {
       method: 'PUT',
+      headers: await notifyHeaders(true),
       body: JSON.stringify({ assignments }),
     }),
   putTaskShares: (
@@ -459,9 +701,10 @@ export const apiClient = {
     }),
   getTask: (taskId: string, projectUuid?: string | null) =>
     apiFetch<TaskDetailOut | ClientTaskDetailOut>(`${getProjBase(projectUuid)}/tasks/${taskId}`),
-  patchTask: (taskId: string, payload: TaskPatchRequest, projectUuid?: string | null) =>
+  patchTask: async (taskId: string, payload: TaskPatchRequest, projectUuid?: string | null) =>
     apiFetch<TaskDetailOut>(`${getProjBase(projectUuid)}/tasks/${taskId}`, {
       method: 'PATCH',
+      headers: await notifyHeaders(hasDates(payload)),
       body: JSON.stringify(payload),
     }),
   transitionTask: (
@@ -551,6 +794,150 @@ export const apiClient = {
   deleteSavedView: (viewId: string, projectUuid?: string | null) =>
     apiFetch<void>(`${getProjBase(projectUuid)}/saved-views/${viewId}`, {
       method: 'DELETE',
+    }),
+  // CR04 §5/§7 schedule drafts, versions, milestones
+  listMilestones: (projectUuid?: string | null) =>
+    apiFetch<MilestoneOut[]>(`${getProjBase(projectUuid)}/milestones`),
+  getScheduleDraft: (projectUuid?: string | null) =>
+    apiFetch<DraftOut>(`${getProjBase(projectUuid)}/schedule/draft`),
+  addScheduleDraftChanges: (changes: DraftChangeIn[], projectUuid?: string | null) =>
+    apiFetch<DraftOut>(`${getProjBase(projectUuid)}/schedule/draft/changes`, {
+      method: 'POST',
+      body: JSON.stringify({ changes }),
+    }),
+  revertScheduleDraftChange: (changeId: string, projectUuid?: string | null) =>
+    apiFetch<DraftOut>(`${getProjBase(projectUuid)}/schedule/draft/changes/${changeId}`, {
+      method: 'DELETE',
+    }),
+  discardScheduleDraft: (projectUuid?: string | null) =>
+    apiFetch<void>(`${getProjBase(projectUuid)}/schedule/draft`, { method: 'DELETE' }),
+  previewScheduleDraft: (projectUuid?: string | null) =>
+    apiFetch<DraftPreviewOut>(`${getProjBase(projectUuid)}/schedule/draft/preview`),
+  saveScheduleDraft: async (
+    payload: { comment: string; overwrite_conflicts?: boolean },
+    projectUuid?: string | null,
+  ) =>
+    apiFetch<ScheduleVersionOut>(`${getProjBase(projectUuid)}/schedule/draft/save`, {
+      method: 'POST',
+      headers: await notifyHeaders(true),
+      body: JSON.stringify(payload),
+    }),
+  listScheduleVersions: (projectUuid?: string | null) =>
+    apiFetch<ScheduleVersionOut[]>(`${getProjBase(projectUuid)}/schedule/versions`),
+  starScheduleVersion: (id: string, starred: boolean, projectUuid?: string | null) =>
+    apiFetch<ScheduleVersionOut>(`${getProjBase(projectUuid)}/schedule/versions/${id}/star`, {
+      method: 'POST',
+      body: JSON.stringify({ starred }),
+    }),
+  jumpToScheduleVersion: (id: string, projectUuid?: string | null) =>
+    apiFetch<DraftOut>(`${getProjBase(projectUuid)}/schedule/versions/${id}/jump`, {
+      method: 'POST',
+    }),
+  compareScheduleVersions: (a: string, b: string, projectUuid?: string | null) =>
+    apiFetch<ScheduleCompareOut>(
+      `${getProjBase(projectUuid)}/schedule/versions/compare?a=${encodeURIComponent(a)}&b=${encodeURIComponent(b)}`,
+    ),
+  // CR04 §6/§8/§11 people & time
+  getWorkHours: (userId: string, projectUuid?: string | null) =>
+    apiFetch<WorkHoursOut>(`${getProjBase(projectUuid)}/users/${userId}/work-hours`),
+  putWorkHours: (userId: string, payload: WorkHoursPut, projectUuid?: string | null) =>
+    apiFetch<WorkHoursOut>(`${getProjBase(projectUuid)}/users/${userId}/work-hours`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }),
+  listActivationPeriods: (
+    query: { target_kind?: string; target_id?: string } = {},
+    projectUuid?: string | null,
+  ) => {
+    const qs = new URLSearchParams();
+    if (query.target_kind) qs.set('target_kind', query.target_kind);
+    if (query.target_id) qs.set('target_id', query.target_id);
+    const suffix = qs.toString() ? `?${qs.toString()}` : '';
+    return apiFetch<ActivationPeriodOut[]>(`${getProjBase(projectUuid)}/activation-periods${suffix}`);
+  },
+  createActivationPeriod: (payload: ActivationPeriodIn, projectUuid?: string | null) =>
+    apiFetch<ActivationPeriodOut>(`${getProjBase(projectUuid)}/activation-periods`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  updateActivationPeriod: (
+    id: string,
+    patch: ActivationPeriodUpdate,
+    projectUuid?: string | null,
+  ) =>
+    apiFetch<ActivationPeriodOut>(`${getProjBase(projectUuid)}/activation-periods/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify(patch),
+    }),
+  deleteActivationPeriod: (id: string, projectUuid?: string | null) =>
+    apiFetch<void>(`${getProjBase(projectUuid)}/activation-periods/${id}`, { method: 'DELETE' }),
+  listScheduleWarnings: (taskId?: string | null, projectUuid?: string | null) =>
+    apiFetch<ScheduleWarningOut[]>(
+      `${getProjBase(projectUuid)}/schedule/warnings${taskId ? `?task_id=${taskId}` : ''}`,
+    ),
+  listCompanyComments: (companyId: string, projectUuid?: string | null) =>
+    apiFetch<CompanyCommentOut[]>(`${getProjBase(projectUuid)}/companies/${companyId}/comments`),
+  addCompanyComment: (companyId: string, body: string, projectUuid?: string | null) =>
+    apiFetch<CompanyCommentOut>(`${getProjBase(projectUuid)}/companies/${companyId}/comments`, {
+      method: 'POST',
+      body: JSON.stringify({ body }),
+    }),
+  deleteCompanyComment: (companyId: string, commentId: string, projectUuid?: string | null) =>
+    apiFetch<void>(
+      `${getProjBase(projectUuid)}/companies/${companyId}/comments/${commentId}`,
+      { method: 'DELETE' },
+    ),
+  getCompanyMembers: (companyId: string, projectUuid?: string | null) =>
+    apiFetch<CompanyMembersOut>(`${getProjBase(projectUuid)}/companies/${companyId}/members`),
+  putCompanyMembers: (companyId: string, userIds: string[], projectUuid?: string | null) =>
+    apiFetch<CompanyMembersOut>(`${getProjBase(projectUuid)}/companies/${companyId}/members`, {
+      method: 'PUT',
+      body: JSON.stringify({ user_ids: userIds }),
+    }),
+  // CR04 §3 Confo
+  getConfo: (projectUuid?: string | null) =>
+    apiFetch<ConfoGridOut>(`${getProjBase(projectUuid)}/confo`),
+  patchConfoCells: (changes: ConfoCellChangeIn[], projectUuid?: string | null) =>
+    apiFetch<ConfoCellsResult>(`${getProjBase(projectUuid)}/confo/cells`, {
+      method: 'PATCH',
+      body: JSON.stringify({ changes }),
+    }),
+  createConfoColumn: (payload: ConfoColumnCreate, projectUuid?: string | null) =>
+    apiFetch<ConfoColumnOut>(`${getProjBase(projectUuid)}/confo/columns`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  updateConfoColumn: (id: string, patch: ConfoColumnUpdate, projectUuid?: string | null) =>
+    apiFetch<ConfoColumnOut>(`${getProjBase(projectUuid)}/confo/columns/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify(patch),
+    }),
+  reorderConfoColumns: (ids: string[], projectUuid?: string | null) =>
+    apiFetch<ConfoColumnOut[]>(`${getProjBase(projectUuid)}/confo/columns/order`, {
+      method: 'PUT',
+      body: JSON.stringify({ ids }),
+    }),
+  deleteConfoColumn: (id: string, projectUuid?: string | null) =>
+    apiFetch<void>(`${getProjBase(projectUuid)}/confo/columns/${id}`, { method: 'DELETE' }),
+  listConfoTrash: (projectUuid?: string | null) =>
+    apiFetch<ConfoColumnOut[]>(`${getProjBase(projectUuid)}/confo/columns/trash`),
+  restoreConfoColumn: (id: string, projectUuid?: string | null) =>
+    apiFetch<ConfoColumnOut>(`${getProjBase(projectUuid)}/confo/columns/${id}/restore`, {
+      method: 'POST',
+    }),
+  purgeConfoColumn: (id: string, projectUuid?: string | null) =>
+    apiFetch<void>(`${getProjBase(projectUuid)}/confo/columns/${id}/purge`, {
+      method: 'DELETE',
+    }),
+  previewConfoImport: (payload: ConfoImportRequest, projectUuid?: string | null) =>
+    apiFetch<ConfoImportPreviewOut>(`${getProjBase(projectUuid)}/confo/import/preview`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  commitConfoImport: (payload: ConfoImportRequest, projectUuid?: string | null) =>
+    apiFetch<ConfoImportCommitOut>(`${getProjBase(projectUuid)}/confo/import/commit`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
     }),
   getEntityLinks: (entityId: string, depth = 3, projectUuid?: string | null) =>
     apiFetch<EntityLinksResponse>(
@@ -690,10 +1077,10 @@ export const apiClient = {
   // Project-scoped departments catalog
   listDepartments: (projectUuid?: string | null) =>
     apiFetch<DepartmentOut[]>(`${getProjBase(projectUuid)}/departments`),
-  createDepartment: (name: string, projectUuid?: string | null) =>
+  createDepartment: (name: string, projectUuid?: string | null, shortCode?: string) =>
     apiFetch<DepartmentOut>(`${getProjBase(projectUuid)}/departments`, {
       method: 'POST',
-      body: JSON.stringify({ name }),
+      body: JSON.stringify({ name, short_code: shortCode?.trim() || undefined }),
     }),
   updateDepartment: (
     deptId: string,
@@ -719,17 +1106,23 @@ export const apiClient = {
       method: 'PUT',
       body: JSON.stringify({ ids }),
     }),
-  createDefaultTask: (deptId: string, name: string, projectUuid?: string | null) =>
+  createDefaultTask: (
+    deptId: string,
+    nameOrPayload: string | DefaultTaskCreate,
+    projectUuid?: string | null,
+  ) =>
     apiFetch<DefaultTaskOut>(
       `${getProjBase(projectUuid)}/departments/${deptId}/default-tasks`,
       {
         method: 'POST',
-        body: JSON.stringify({ name }),
+        body: JSON.stringify(
+          typeof nameOrPayload === 'string' ? { name: nameOrPayload } : nameOrPayload,
+        ),
       },
     ),
   updateDefaultTask: (
     taskId: string,
-    patch: { name?: string; sort_order?: number },
+    patch: DefaultTaskUpdate,
     projectUuid?: string | null,
   ) =>
     apiFetch<DefaultTaskOut>(

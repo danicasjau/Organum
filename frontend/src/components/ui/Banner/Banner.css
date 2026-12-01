@@ -3,9 +3,10 @@
     display: flex;
     align-items: center;
     gap: var(--space-2);
-    padding: var(--space-2) var(--space-3);
-    border: 1px solid var(--border-dark);
-    border-left: var(--dirty-bar-w) solid var(--info);
+    padding: var(--space-2) var(--space-4);
+    border: 1px solid var(--border);
+    border-left: var(--status-bar-w) solid var(--info);
+    border-radius: var(--radius-sm);
     background: var(--info-soft);
     color: var(--text);
   }
@@ -64,16 +65,21 @@
   }
 
   .org-toast {
+    --toast-life: 4.5s;
+    position: relative;
+    overflow: hidden;
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: var(--space-3);
     min-width: var(--popover-min-w);
-    padding: var(--space-2) var(--space-3);
-    border: 1px solid var(--border-dark);
-    border-left: var(--dirty-bar-w) solid var(--accent);
-    background: var(--surface-window);
-    box-shadow: var(--shadow-popup);
+    padding: var(--space-2) var(--space-4);
+    border: 1px solid var(--border);
+    border-left: var(--status-bar-w) solid var(--st-review);
+    background: var(--bg-raised);
+    border-radius: var(--radius-sm);
+    box-shadow: var(--sh-raised), var(--elev-2);
+    animation: org-pop-in var(--motion-popover);
   }
 
   .org-toast[data-severity='success'] {
@@ -85,7 +91,32 @@
   }
 
   .org-toast[data-severity='danger'] {
+    --toast-life: 8s;
     border-left-color: var(--danger);
+  }
+
+  /* Time-left bar: the toast closes itself when it runs out. */
+  .org-toast::after {
+    content: '';
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: var(--space-half);
+    background: currentColor;
+    opacity: 0.25;
+    transform-origin: left;
+    animation: org-toast-life var(--toast-life) linear forwards;
+  }
+
+  @keyframes org-toast-life {
+    from {
+      transform: scaleX(1);
+    }
+
+    to {
+      transform: scaleX(0);
+    }
   }
 }
 
