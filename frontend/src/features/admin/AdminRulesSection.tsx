@@ -2,7 +2,6 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useMemo, useState } from 'react';
 import {
   Badge,
-  Banner,
   Button,
   Checkbox,
   Panel,
@@ -11,6 +10,7 @@ import {
   Stack,
   Text,
   TextField,
+  useFlashToast,
 } from '../../components/ui';
 import {
   apiClient,
@@ -362,7 +362,9 @@ export function AdminRulesSection({ projectUuid }: { projectUuid: string | null 
   const [previewMatchesCurrent, setPreviewMatchesCurrent] = useState(false);
   const [dragRuleId, setDragRuleId] = useState<string | null>(null);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
+  useFlashToast(statusMsg, () => setStatusMsg(null), 'success');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  useFlashToast(errorMsg, () => setErrorMsg(null), 'danger');
   const [busy, setBusy] = useState(false);
 
   const loadRuleIntoForm = (rule: RuleOut) => {
@@ -667,8 +669,6 @@ export function AdminRulesSection({ projectUuid }: { projectUuid: string | null 
       </aside>
 
       <div className="org-rules__editor">
-        {errorMsg && <Banner severity="danger">{errorMsg}</Banner>}
-        {statusMsg && <Banner severity="success">{statusMsg}</Banner>}
 
         <Panel
           title={

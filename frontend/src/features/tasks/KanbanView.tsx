@@ -2,10 +2,10 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { useMemo, useRef, useState } from 'react';
 import {
-  Avatar,
   Badge,
-  CapacityBadgeList,
-  PriorityMarker,
+  Button,
+  ContextMenu,
+  type MenuEntry,
   Select,
   StatusChip,
   Text,
@@ -17,98 +17,48 @@ import {
   type ClientProductOut,
   type ProductVersionOut,
   type TaskListItemOut,
+  type UserOut,
 } from '../../lib/api/client';
 import { useProjectStore } from '../project/projectStore';
-import { ALL_WORKFLOW_STATUSES, isOverdueDate } from './taskHelpers';
+import { ALL_WORKFLOW_STATUSES } from './taskHelpers';
 import { useTasksStore, type KanbanSwimlane } from './tasksStore';
+import { hideMenu, useHidden } from './hiddenItemsStore';
+import { TaskCard } from './TaskCard';
 import { TaskTransitionDialog } from './TaskTransitionDialog';
 import './KanbanView.css';
-import { DepartmentTag } from '../departments/DepartmentTag';
-import { TaskUnreadDot } from '../reviews/TaskUnreadDot';
-
-function KanbanProgressFill({ logged, bid }: { logged: number; bid: number | null | undefined }) {
-  const ref = useRef<HTMLDivElement>(null);
-  const pct = bid && bid > 0 ? Math.min(100, Math.round((logged / bid) * 100)) : 0;
-  useCssVarRef(ref, '--kv-fill-pct', `${pct}%`);
-  return (
-    <div className="org-kanban__progress" title={`${logged}h / ${bid ?? 0}h`}>
-      <div ref={ref} className="org-kanban__progress-fill" />
-    </div>
-  );
-}
 
 function KanbanCard({
   task,
   selected,
+  studio,
   onSelect,
   onDragStartTask,
+  menu = [],
 }: {
+  menu?: ReadonlyArray<MenuEntry>;
   task: TaskListItemOut;
   selected: boolean;
+  studio?: string | null;
   onSelect: () => void;
   onDragStartTask: (task: TaskListItemOut) => void;
 }) {
-  const overdue = isOverdueDate(task.ideal_finish_date, task.status);
   return (
-    <div
-      draggable
-      tabIndex={0}
-      role="button"
-      data-task-id={task.id}
-      data-selected={selected ? 'true' : undefined}
-      className="org-kanban__card"
-      onClick={onSelect}
-      onDragStart={(e) => {
-        e.dataTransfer.setData('text/plain', task.id);
-        e.dataTransfer.effectAllowed = 'move';
-        onDragStartTask(task);
-      }}
-      onKeyDown={(e) => {
-        if (e.key === 'Enter' || e.key === ' ') {
-          e.preventDefault();
-          onSelect();
-        }
-      }}
-    >
-      <div className="org-kanban__card-top">
-        <span className="org-kanban__code">{task.task_code}</span>
-        <TaskUnreadDot
-          taskId={task.id}
-          feedbackAt={task.last_feedback_at}
-          by={task.last_feedback_by}
+    <ContextMenu items={menu}>
+      <span className="org-ctx-contents">
+        <TaskCard
+          task={task}
+          selected={selected}
+          studio={studio}
+          draggable
+          onSelect={onSelect}
+          onDragStart={(e) => {
+            e.dataTransfer.setData('text/plain', task.id);
+            e.dataTransfer.effectAllowed = 'move';
+            onDragStartTask(task);
+          }}
         />
-        <PriorityMarker priority={task.priority ?? 'normal'} />
-      </div>
-      <div className="org-kanban__card-entity">
-        <Text size="sm">{task.entity_name}</Text>
-        <DepartmentTag
-          id={task.department_id}
-          name={task.department_name}
-          color={task.department_color}
-          label={task.department_short_code || task.department_name}
-        />
-      </div>
-      <div className="org-kanban__card-meta">
-        <CapacityBadgeList capacities={task.my_capacities ?? []} />
-        {task.blocked_upstream && <Badge tone="danger">Blocked</Badge>}
-      </div>
-      <div className="org-kanban__card-foot">
-        <div className="org-kanban__avatars">
-          {(task.assignments ?? []).slice(0, 3).map((a) => (
-            <Avatar
-              key={`${a.user_id}-${a.assignment_role}`}
-              username={a.username}
-              fullName={`${a.full_name} (${a.assignment_role})`}
-              size="sm"
-            />
-          ))}
-        </div>
-        <Text size="sm" variant={overdue ? 'danger' : 'muted'}>
-          {task.ideal_finish_date ?? '—'}
-        </Text>
-      </div>
-      <KanbanProgressFill logged={task.logged_hours ?? 0} bid={task.bid_hours} />
-    </div>
+      </span>
+    </ContextMenu>
   );
 }
 
@@ -121,7 +71,13 @@ function VirtualKanbanColumn({
   onDragStartTask,
   onDragOverCol,
   onDropCol,
+  studioOf,
+  headerMenu,
+  cardMenu,
 }: {
+  headerMenu: ReadonlyArray<MenuEntry>;
+  cardMenu: (task: TaskListItemOut) => ReadonlyArray<MenuEntry>;
+  studioOf: (task: TaskListItemOut) => string | null;
   status: string;
   tasks: ReadonlyArray<TaskListItemOut>;
   selectedTaskId: string | null;
@@ -135,7 +91,7 @@ function VirtualKanbanColumn({
   const vizer = useVirtualizer({
     count: tasks.length,
     getScrollElement: () => scrollRef.current,
-    estimateSize: () => 86,
+    estimateSize: () => 150,
     overscan: 6,
   });
 
@@ -156,18 +112,27 @@ function VirtualKanbanColumn({
         if (taskId) onDropCol(status, taskId);
       }}
     >
-      <div className="org-kanban__col-hdr">
-        <StatusChip status={status} compact />
-        <Badge tone="neutral">{tasks.length}</Badge>
-      </div>
+      <ContextMenu items={headerMenu}>
+        <div className="org-kanban__col-hdr">
+          <StatusChip status={status} compact />
+          <Badge tone="neutral">{tasks.length}</Badge>
+        </div>
+      </ContextMenu>
       <div ref={scrollRef} className="org-kanban__col-body">
         <VirtualInnerContainer totalSize={vizer.getTotalSize()}>
           {vizer.getVirtualItems().map((vRow) => {
             const task = tasks[vRow.index]!;
             return (
-              <VirtualCardSlot key={task.id} start={vRow.start}>
+              <VirtualCardSlot
+                key={task.id}
+                start={vRow.start}
+                index={vRow.index}
+                measure={vizer.measureElement}
+              >
                 <KanbanCard
                   task={task}
+                  menu={cardMenu(task)}
+                  studio={studioOf(task)}
                   selected={task.id === selectedTaskId}
                   onSelect={() => onSelectTask(task.id)}
                   onDragStartTask={onDragStartTask}
@@ -197,21 +162,41 @@ function VirtualInnerContainer({
   );
 }
 
-function VirtualCardSlot({ start, children }: { start: number; children: React.ReactNode }) {
+function VirtualCardSlot({
+  start,
+  index,
+  measure,
+  children,
+}: {
+  start: number;
+  index?: number;
+  measure?: (el: Element | null) => void;
+  children: React.ReactNode;
+}) {
   const ref = useRef<HTMLDivElement>(null);
   useCssVarRef(ref, '--kv-offset', `${start}px`);
   return (
-    <div ref={ref} className="org-kanban__vrow">
+    <div
+      ref={(el) => {
+        ref.current = el;
+        measure?.(el);
+      }}
+      data-index={index}
+      className="org-kanban__vrow"
+    >
       {children}
     </div>
   );
 }
 
 export function KanbanView({
-  tasks,
+  tasks: allTasks,
+  users = [],
   selectedTaskId,
   onSelectTask,
 }: {
+  /** Used for the studio label on cards and the person filter. */
+  users?: ReadonlyArray<UserOut>;
   tasks: ReadonlyArray<TaskListItemOut>;
   selectedTaskId: string | null;
   onSelectTask: (taskId: string) => void;
@@ -219,6 +204,43 @@ export function KanbanView({
   const queryClient = useQueryClient();
   const toast = useToast();
   const activeProjectUuid = useProjectStore((s) => s.activeProjectUuid);
+  const [personId, setPersonId] = useState<string>('all');
+  const hiddenKb = useHidden('kanban');
+  const tasks = useMemo(
+    () =>
+      allTasks.filter(
+        (t) =>
+          !hiddenKb.hiddenRows.has(t.id) &&
+          (personId === 'all' || (t.assignments ?? []).some((a) => a.user_id === personId)),
+      ),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [allTasks, personId, hiddenKb.count],
+  );
+  const visibleStatuses = ALL_WORKFLOW_STATUSES.filter((st) => !hiddenKb.hiddenCols.has(st));
+  const statusMenu = (st: string) =>
+    hideMenu('col', st, () => hiddenKb.hideCol(st), hiddenKb.count, hiddenKb.showAll);
+  const cardMenu = (t: TaskListItemOut) =>
+    hideMenu('row', t.task_code, () => hiddenKb.hideRow(t.id), hiddenKb.count, hiddenKb.showAll);
+  const studioByUser = useMemo(
+    () => new Map(users.map((u) => [u.id, u.company_name ?? null])),
+    [users],
+  );
+  const studioOf = (t: TaskListItemOut): string | null => {
+    const artist = (t.assignments ?? []).find((a) => a.assignment_role === 'artist');
+    return artist ? (studioByUser.get(artist.user_id) ?? null) : null;
+  };
+  const peopleOptions = useMemo(() => {
+    const ids = new Set<string>();
+    for (const t of allTasks) for (const a of t.assignments ?? []) ids.add(a.user_id);
+    const byId = new Map(users.map((u) => [u.id, u]));
+    const opts = [...ids].map((id) => {
+      const u = byId.get(id);
+      const a = allTasks.flatMap((t) => t.assignments ?? []).find((x) => x.user_id === id);
+      return { value: id, label: u?.full_name ?? a?.full_name ?? id };
+    });
+    opts.sort((x, y) => x.label.localeCompare(y.label));
+    return [{ value: 'all', label: 'Everyone' }, ...opts];
+  }, [allTasks, users]);
   const swimlane = useTasksStore((s) => s.kanbanSwimlane);
   const setSwimlane = useTasksStore((s) => s.setKanbanSwimlane);
 
@@ -320,6 +342,20 @@ export function KanbanView({
           Kanban ({tasks.length} tasks)
         </Text>
         <div className="org-kanban__lane-ctrl">
+          {hiddenKb.count > 0 && (
+            <Button size="sm" onClick={hiddenKb.showAll}>
+              Show all ({hiddenKb.count})
+            </Button>
+          )}
+          <Text size="sm" variant="muted">
+            Person:
+          </Text>
+          <Select
+            ariaLabel="Kanban person filter"
+            value={personId}
+            onChange={setPersonId}
+            options={peopleOptions}
+          />
           <Text size="sm" variant="muted">
             Swimlanes:
           </Text>
@@ -338,11 +374,14 @@ export function KanbanView({
 
       {swimlane === 'none' ? (
         <div className="org-kanban__board">
-          {ALL_WORKFLOW_STATUSES.map((st) => (
+          {visibleStatuses.map((st) => (
             <VirtualKanbanColumn
               key={st}
               status={st}
               tasks={byStatus[st] ?? []}
+              studioOf={studioOf}
+              headerMenu={statusMenu(st)}
+              cardMenu={cardMenu}
               selectedTaskId={selectedTaskId}
               dragOver={dragOverStatus === st}
               onSelectTask={onSelectTask}
@@ -354,16 +393,28 @@ export function KanbanView({
         </div>
       ) : (
         <div className="org-kanban__swim-scroll">
-          {swimlaneGroups.map((lane) => (
+          {swimlaneGroups
+            .filter((lane) => !hiddenKb.hiddenRows.has(`lane:${lane.key}`))
+            .map((lane) => (
             <div key={lane.key} className="org-kanban__swimlane">
-              <div className="org-kanban__swim-hdr">
-                <Text size="sm" variant="accent">
-                  {lane.label}
-                </Text>
-                <Badge tone="neutral">{lane.items.length}</Badge>
-              </div>
+              <ContextMenu
+                items={hideMenu(
+                  'row',
+                  lane.label,
+                  () => hiddenKb.hideRow(`lane:${lane.key}`),
+                  hiddenKb.count,
+                  hiddenKb.showAll,
+                )}
+              >
+                <div className="org-kanban__swim-hdr">
+                  <Text size="sm" variant="accent">
+                    {lane.label}
+                  </Text>
+                  <Badge tone="neutral">{lane.items.length}</Badge>
+                </div>
+              </ContextMenu>
               <div className="org-kanban__board org-kanban__board--lane">
-                {ALL_WORKFLOW_STATUSES.map((st) => {
+                {visibleStatuses.map((st) => {
                   const laneTasks = lane.items.filter((t) => t.status === st);
                   return (
                     <div
@@ -376,15 +427,19 @@ export function KanbanView({
                         if (taskId) void handleDropToStatus(st, taskId);
                       }}
                     >
-                      <div className="org-kanban__col-hdr">
-                        <StatusChip status={st} compact />
-                        <Badge tone="neutral">{laneTasks.length}</Badge>
-                      </div>
+                      <ContextMenu items={statusMenu(st)}>
+                        <div className="org-kanban__col-hdr">
+                          <StatusChip status={st} compact />
+                          <Badge tone="neutral">{laneTasks.length}</Badge>
+                        </div>
+                      </ContextMenu>
                       <div className="org-kanban__lane-cards">
                         {laneTasks.map((t) => (
                           <KanbanCard
                             key={t.id}
                             task={t}
+                            menu={cardMenu(t)}
+                            studio={studioOf(t)}
                             selected={t.id === selectedTaskId}
                             onSelect={() => onSelectTask(t.id)}
                             onDragStartTask={setDraggingTask}

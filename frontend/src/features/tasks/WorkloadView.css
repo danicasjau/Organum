@@ -319,4 +319,9 @@
     font-size: var(--font-size-xs);
     font-weight: 700;
   }
+
+  .org-workload__controls > [data-ui='select'] {
+    width: auto;
+    min-width: calc(var(--min-btn-w) * 2.5);
+  }
 }

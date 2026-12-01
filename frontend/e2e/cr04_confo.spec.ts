@@ -64,7 +64,7 @@ test.describe('CR04 §3 Confo', () => {
     await loginAs(page, 'qa_admin', 'DemoPass123!', { targetPath: '/tasks' });
     await cleanup(page);
     try {
-      await page.getByRole('tab', { name: 'Confo' }).click();
+      await page.getByRole('complementary', { name: 'Task views' }).getByRole('button', { name: /^Confo/ }).click();
       const view = page.locator('[data-ui="confo-view"]');
       await expect(view).toBeVisible();
       await expect(view.getByRole('rowheader', { name: /props \(2\)/ })).toBeVisible();
@@ -167,7 +167,7 @@ test.describe('CR04 §3 Confo', () => {
       await view.getByLabel('Search grid rows').fill('dolly');
       const [csv] = await Promise.all([
         page.waitForEvent('download'),
-        view.getByRole('button', { name: 'Export CSV' }).click(),
+        view.getByRole('button', { name: 'CSV' }).click(),
       ]);
       const csvText = readFileSync(await csv.path(), 'utf8');
       expect(csvText).toContain('Entity,Path,Type,E2E Camera,E2E Frames');
@@ -210,7 +210,7 @@ test.describe('CR04 §3 Confo', () => {
 
   test('artist sees a read-only Confo, client has no Confo', async ({ page }) => {
     await loginAs(page, 'art_sam', 'DemoPass123!', { targetPath: '/tasks' });
-    await page.getByRole('tab', { name: 'Confo' }).click();
+    await page.getByRole('complementary', { name: 'Task views' }).getByRole('button', { name: /^Confo/ }).click();
     const view = page.locator('[data-ui="confo-view"]');
     await expect(view.getByText('Read-only')).toBeVisible();
     await expect(view.getByRole('button', { name: 'Import CSV' })).toHaveCount(0);
@@ -218,8 +218,8 @@ test.describe('CR04 §3 Confo', () => {
     await logoutViaMenu(page);
 
     await loginAs(page, 'cli_jordan', 'DemoPass123!', { targetPath: '/tasks' });
-    await expect(page.getByRole('tab', { name: 'Grid' })).toBeVisible();
-    await expect(page.getByRole('tab', { name: 'Confo' })).toHaveCount(0);
+    await expect(page.getByRole('complementary', { name: 'Task views' }).getByRole('button', { name: /^Grid/ })).toBeVisible();
+    await expect(page.getByRole('complementary', { name: 'Task views' }).getByRole('button', { name: /^Confo/ })).toHaveCount(0);
     const res = await api(page, 'GET', '/confo');
     expect(res.status).toBe(403);
   });

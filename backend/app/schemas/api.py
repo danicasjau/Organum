@@ -616,6 +616,7 @@ class CompanyOut(BaseModel):
     color: str
     notes: str
     department_ids: list[UUID] = Field(default_factory=list)
+    logo_file: str | None = None
     created_at: datetime
     updated_at: datetime
 

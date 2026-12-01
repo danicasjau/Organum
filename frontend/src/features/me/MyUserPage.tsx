@@ -13,7 +13,6 @@ import type { DensityMode, ThemeMode } from '../../app/App';
 import {
   Avatar,
   Badge,
-  Banner,
   Button,
   Panel,
   Select,
@@ -23,6 +22,7 @@ import {
   Stack,
   Text,
   TextField,
+  useFlashToast,
 } from '../../components/ui';
 import { apiClient } from '../../lib/api/client';
 import { AuthenticatedShell } from '../auth/AuthenticatedShell';
@@ -213,14 +213,18 @@ function MeProfileColumn({
   const [email, setEmail] = useState(auth?.user.email ?? '');
   const [timezone, setTimezone] = useState(auth?.user.timezone ?? 'UTC');
   const [profileMsg, setProfileMsg] = useState<string | null>(null);
+  useFlashToast(profileMsg, () => setProfileMsg(null), 'success');
   const [profileErr, setProfileErr] = useState<string | null>(null);
+  useFlashToast(profileErr, () => setProfileErr(null), 'danger');
   const [savingProfile, setSavingProfile] = useState(false);
 
   const [currPw, setCurrPw] = useState('');
   const [newPw, setNewPw] = useState('');
   const [confPw, setConfPw] = useState('');
   const [pwMsg, setPwMsg] = useState<string | null>(null);
+  useFlashToast(pwMsg, () => setPwMsg(null), 'success');
   const [pwErr, setPwErr] = useState<string | null>(null);
+  useFlashToast(pwErr, () => setPwErr(null), 'danger');
   const [savingPw, setSavingPw] = useState(false);
   const [editHours, setEditHours] = useState(false);
 
@@ -308,8 +312,6 @@ function MeProfileColumn({
       <Panel title="User Identity & Profile">
         <form onSubmit={handleSaveProfile} className="org-me-form">
           <Stack gap="2">
-            {profileErr && <Banner severity="danger">{profileErr}</Banner>}
-            {profileMsg && <Banner severity="success">{profileMsg}</Banner>}
             <div className="org-me-avatar-row">
               <Avatar
                 username={auth.user.username}
@@ -418,8 +420,6 @@ function MeProfileColumn({
       <Panel title="Change Password" collapsible defaultOpen={false}>
         <form onSubmit={handleChangePw} className="org-me-form">
           <Stack gap="2">
-            {pwErr && <Banner severity="danger">{pwErr}</Banner>}
-            {pwMsg && <Banner severity="success">{pwMsg}</Banner>}
             <label className="org-me-field">
               <Text size="sm" variant="muted">
                 Current Password

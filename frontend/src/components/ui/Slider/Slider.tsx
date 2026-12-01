@@ -27,6 +27,13 @@ export interface SliderProps {
   ariaLabel?: string;
   inputAriaLabel?: string;
   className?: string;
+  /**
+   * How the numeric value is shown. 'input' (default) renders the numeric
+   * field beside the track; 'overlay' drops the field, lets the track take
+   * the full width and prints the float value inside it (double-click resets
+   * to baselineValue).
+   */
+  valueDisplay?: 'input' | 'overlay';
 }
 
 function toNorm(val: number, min: number, max: number, log: boolean): number {
@@ -80,6 +87,7 @@ export function Slider({
   ariaLabel = 'Slider',
   inputAriaLabel,
   className,
+  valueDisplay = 'input',
 }: SliderProps) {
   const trackRef = useRef<HTMLDivElement>(null);
   const fillRef = useRef<HTMLDivElement>(null);
@@ -151,6 +159,7 @@ export function Slider({
       data-dirty={isDirty ? 'true' : undefined}
       data-force-state={forceState}
       data-ticks={showTicks ? 'true' : undefined}
+      data-value-display={valueDisplay === 'overlay' ? 'overlay' : undefined}
       className={cn('org-slider', className)}
     >
       <div
@@ -162,11 +171,17 @@ export function Slider({
         aria-valuemax={max}
         aria-valuenow={value}
         aria-disabled={disabled}
+        aria-valuetext={`${value.toFixed(precision)}${unit ?? ''}`}
         className="org-slider__track-area"
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
         onKeyDown={handleKeyDown}
+        onDoubleClick={
+          valueDisplay === 'overlay' && baselineValue !== undefined && !disabled
+            ? () => (onReset ? onReset() : onChange(baselineValue))
+            : undefined
+        }
       >
         <div className="org-slider__groove">
           <div ref={fillRef} className="org-slider__fill" />
@@ -188,7 +203,16 @@ export function Slider({
           </div>
         )}
         <div ref={thumbRef} className="org-slider__thumb" />
+        {valueDisplay === 'overlay' && (
+          <span className="org-slider__value" aria-hidden="true">
+            <span className="org-slider__value-text">
+              {(mode === 'int' ? Math.round(value) : value).toFixed(mode === 'int' ? 0 : precision)}
+              {unit}
+            </span>
+          </span>
+        )}
       </div>
+      {valueDisplay === 'input' && (
       <div className="org-slider__field org-vtopbar__num">
         <NumberField
           label={label}
@@ -210,6 +234,7 @@ export function Slider({
           ariaLabel={inputAriaLabel ?? `${ariaLabel} numeric input`}
         />
       </div>
+      )}
     </div>
   );
 }

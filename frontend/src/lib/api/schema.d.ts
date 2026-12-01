@@ -530,6 +530,28 @@ export interface paths {
         patch: operations["update_company_api_v1_projects__project_uuid__companies__company_id__patch"];
         trace?: never;
     };
+    "/api/v1/projects/{project_uuid}/companies/{company_id}/logo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Company Logo */
+        get: operations["get_company_logo_api_v1_projects__project_uuid__companies__company_id__logo_get"];
+        put?: never;
+        /**
+         * Upload Company Logo
+         * @description Upload a logo/avatar for a studio, client or group (any image, stored as a PNG).
+         */
+        post: operations["upload_company_logo_api_v1_projects__project_uuid__companies__company_id__logo_post"];
+        /** Delete Company Logo */
+        delete: operations["delete_company_logo_api_v1_projects__project_uuid__companies__company_id__logo_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{project_uuid}/companies/{company_id}/departments": {
         parameters: {
             query?: never;
@@ -2140,6 +2162,60 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{project_uuid}/calendar": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Calendar Data */
+        get: operations["calendar_data_api_v1_projects__project_uuid__calendar_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_uuid}/exports/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Export Settings */
+        get: operations["export_settings_api_v1_projects__project_uuid__exports_settings_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_uuid}/exports/xlsx": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Export Xlsx
+         * @description Render exactly the rows the browser shows (already filtered) as a styled workbook.
+         */
+        post: operations["export_xlsx_api_v1_projects__project_uuid__exports_xlsx_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{project_uuid}/tasks/{task_id}/product": {
         parameters: {
             query?: never;
@@ -2220,6 +2296,46 @@ export interface paths {
         post?: never;
         /** Delete Product Version Endpoint */
         delete: operations["delete_product_version_endpoint_api_v1_projects__project_uuid__versions__version_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_uuid}/tasks/{task_id}/product/versions/{version_id}/download": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Download Product Version
+         * @description Every file of one product version, as ``<TASK>_<vNNNN>.zip``.
+         */
+        get: operations["download_product_version_api_v1_projects__project_uuid__tasks__task_id__product_versions__version_id__download_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_uuid}/tasks/{task_id}/download": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Download Task
+         * @description The task's product: its master (starred) version, else the newest one, as a ZIP.
+         */
+        get: operations["download_task_api_v1_projects__project_uuid__tasks__task_id__download_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -3019,6 +3135,11 @@ export interface components {
             /** Set Master */
             set_master?: boolean | null;
         };
+        /** Body_upload_company_logo_api_v1_projects__project_uuid__companies__company_id__logo_post */
+        Body_upload_company_logo_api_v1_projects__project_uuid__companies__company_id__logo_post: {
+            /** File */
+            file: string;
+        };
         /** Body_upload_scenefiles_api_v1_projects__project_uuid__tasks__task_id__scenefiles_upload_post */
         Body_upload_scenefiles_api_v1_projects__project_uuid__tasks__task_id__scenefiles_upload_post: {
             /** Files */
@@ -3042,6 +3163,130 @@ export interface components {
             projects?: components["schemas"]["LoginProjectOption"][];
             /** Stale Projects */
             stale_projects?: components["schemas"]["StaleProjectOut"][];
+        };
+        /** CalendarCompanyOut */
+        CalendarCompanyOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+            /** Kind */
+            kind: string;
+            /** Color */
+            color: string;
+        };
+        /** CalendarDepartmentOut */
+        CalendarDepartmentOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+            /** Short Code */
+            short_code: string;
+            /** Color */
+            color: string;
+        };
+        /** CalendarOut */
+        CalendarOut: {
+            /** Working Days */
+            working_days: number[];
+            /** Tasks */
+            tasks?: components["schemas"]["CalendarTaskOut"][];
+            /** Departments */
+            departments?: components["schemas"]["CalendarDepartmentOut"][];
+            /** Companies */
+            companies?: components["schemas"]["CalendarCompanyOut"][];
+            /** Users */
+            users?: components["schemas"]["CalendarUserOut"][];
+            /** Schedules */
+            schedules?: {
+                [key: string]: components["schemas"]["CalendarScheduleOut"];
+            };
+            /** Activations */
+            activations?: components["schemas"]["ActivationPeriodOut"][];
+            /** Milestones */
+            milestones?: components["schemas"]["MilestoneOut"][];
+            /**
+             * Can Edit Schedule
+             * @default false
+             */
+            can_edit_schedule: boolean;
+        };
+        /**
+         * CalendarScheduleOut
+         * @description Weekly intervals per ISO weekday ("1".."7") and dated exceptions, in minutes.
+         */
+        CalendarScheduleOut: {
+            /** Weekly */
+            weekly?: {
+                [key: string]: number[][];
+            };
+            /** Exceptions */
+            exceptions?: {
+                [key: string]: number[][];
+            };
+        };
+        /** CalendarTaskOut */
+        CalendarTaskOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Code */
+            code: string;
+            /** Name */
+            name: string;
+            /** Status */
+            status: string;
+            /** Priority */
+            priority: string;
+            /**
+             * Entity Id
+             * Format: uuid
+             */
+            entity_id: string;
+            /** Entity Name */
+            entity_name: string;
+            /** Entity Path */
+            entity_path: string;
+            /** Entity Type */
+            entity_type?: string | null;
+            /**
+             * Department Id
+             * Format: uuid
+             */
+            department_id: string;
+            /** Start */
+            start?: string | null;
+            /** Finish */
+            finish?: string | null;
+            /** Assignments */
+            assignments?: string[][];
+        };
+        /** CalendarUserOut */
+        CalendarUserOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Full Name */
+            full_name: string;
+            /** Role Name */
+            role_name: string;
+            /** Role Label */
+            role_label: string;
+            /** Company Id */
+            company_id?: string | null;
+            /** Department Ids */
+            department_ids?: string[];
         };
         /** CapacityPermissionsOut */
         CapacityPermissionsOut: {
@@ -3517,6 +3762,8 @@ export interface components {
             notes: string;
             /** Department Ids */
             department_ids?: string[];
+            /** Logo File */
+            logo_file?: string | null;
             /**
              * Created At
              * Format: date-time
@@ -4453,6 +4700,56 @@ export interface components {
             /** Description */
             description?: string | null;
         };
+        /** ExportColumnIn */
+        ExportColumnIn: {
+            /** Key */
+            key: string;
+            /** Header */
+            header: string;
+            /** Group */
+            group?: string | null;
+            /**
+             * Kind
+             * @default text
+             * @enum {string}
+             */
+            kind: "text" | "number" | "integer" | "date" | "status" | "priority" | "boolean" | "color";
+            /** Width */
+            width?: number | null;
+        };
+        /** ExportSettingsOut */
+        ExportSettingsOut: {
+            /**
+             * Styled Exports
+             * @default true
+             */
+            styled_exports: boolean;
+        };
+        /** ExportSheetIn */
+        ExportSheetIn: {
+            /** Name */
+            name: string;
+            /** Columns */
+            columns: components["schemas"]["ExportColumnIn"][];
+            /** Rows */
+            rows?: {
+                [key: string]: unknown;
+            }[];
+        };
+        /** ExportXlsxIn */
+        ExportXlsxIn: {
+            /** Title */
+            title: string;
+            /** Filename */
+            filename: string;
+            /** Sheets */
+            sheets: components["schemas"]["ExportSheetIn"][];
+            /**
+             * Styled
+             * @default true
+             */
+            styled: boolean;
+        };
         /** FilePatchRequest */
         FilePatchRequest: {
             /** Colorspace Override */
@@ -4945,6 +5242,11 @@ export interface components {
             admin_sql_console_enabled: boolean;
             /** Link Dependency Depth */
             link_dependency_depth: number;
+            /**
+             * Styled Exports
+             * @default true
+             */
+            styled_exports: boolean;
         };
         /** ProjectSettingsPatchRequest */
         ProjectSettingsPatchRequest: {
@@ -4966,6 +5268,8 @@ export interface components {
             admin_sql_console_enabled?: boolean | null;
             /** Link Dependency Depth */
             link_dependency_depth?: number | null;
+            /** Styled Exports */
+            styled_exports?: boolean | null;
         };
         /** PublishScenefilesRequest */
         PublishScenefilesRequest: {
@@ -7820,6 +8124,106 @@ export interface operations {
                 "application/json": components["schemas"]["CompanyUpdateRequest"];
             };
         };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CompanyOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_company_logo_api_v1_projects__project_uuid__companies__company_id__logo_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                company_id: string;
+                project_uuid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    upload_company_logo_api_v1_projects__project_uuid__companies__company_id__logo_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                company_id: string;
+                project_uuid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_upload_company_logo_api_v1_projects__project_uuid__companies__company_id__logo_post"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CompanyOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_company_logo_api_v1_projects__project_uuid__companies__company_id__logo_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                company_id: string;
+                project_uuid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
         responses: {
             /** @description Successful Response */
             200: {
@@ -11940,6 +12344,103 @@ export interface operations {
             };
         };
     };
+    calendar_data_api_v1_projects__project_uuid__calendar_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_uuid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CalendarOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    export_settings_api_v1_projects__project_uuid__exports_settings_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_uuid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExportSettingsOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    export_xlsx_api_v1_projects__project_uuid__exports_xlsx_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_uuid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExportXlsxIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_task_product_api_v1_projects__project_uuid__tasks__task_id__product_get: {
         parameters: {
             query?: never;
@@ -12110,6 +12611,71 @@ export interface operations {
             };
         };
     };
+    download_product_version_api_v1_projects__project_uuid__tasks__task_id__product_versions__version_id__download_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task_id: string;
+                version_id: string;
+                project_uuid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    download_task_api_v1_projects__project_uuid__tasks__task_id__download_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task_id: string;
+                project_uuid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_scenefiles_api_v1_projects__project_uuid__tasks__task_id__scenefiles_get: {
         parameters: {
             query?: {
@@ -12182,6 +12748,8 @@ export interface operations {
         parameters: {
             query: {
                 path: string;
+                /** @description Save as a file (Content-Disposition: attachment) */
+                download?: boolean;
             };
             header?: never;
             path: {
@@ -12610,7 +13178,10 @@ export interface operations {
     };
     get_file_content_api_v1_projects__project_uuid__files__file_id__content_get: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Save as a file (Content-Disposition: attachment) */
+                download?: boolean;
+            };
             header?: never;
             path: {
                 file_id: string;

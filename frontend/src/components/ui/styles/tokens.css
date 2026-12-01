@@ -54,6 +54,7 @@
     --zone-settings-hover: #9ea3aa;
     --zone-settings-tint: #2e3033;
     --zone-focus: #e8a33d;
+    --zone-focus-text: #1a1a1a;
 
     /* Active zone accent (AppShell sets data-zone; production is the default) */
     --zone-accent: var(--zone-production);
@@ -165,6 +166,7 @@
     --milestone-text: #1a1a1a;
     --warning-soft: color-mix(in srgb, var(--st-wip) 15%, transparent);
     --danger: var(--st-rejected);
+    --laser: #ef4444;
     --danger-soft: color-mix(in srgb, var(--st-rejected) 15%, transparent);
     --info: var(--st-review);
     --info-soft: color-mix(in srgb, var(--st-review) 15%, transparent);
@@ -339,6 +341,7 @@
     --border-control: #7a756b;
     /* Focus amber darkened on paper: #e8a33d is 1.7:1 on paper surfaces */
     --zone-focus: #a5680c;
+    --zone-focus-text: #ffffff;
     --milestone: #96620e;
     --milestone-text: #ffffff;
 
@@ -693,7 +696,7 @@
     --milestone-size: 10px;
     --deliver-size: 14px;
     --draftbar-h: 30px;
-    --versions-panel-w: 280px;
+    --versions-panel-w: 208px;
     --avatar-20: 20px;
     --avatar-24: 24px;
     --avatar-32: 32px;
@@ -719,7 +722,7 @@
     --dock-max-w: 760px;
     --matrix-entity-col-w: 240px;
     --matrix-cell-w: 210px;
-    --matrix-card-h: 44px;
+    --matrix-card-h: 96px; /* keep in sync with MATRIX_CARD_PX */
     --matrix-group-h: 34px;
     --matrix-subcol-w: 170px;
     --kanban-card-min-h: 78px;

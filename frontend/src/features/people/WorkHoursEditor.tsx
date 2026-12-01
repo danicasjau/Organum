@@ -2,7 +2,6 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 import {
   Badge,
-  Banner,
   Button,
   Checkbox,
   DatePicker,
@@ -10,6 +9,7 @@ import {
   Text,
   TextField,
   useToast,
+  useFlashToast,
 } from '../../components/ui';
 import { apiClient, type WorkException, type WorkHoursOut } from '../../lib/api/client';
 import {
@@ -22,6 +22,7 @@ import {
   weeklyHours,
   type Day,
 } from './workHoursModel';
+import { WorkWeekCalendar, type SelectedInterval } from './WorkWeekCalendar';
 import './people.css';
 
 /** One-line read-only summary of a person's working hours (used in lists and side panels). */
@@ -81,7 +82,9 @@ export function WorkHoursEditor({
   const [timezone, setTimezone] = useState('UTC');
   const [exceptions, setExceptions] = useState<WorkException[]>([]);
   const [dirty, setDirtyState] = useState(false);
+  const [selectedIv, setSelectedIv] = useState<SelectedInterval | null>(null);
   const [error, setError] = useState<string | null>(null);
+  useFlashToast(error, () => setError(null), 'danger');
   // Server data never overwrites unsaved local edits.
   const dirtyRef = useRef(false);
   const setDirty = (v: boolean) => {
@@ -141,7 +144,6 @@ export function WorkHoursEditor({
 
   return (
     <div className="org-wh" data-ui="work-hours-editor">
-      {error && <Banner severity="danger">{error}</Banner>}
       <div className="org-wh__head">
         <label className="org-wh__tz">
           <Text size="sm" variant="muted">
@@ -163,12 +165,62 @@ export function WorkHoursEditor({
         {q.data.is_default && !dirty && <Badge tone="info">project default</Badge>}
       </div>
 
-      <table className="org-wh__table" aria-label="Weekly working hours">
-        <tbody>
+      <WorkWeekCalendar
+        week={week}
+        editable={editable}
+        selected={selectedIv}
+        onSelect={setSelectedIv}
+        onChangeDay={patchDay}
+      />
+
+      {editable && (
+        <div className="org-wh__quick">
+          <Button
+            size="sm"
+            onClick={() => {
+              setWeek(
+                normalizeWeek(
+                  [1, 2, 3, 4, 5].map((weekday) => ({
+                    weekday,
+                    intervals: [
+                      { start: '09:00', end: '13:00' },
+                      { start: '14:00', end: '18:00' },
+                    ],
+                  })),
+                ),
+              );
+              setSelectedIv(null);
+              setDirty(true);
+            }}
+          >
+            Default hours (Mon–Fri 09–13, 14–18)
+          </Button>
+          <Button
+            size="sm"
+            onClick={() => {
+              setWeek(normalizeWeek([]));
+              setSelectedIv(null);
+              setDirty(true);
+            }}
+          >
+            Clear week
+          </Button>
+        </div>
+      )}
+
+      <div className="org-wh__days" aria-label="Weekly working hours">
+
           {week.map((day, i) => (
-            <tr key={day.weekday} data-off={day.intervals.length === 0 ? 'true' : undefined}>
-              <th scope="row">{WEEKDAYS[day.weekday - 1]}</th>
-              <td>
+            <div
+              key={day.weekday}
+              className="org-wh__day"
+              data-off={day.intervals.length === 0 ? 'true' : undefined}
+            >
+              <div className="org-wh__day-head">
+                <span>{WEEKDAYS[day.weekday - 1]}</span>
+                <span className="org-wh__hours">{dayHours(day).toFixed(1)}h</span>
+              </div>
+              <div>
                 <div className="org-wh__intervals">
                   {day.intervals.length === 0 && (
                     <Text size="sm" variant="muted">
@@ -176,7 +228,13 @@ export function WorkHoursEditor({
                     </Text>
                   )}
                   {day.intervals.map((iv, j) => (
-                    <span key={j} className="org-wh__iv">
+                    <span
+                      key={j}
+                      className="org-wh__iv"
+                      data-selected={
+                        selectedIv?.weekday === day.weekday && selectedIv.index === j ? 'true' : undefined
+                      }
+                    >
                       <input
                         type="time"
                         className="org-wh__time"
@@ -251,12 +309,10 @@ export function WorkHoursEditor({
                     ⚠ {problems[i]}
                   </Text>
                 )}
-              </td>
-              <td className="org-wh__hours">{dayHours(day).toFixed(1)}h</td>
-            </tr>
+              </div>
+            </div>
           ))}
-        </tbody>
-      </table>
+      </div>
 
       <div className="org-wh__exc">
         <Text size="sm" variant="accent">

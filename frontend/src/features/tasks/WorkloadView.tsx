@@ -4,6 +4,7 @@ import {
   Avatar,
   Badge,
   Button,
+  ContextMenu,
   Icon,
   Select,
   Spinner,
@@ -29,6 +30,7 @@ import {
   todayIsoUtc,
   utilizationTier,
 } from './planningHelpers';
+import { hideMenu, useHidden } from './hiddenItemsStore';
 import { useTasksStore, type WorkloadGroupBy, type WorkloadZoom } from './tasksStore';
 import './WorkloadView.css';
 
@@ -42,15 +44,14 @@ const DEFAULT_WORKING_DAYS = [0, 1, 2, 3, 4];
 export function WorkloadView({
   tasks,
   users,
-  companies,
-  departments,
   selectedTaskId,
   onSelectTask,
 }: {
   tasks: ReadonlyArray<TaskListItemOut>;
   users: ReadonlyArray<UserOut>;
-  companies: ReadonlyArray<CompanyOut>;
-  departments: ReadonlyArray<DepartmentOut>;
+  /** Kept for API compatibility: filtering uses the shared /tasks filter bar. */
+  companies?: ReadonlyArray<CompanyOut>;
+  departments?: ReadonlyArray<DepartmentOut>;
   selectedTaskId: string | null;
   onSelectTask: (taskId: string) => void;
 }) {
@@ -63,8 +64,12 @@ export function WorkloadView({
   const todayIso = useMemo(() => todayIsoUtc(), []);
   const [dateFrom, setDateFrom] = useState<string>(() => addDays(todayIso, -2));
   const [dateTo, setDateTo] = useState<string>(() => addDays(todayIso, 21));
-  const [deptFilter, setDeptFilter] = useState<string>('');
-  const [companyFilter, setCompanyFilter] = useState<string>('');
+  // Department / company / search come from the shared /tasks filter bar.
+  const globalFilters = useTasksStore((s) => s.filters);
+  const deptFilter = globalFilters.department_id ?? '';
+  const companyFilter = globalFilters.company_id ?? '';
+  const searchQ = (globalFilters.q ?? '').trim().toLowerCase();
+  const hiddenWl = useHidden('workload');
   const [unscheduledOpen, setUnscheduledOpen] = useState<boolean>(false);
   const [selectedCell, setSelectedCell] = useState<SelectedCellInfo | null>(null);
 
@@ -151,7 +156,13 @@ export function WorkloadView({
   }, [workload, workloadZoom, workingDays]);
 
   const groupedSections = useMemo(() => {
-    const baseRows = columnsAndRows.rows;
+    const baseRows = searchQ
+      ? columnsAndRows.rows.filter((r) => {
+          const u = usersById.get(r.user_id);
+          const hay = `${u?.full_name ?? ''} ${u?.username ?? ''} ${u?.company_name ?? ''}`;
+          return hay.toLowerCase().includes(searchQ);
+        })
+      : columnsAndRows.rows;
     if (workloadGroupBy === 'none') {
       return [{ key: 'all', title: '', rows: baseRows }];
     }
@@ -170,7 +181,7 @@ export function WorkloadView({
     return Array.from(buckets.entries())
       .sort((a, b) => a[0].localeCompare(b[0]))
       .map(([title, rows]) => ({ key: title, title, rows }));
-  }, [columnsAndRows.rows, workloadGroupBy, usersById, userPrimaryDeptMap]);
+  }, [columnsAndRows.rows, workloadGroupBy, usersById, userPrimaryDeptMap, searchQ]);
 
   const unscheduled = workload?.unscheduled_tasks ?? [];
 
@@ -218,6 +229,11 @@ export function WorkloadView({
               </Button>
             ))}
           </div>
+          {hiddenWl.count > 0 && (
+            <Button size="sm" onClick={hiddenWl.showAll}>
+              Show all ({hiddenWl.count})
+            </Button>
+          )}
           <Select
             ariaLabel="Workload group by"
             value={workloadGroupBy}
@@ -228,28 +244,6 @@ export function WorkloadView({
               { value: 'company', label: 'Group: Company' },
             ]}
           />
-          {departments.length > 0 && (
-            <Select
-              ariaLabel="Workload department filter"
-              value={deptFilter}
-              onChange={setDeptFilter}
-              options={[
-                { value: '', label: 'All depts' },
-                ...departments.map((d) => ({ value: d.id, label: d.name })),
-              ]}
-            />
-          )}
-          {companies.length > 0 && (
-            <Select
-              ariaLabel="Workload company filter"
-              value={companyFilter}
-              onChange={setCompanyFilter}
-              options={[
-                { value: '', label: 'All companies' },
-                ...companies.map((c) => ({ value: c.id, label: c.name })),
-              ]}
-            />
-          )}
         </div>
 
         <div className="org-workload__legend" aria-label="Utilization legend">
@@ -321,9 +315,14 @@ export function WorkloadView({
               <thead>
                 <tr>
                   <th className="org-workload__th-user">Artist (cap/d)</th>
-                  {columnsAndRows.columns.map((col) => (
-                    <th
+                  {columnsAndRows.columns
+                    .filter((col) => !hiddenWl.hiddenCols.has(col.key))
+                    .map((col) => (
+                    <ContextMenu
                       key={col.key}
+                      items={hideMenu('col', col.label, () => hiddenWl.hideCol(col.key), hiddenWl.count, hiddenWl.showAll)}
+                    >
+                    <th
                       className={`org-workload__th-day ${
                         workloadZoom === 'weeks' ? 'is-week' : ''
                       } ${col.isOff ? 'is-off' : ''}`}
@@ -331,6 +330,7 @@ export function WorkloadView({
                     >
                       {col.label}
                     </th>
+                    </ContextMenu>
                   ))}
                 </tr>
               </thead>
@@ -340,7 +340,11 @@ export function WorkloadView({
                     key={sec.key}
                     sectionTitle={sec.title}
                     colCount={columnsAndRows.columns.length + 1}
-                    rows={sec.rows}
+                    rows={sec.rows.filter((r) => !hiddenWl.hiddenRows.has(r.user_id))}
+                    hiddenCols={hiddenWl.hiddenCols}
+                    hiddenCount={hiddenWl.count}
+                    onHideRow={hiddenWl.hideRow}
+                    onShowAll={hiddenWl.showAll}
                     isWeeks={workloadZoom === 'weeks'}
                     selectedCell={selectedCell}
                     onSelectCell={(user, cell) => setSelectedCell({ user, cell })}
@@ -419,7 +423,15 @@ function WorkloadSectionRows({
   isWeeks,
   selectedCell,
   onSelectCell,
+  hiddenCols,
+  hiddenCount,
+  onHideRow,
+  onShowAll,
 }: {
+  hiddenCols: ReadonlySet<string>;
+  hiddenCount: number;
+  onHideRow: (id: string) => void;
+  onShowAll: () => void;
   sectionTitle: string;
   colCount: number;
   rows: ReadonlyArray<WorkloadRowSchema>;
@@ -438,14 +450,18 @@ function WorkloadSectionRows({
       )}
       {rows.map((u) => (
         <tr key={u.user_id} className="org-workload__tr">
-          <th className="org-workload__td-user">
-            <Avatar username={u.username} fullName={u.full_name} size="sm" />
-            <span className="org-workload__user-name" title={`${u.full_name} (@${u.username})`}>
-              {u.full_name || u.username}
-            </span>
-            <span className="org-workload__user-cap">{u.daily_capacity_hours}h</span>
-          </th>
-          {(u.cells ?? []).map((cell) => {
+          <ContextMenu
+            items={hideMenu('row', u.full_name || u.username, () => onHideRow(u.user_id), hiddenCount, onShowAll)}
+          >
+            <th className="org-workload__td-user">
+              <Avatar username={u.username} fullName={u.full_name} size="sm" />
+              <span className="org-workload__user-name" title={`${u.full_name} (@${u.username})`}>
+                {u.full_name || u.username}
+              </span>
+              <span className="org-workload__user-cap">{u.daily_capacity_hours}h</span>
+            </th>
+          </ContextMenu>
+          {(u.cells ?? []).filter((cell) => !hiddenCols.has(cell.day)).map((cell) => {
             const tier = utilizationTier(cell.utilization_pct);
             const active =
               selectedCell?.user.user_id === u.user_id && selectedCell.cell.day === cell.day;

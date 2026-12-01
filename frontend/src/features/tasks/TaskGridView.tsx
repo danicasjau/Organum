@@ -22,9 +22,11 @@ import {
   Button,
   CapacityBadgeList,
   Checkbox,
+  ContextMenu,
   Popover,
+  Icon,
   PriorityFlag,
-  Select,
+  toPriorityLevel,
   StatusChip,
   Text,
   useToast,
@@ -34,7 +36,9 @@ import { useCssVarRef } from '../../components/ui/_internal/useCssVar';
 import { apiClient, type ClientTaskListItemOut, type TaskListItemOut } from '../../lib/api/client';
 import { useAuthStore } from '../auth/authStore';
 import { useProjectStore } from '../project/projectStore';
-import { canPerformOnTask, isFullTaskItem, isOverdueDate, PRIORITY_OPTIONS } from './taskHelpers';
+import { canPerformOnTask, isFullTaskItem, isOverdueDate } from './taskHelpers';
+import { dateStampForFile, downloadBlob, downloadCsv, downloadUrl } from '../../lib/download';
+import { hideMenu, useHidden } from './hiddenItemsStore';
 import { useTasksStore } from './tasksStore';
 import './TaskGridView.css';
 import { DepartmentTag } from '../departments/DepartmentTag';
@@ -192,6 +196,93 @@ function VirtualTableRow({
   );
 }
 
+const GRID_PRIORITY_VALUES = ['normal', 'high', 'stopper'] as const;
+
+/** Priority cell editor: the coloured flag, with a flag menu to change it. */
+function GridPriorityPicker({
+  taskCode,
+  value,
+  onChange,
+}: {
+  taskCode: string;
+  value: string;
+  onChange: (v: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div onClick={(e) => e.stopPropagation()} onMouseDown={(e) => e.stopPropagation()}>
+      <Popover
+        open={open}
+        onOpenChange={setOpen}
+        trigger={
+          <button
+            type="button"
+            className="org-tgrid__prio-btn"
+            aria-label={`Priority for ${taskCode}`}
+            aria-haspopup="menu"
+          >
+            <PriorityFlag priority={toPriorityLevel(value)} />
+            <Icon name="chevron-down" size="sm" />
+          </button>
+        }
+      >
+        <div className="org-tgrid__prio-menu" role="menu" aria-label={`Priority for ${taskCode}`}>
+          {GRID_PRIORITY_VALUES.map((v) => (
+            <button
+              key={v}
+              type="button"
+              role="menuitemradio"
+              aria-checked={v === value}
+              className="org-tgrid__prio-item"
+              data-active={v === value ? 'true' : undefined}
+              onClick={() => {
+                setOpen(false);
+                if (v !== value) onChange(v);
+              }}
+            >
+              <PriorityFlag priority={toPriorityLevel(v)} />
+            </button>
+          ))}
+        </div>
+      </Popover>
+    </div>
+  );
+}
+
+/** Avatar + full name for each assigned person (first two, then "+N"). */
+function GridPeople({
+  people,
+}: {
+  people: ReadonlyArray<{
+    user_id: string;
+    username: string;
+    full_name: string;
+    avatar_file?: string | null;
+  }>;
+}) {
+  const projectUuid = useProjectStore((s) => s.activeProjectUuid);
+  if (people.length === 0) return null;
+  const shown = people.slice(0, 2);
+  return (
+    <span className="org-tgrid__people" title={people.map((p) => p.full_name).join(', ')}>
+      {shown.map((a) => (
+        <span key={a.user_id} className="org-tgrid__person">
+          <Avatar
+            username={a.username}
+            fullName={a.full_name}
+            avatarUrl={a.avatar_file ? apiClient.userAvatarUrl(a.user_id, projectUuid) : null}
+            size="sm"
+          />
+          <span className="org-tgrid__person-name">{a.full_name}</span>
+        </span>
+      ))}
+      {people.length > shown.length && (
+        <span className="org-tgrid__person-more">+{people.length - shown.length}</span>
+      )}
+    </span>
+  );
+}
+
 export function TaskGridView({
   tasks,
   total,
@@ -302,21 +393,18 @@ export function TaskGridView({
         id: 'priority',
         header: 'Priority',
         accessorFn: (r) => (isFullTaskItem(r) ? r.priority : 'normal'),
-        size: 86,
+        size: 108,
         cell: ({ row }) => {
           const t = row.original;
           if (!isFullTaskItem(t)) return null;
           const canEdit = canPerformOnTask(auth, 'task.edit_fields', t.my_capacities ?? []);
-          if (!canEdit) return <PriorityFlag priority={t.priority ?? 'normal'} />;
+          if (!canEdit) return <PriorityFlag priority={toPriorityLevel(t.priority)} />;
           return (
-            <div onClick={(e) => e.stopPropagation()}>
-              <Select
-                ariaLabel={`Priority for ${t.task_code}`}
-                value={t.priority ?? 'normal'}
-                onChange={(v) => void inlinePatch(t, { priority: v })}
-                options={[...PRIORITY_OPTIONS]}
-              />
-            </div>
+            <GridPriorityPicker
+              taskCode={t.task_code}
+              value={t.priority ?? 'normal'}
+              onChange={(v) => void inlinePatch(t, { priority: v })}
+            />
           );
         },
       },
@@ -378,7 +466,7 @@ export function TaskGridView({
       {
         id: 'artists',
         header: 'Artists (DO)',
-        size: 130,
+        size: 190,
         accessorFn: (r) =>
           isFullTaskItem(r)
             ? (r.assignments ?? [])
@@ -390,19 +478,13 @@ export function TaskGridView({
           const t = row.original;
           if (!isFullTaskItem(t)) return null;
           const list = (t.assignments ?? []).filter((a) => a.assignment_role === 'artist');
-          return (
-            <div className="org-tgrid__avatars">
-              {list.map((a) => (
-                <Avatar key={a.user_id} username={a.username} fullName={a.full_name} size="sm" />
-              ))}
-            </div>
-          );
+          return <GridPeople people={list} />;
         },
       },
       {
         id: 'leads',
         header: 'Leads',
-        size: 110,
+        size: 170,
         accessorFn: (r) =>
           isFullTaskItem(r)
             ? (r.assignments ?? [])
@@ -410,11 +492,20 @@ export function TaskGridView({
                 .map((a) => a.full_name)
                 .join(', ')
             : '',
+        cell: ({ row }) => {
+          const t = row.original;
+          if (!isFullTaskItem(t)) return null;
+          return (
+            <GridPeople
+              people={(t.assignments ?? []).filter((a) => a.assignment_role === 'lead')}
+            />
+          );
+        },
       },
       {
         id: 'supervisors',
         header: 'Supervisors',
-        size: 110,
+        size: 170,
         accessorFn: (r) =>
           isFullTaskItem(r)
             ? (r.assignments ?? [])
@@ -422,6 +513,15 @@ export function TaskGridView({
                 .map((a) => a.full_name)
                 .join(', ')
             : '',
+        cell: ({ row }) => {
+          const t = row.original;
+          if (!isFullTaskItem(t)) return null;
+          return (
+            <GridPeople
+              people={(t.assignments ?? []).filter((a) => a.assignment_role === 'supervisor')}
+            />
+          );
+        },
       },
       {
         id: 'my_capacities',
@@ -551,14 +651,28 @@ export function TaskGridView({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isClient, auth]);
 
+  const hiddenGrid = useHidden('grid');
   const visibleColumns = useMemo(
     () =>
-      isClient ? allColumns : allColumns.filter((c) => !hiddenCols.includes(String(c.id ?? ''))),
-    [allColumns, hiddenCols, isClient],
+      allColumns.filter((c) => {
+        const id = String(c.id ?? '');
+        if (hiddenGrid.hiddenCols.has(id)) return false;
+        return isClient || !hiddenCols.includes(id);
+      }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [allColumns, hiddenCols, isClient, hiddenGrid.count],
   );
 
+  const shownTasks = useMemo(
+    () => (tasks as AnyTaskRow[]).filter((t) => !hiddenGrid.hiddenRows.has(t.id)),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [tasks, hiddenGrid.count],
+  );
+  const gridHiddenCount = hiddenGrid.count;
+  const showAllGrid = hiddenGrid.showAll;
+
   const table = useLegacyTable<AnyTaskRow>({
-    data: tasks as AnyTaskRow[],
+    data: shownTasks,
     columns: visibleColumns,
     state: { sorting },
     onSortingChange: setSorting,
@@ -701,24 +815,64 @@ export function TaskGridView({
     if (rowTask && !e.shiftKey) onSelectTask(rowTask.id);
   };
 
-  const exportCsv = () => {
-    const headers = table.getAllLeafColumns().map((c) => String(c.columnDef.header ?? c.id));
-    const lines = [headers.join(',')];
-    for (const r of rows) {
-      const vals = table.getAllLeafColumns().map((col) => {
+  const [exportOpen, setExportOpen] = useState(false);
+  /** Exactly what the grid shows: visible columns, current filter + sort, hidden rows excluded. */
+  const exportMatrix = () => {
+    const cols = table.getVisibleLeafColumns();
+    const header = cols.map((c) =>
+      typeof c.columnDef.header === 'string' ? c.columnDef.header : c.id,
+    );
+    const body = rows.map((r) =>
+      cols.map((col) => {
         const v = r.getValue(col.id);
-        const s = v === null || v === undefined ? '' : String(v);
-        return `"${s.replace(/"/g, '""')}"`;
-      });
-      lines.push(vals.join(','));
+        return v === null || v === undefined ? '' : (v as string | number | boolean);
+      }),
+    );
+    return { cols, header, body };
+  };
+
+  const exportCsv = () => {
+    const { header, body } = exportMatrix();
+    downloadCsv(`organum_tasks_${dateStampForFile()}.csv`, header, body);
+    toast.push('success', `Exported ${body.length} task(s) as CSV`);
+  };
+
+  const exportXlsx = async () => {
+    const { cols, header, body } = exportMatrix();
+    const kindOf = (id: string) =>
+      id === 'status'
+        ? ('status' as const)
+        : id === 'priority'
+          ? ('priority' as const)
+          : /date|start|finish|due/.test(id)
+            ? ('date' as const)
+            : /hours|bid|logged|count|complexity/.test(id)
+              ? ('number' as const)
+              : ('text' as const);
+    try {
+      const blob = await apiClient.exportXlsx(
+        {
+          title: 'Tasks',
+          filename: `organum_tasks_${dateStampForFile()}.xlsx`,
+          sheets: [
+            {
+              name: 'Tasks',
+              columns: cols.map((c, i) => ({
+                key: c.id,
+                header: header[i] ?? c.id,
+                kind: kindOf(c.id),
+              })),
+              rows: body.map((line) => Object.fromEntries(cols.map((c, i) => [c.id, line[i]]))),
+            },
+          ],
+        },
+        activeProjectUuid,
+      );
+      downloadBlob(`organum_tasks_${dateStampForFile()}.xlsx`, blob);
+      toast.push('success', `Exported ${body.length} task(s) as Excel`);
+    } catch (err) {
+      toast.push('danger', err instanceof Error ? err.message : 'Excel export failed');
     }
-    const blob = new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = 'organum-tasks.csv';
-    a.click();
-    URL.revokeObjectURL(url);
   };
 
   return (
@@ -726,6 +880,7 @@ export function TaskGridView({
       <div className="org-tgrid__toolbar">
         <Text size="sm" variant="accent">
           Showing {rows.length} of {total} tasks
+          {gridHiddenCount > 0 ? ` · ${gridHiddenCount} hidden` : ''}
           {range
             ? ` · ${(range.r1 - range.r0 + 1) * (range.c1 - range.c0 + 1)} cell(s) selected — Ctrl+C to copy`
             : ''}
@@ -763,9 +918,45 @@ export function TaskGridView({
                   })}
                 </div>
               </Popover>
-              <Button size="sm" onClick={exportCsv}>
-                Export CSV
-              </Button>
+              {gridHiddenCount > 0 && (
+                <Button size="sm" onClick={showAllGrid}>
+                  Show all ({gridHiddenCount})
+                </Button>
+              )}
+              <Popover
+                open={exportOpen}
+                onOpenChange={setExportOpen}
+                trigger={
+                  <Button size="sm" aria-label="Export tasks">
+                    <Icon name="download" size="sm" /> Export
+                  </Button>
+                }
+              >
+                <div className="org-tgrid__export-menu" role="menu" aria-label="Export tasks">
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="org-tgrid__prio-item"
+                    onClick={() => {
+                      setExportOpen(false);
+                      void exportXlsx();
+                    }}
+                  >
+                    Excel sheet (.xlsx)
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="org-tgrid__prio-item"
+                    onClick={() => {
+                      setExportOpen(false);
+                      exportCsv();
+                    }}
+                  >
+                    CSV (.csv)
+                  </button>
+                </div>
+              </Popover>
             </>
           )}
           {hasMore && (
@@ -790,16 +981,34 @@ export function TaskGridView({
               const colId = header.column.id;
               const defW = Number(header.column.columnDef.size ?? 115);
               return (
-                <ResizableColHeader
+                <ContextMenu
                   key={header.id}
-                  colId={colId}
-                  width={getWidth(colId, defW)}
-                  sorted={header.column.getIsSorted()}
-                  onToggleSort={(e) => header.column.getToggleSortingHandler()?.(e)}
-                  onResize={(id, w) => setColWidths((p) => ({ ...p, [id]: w }))}
+                  items={
+                    isClient
+                      ? []
+                      : hideMenu(
+                          'col',
+                          typeof header.column.columnDef.header === 'string'
+                            ? header.column.columnDef.header
+                            : colId,
+                          () => hiddenGrid.hideCol(colId),
+                          gridHiddenCount,
+                          showAllGrid,
+                        )
+                  }
                 >
-                  {flexRender(header.column.columnDef.header, header.getContext())}
-                </ResizableColHeader>
+                  <span className="org-ctx-contents">
+                    <ResizableColHeader
+                      colId={colId}
+                      width={getWidth(colId, defW)}
+                      sorted={header.column.getIsSorted()}
+                      onToggleSort={(e) => header.column.getToggleSortingHandler()?.(e)}
+                      onResize={(id, w) => setColWidths((p) => ({ ...p, [id]: w }))}
+                    >
+                      {flexRender(header.column.columnDef.header, header.getContext())}
+                    </ResizableColHeader>
+                  </span>
+                </ContextMenu>
               );
             })}
           </div>
@@ -810,43 +1019,66 @@ export function TaskGridView({
             const row = rows[vRow.index]!;
             const original = row.original;
             return (
-              <VirtualTableRow
+              <ContextMenu
                 key={original.id}
-                start={vRow.start}
-                selected={original.id === selectedTaskId}
-                status={original.status}
-                onClick={() => onSelectTask(original.id)}
+                items={hideMenu(
+                  'row',
+                  original.task_code,
+                  () => hiddenGrid.hideRow(original.id),
+                  gridHiddenCount,
+                  showAllGrid,
+                  isFullTaskItem(original)
+                    ? [
+                        {
+                          id: 'download',
+                          label: 'Download product (.zip)',
+                          disabled: !original.latest_version_id,
+                          onSelect: () =>
+                            downloadUrl(apiClient.taskDownloadUrl(original.id, activeProjectUuid)),
+                        },
+                      ]
+                    : [],
+                )}
               >
-                {row.getVisibleCells().map((cell, cIdx) => {
-                  const colId = cell.column.id;
-                  const defW = Number(cell.column.columnDef.size ?? 115);
-                  const rIdx = vRow.index;
-                  const inRange =
-                    !!range &&
-                    rIdx >= range.r0 &&
-                    rIdx <= range.r1 &&
-                    cIdx >= range.c0 &&
-                    cIdx <= range.c1;
-                  const edges = inRange
-                    ? `${rIdx === range.r0 ? 't' : ''}${cIdx === range.c1 ? 'r' : ''}${
-                        rIdx === range.r1 ? 'b' : ''
-                      }${cIdx === range.c0 ? 'l' : ''}`
-                    : '';
-                  return (
-                    <GridCellSlot
-                      key={cell.id}
-                      width={getWidth(colId, defW)}
-                      inRange={inRange}
-                      isFocus={!!focus && focus.r === rIdx && focus.c === cIdx}
-                      edges={edges}
-                      onMouseDown={(e) => onCellMouseDown(e, rIdx, cIdx)}
-                      onMouseEnter={() => onCellMouseEnter(rIdx, cIdx)}
-                    >
-                      {flexRender(cell.column.columnDef.cell, cell.getContext())}
-                    </GridCellSlot>
-                  );
-                })}
-              </VirtualTableRow>
+                <span className="org-ctx-contents">
+                  <VirtualTableRow
+                    start={vRow.start}
+                    selected={original.id === selectedTaskId}
+                    status={original.status}
+                    onClick={() => onSelectTask(original.id)}
+                  >
+                    {row.getVisibleCells().map((cell, cIdx) => {
+                      const colId = cell.column.id;
+                      const defW = Number(cell.column.columnDef.size ?? 115);
+                      const rIdx = vRow.index;
+                      const inRange =
+                        !!range &&
+                        rIdx >= range.r0 &&
+                        rIdx <= range.r1 &&
+                        cIdx >= range.c0 &&
+                        cIdx <= range.c1;
+                      const edges = inRange
+                        ? `${rIdx === range.r0 ? 't' : ''}${cIdx === range.c1 ? 'r' : ''}${
+                            rIdx === range.r1 ? 'b' : ''
+                          }${cIdx === range.c0 ? 'l' : ''}`
+                        : '';
+                      return (
+                        <GridCellSlot
+                          key={cell.id}
+                          width={getWidth(colId, defW)}
+                          inRange={inRange}
+                          isFocus={!!focus && focus.r === rIdx && focus.c === cIdx}
+                          edges={edges}
+                          onMouseDown={(e) => onCellMouseDown(e, rIdx, cIdx)}
+                          onMouseEnter={() => onCellMouseEnter(rIdx, cIdx)}
+                        >
+                          {flexRender(cell.column.columnDef.cell, cell.getContext())}
+                        </GridCellSlot>
+                      );
+                    })}
+                  </VirtualTableRow>
+                </span>
+              </ContextMenu>
             );
           })}
         </VirtualTableBody>

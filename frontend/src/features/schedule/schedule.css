@@ -118,8 +118,8 @@
   .org-sched-version {
     display: flex;
     flex-direction: column;
-    gap: var(--space-1);
-    padding: var(--space-2);
+    gap: var(--space-half);
+    padding: var(--space-1) var(--space-2);
     border: var(--border-w) solid var(--border-dark);
     border-left: var(--dirty-bar-w) solid transparent;
     background: var(--surface-field);
@@ -145,6 +145,20 @@
 
   .org-sched-version__spacer {
     flex: 1;
+  }
+
+  .org-sched-version__comment {
+    overflow: hidden;
+    font-size: var(--font-size-sm);
+    color: var(--text);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .org-sched-version__meta {
+    font-family: var(--font-mono);
+    font-size: var(--font-size-label);
+    color: var(--text-muted);
   }
 
   /* ---- milestone rhombus (shared by Gantt and Calendar) ---- */

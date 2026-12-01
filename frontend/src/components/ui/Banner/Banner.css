@@ -65,6 +65,9 @@
   }
 
   .org-toast {
+    --toast-life: 4.5s;
+    position: relative;
+    overflow: hidden;
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -88,7 +91,32 @@
   }
 
   .org-toast[data-severity='danger'] {
+    --toast-life: 8s;
     border-left-color: var(--danger);
+  }
+
+  /* Time-left bar: the toast closes itself when it runs out. */
+  .org-toast::after {
+    content: '';
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: var(--space-half);
+    background: currentColor;
+    opacity: 0.25;
+    transform-origin: left;
+    animation: org-toast-life var(--toast-life) linear forwards;
+  }
+
+  @keyframes org-toast-life {
+    from {
+      transform: scaleX(1);
+    }
+
+    to {
+      transform: scaleX(0);
+    }
   }
 }
 

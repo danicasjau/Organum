@@ -14,6 +14,7 @@ import {
 } from '../../../components/ui';
 import { apiClient, type FileSummaryOut, type InspectionDocument } from '../../../lib/api/client';
 import { AnnotationLayer2D } from '../AnnotationLayer2D';
+import { useZoomTool } from './useZoomTool';
 import {
   useViewerStore,
   type AnnotationTool,
@@ -497,20 +498,29 @@ export function ImageViewer2D({
     if (!rect) return;
     const factor = e.deltaY < 0 ? 1.15 : 1 / 1.15;
     const nextZoom = Math.max(0.05, Math.min(64.0, effectiveZoom * factor));
+    zoomAt(e.clientX - rect.left, e.clientY - rect.top, nextZoom);
+  };
 
-    const sx = e.clientX - rect.left;
-    const sy = e.clientY - rect.top;
+  function zoomAt(sx: number, sy: number, nextZoom: number) {
     const imgX = (sx - imgOriginX) / effectiveZoom;
     const imgY = (sy - imgOriginY) / effectiveZoom;
-
     const nextPanX = sx - viewportSize.width / 2 - (imgX - imgSize.width / 2) * nextZoom;
     const nextPanY = sy - viewportSize.height / 2 - (imgY - imgSize.height / 2) * nextZoom;
     onUpdateState({ zoom: nextZoom, panX: nextPanX, panY: nextPanY });
-  };
+  }
 
   const isPanMode = activeTool === 'pan' || spaceHeld;
+  const isZoomMode = activeTool === 'zoom' && !spaceHeld;
+  const zoomTool = useZoomTool({
+    active: isZoomMode,
+    zoom: effectiveZoom,
+    min: 0.05,
+    max: 64,
+    zoomAt,
+  });
 
   const handlePointerDown = (e: PointerEvent<HTMLDivElement>) => {
+    if (zoomTool.onPointerDown(e)) return;
     if (e.button === 1 || (e.button === 0 && isPanMode)) {
       panDragRef.current = {
         x: e.clientX,
@@ -530,6 +540,7 @@ export function ImageViewer2D({
   };
 
   const handlePointerMove = (e: PointerEvent<HTMLDivElement>) => {
+    if (zoomTool.onPointerMove(e)) return;
     if (panDragRef.current) {
       const dx = e.clientX - panDragRef.current.x;
       const dy = e.clientY - panDragRef.current.y;
@@ -548,6 +559,7 @@ export function ImageViewer2D({
   };
 
   const handlePointerUp = (e: PointerEvent<HTMLDivElement>) => {
+    if (zoomTool.onPointerUp(e)) return;
     panDragRef.current = null;
     roiStartRef.current = null;
     if (e.currentTarget.hasPointerCapture(e.pointerId)) {
@@ -560,6 +572,7 @@ export function ImageViewer2D({
       ref={containerRef}
       data-ui="image-viewer-2d"
       data-tool={isPanMode ? 'pan' : activeTool}
+      onPointerCancel={handlePointerUp}
       data-bg={viewportBg}
       className="org-viewer2d"
       onWheel={handleWheel}
@@ -578,7 +591,7 @@ export function ImageViewer2D({
         zoom={effectiveZoom}
         viewportWidth={viewportSize.width}
         viewportHeight={viewportSize.height}
-        interactive={!isPanMode}
+        interactive={!isPanMode && !isZoomMode}
         noteDraft={noteDraft}
         onNoteDraftChange={onNoteDraftChange}
         cameraJson={annotationCameraJson}

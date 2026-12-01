@@ -171,10 +171,11 @@
     color: var(--text-muted);
   }
 
+  /* Artists | Leads | Supervisors side by side on one row. */
   .org-tdet__people {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-3);
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: var(--space-2);
   }
 
   .org-tdet__people-row {
@@ -206,9 +207,10 @@
 
   .org-tdet__people-list {
     display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: var(--space-3);
+    flex-direction: column;
+    align-items: stretch;
+    gap: var(--space-2);
+    min-width: 0;
   }
 
   .org-tdet__person {
@@ -222,10 +224,18 @@
     display: flex;
     flex-direction: column;
     min-width: 0;
+    overflow: hidden;
+  }
+
+  .org-tdet__person-name,
+  .org-tdet__person-user {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   .org-tdet__person-name {
-    font-size: var(--font-size-lg);
+    font-size: var(--font-size);
     font-weight: 700;
     color: var(--text);
   }
@@ -475,5 +485,33 @@
     align-items: center;
     gap: var(--space-2);
     margin-top: var(--space-1);
+  }
+
+  /* Review-style info label at the top of the task panel. */
+  .org-tdet__info .org-tdet__title {
+    font-size: var(--font-size-xl);
+  }
+
+  .org-tdet__info-side {
+    display: flex;
+    align-items: center;
+    gap: var(--space-1);
+    flex-shrink: 0;
+  }
+
+  .org-tdet__levers {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2) var(--space-6);
+  }
+
+  .org-tdet__people-row {
+    min-width: 0;
+    padding: var(--space-2);
+  }
+
+  .org-tdet__person .org-avatar {
+    flex-shrink: 0;
   }
 }

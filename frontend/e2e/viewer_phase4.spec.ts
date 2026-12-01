@@ -36,7 +36,7 @@ test.describe('Phase 4 Time-Based Media (Video, Sequences, Audio, EDL)', () => {
         await page.waitForTimeout(150);
       }
       await expect(page.getByRole('tab', { name: 'Annotations (0)' })).toBeVisible({ timeout: 5000 });
-      await page.getByRole('tab', { name: 'Structure & Info' }).click();
+      await page.getByRole('radio', { name: 'Structure & Info' }).click();
     }
 
     // Step forward/back frame check
@@ -86,7 +86,7 @@ test.describe('Phase 4 Time-Based Media (Video, Sequences, Audio, EDL)', () => {
     await expect(page.getByText('F1–4')).toBeVisible();
     await page.getByRole('button', { name: 'Delete annotation' }).click();
     await expect(page.getByRole('tab', { name: 'Annotations (0)' })).toBeVisible({ timeout: 5000 });
-    await page.getByRole('tab', { name: 'Structure & Info' }).click();
+    await page.getByRole('radio', { name: 'Structure & Info' }).click();
 
     // 2. Open turntable.####.png image sequence and step F1 -> F2
     await selectDemoFile(page, 'beauty', /turntable\.####\.png/);

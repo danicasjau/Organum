@@ -227,6 +227,7 @@ async def get_scenefile_content(
     ctx: Annotated[ProjectContext, Depends(get_project_context)],
     db: Annotated[AsyncSession, Depends(get_db)],
     path: str = Query(...),
+    download: bool = Query(False, description="Save as a file (Content-Disposition: attachment)"),
 ) -> Response:
     scene_root = await _task_scenefiles_root(db, ctx, task_id, auth)
     target = _resolve_in_scenefiles(scene_root, path)
@@ -243,6 +244,7 @@ async def get_scenefile_content(
         etag_token=f"{stat.st_mtime}-{stat.st_size}",
         media_type=mime or "application/octet-stream",
         immutable=False,
+        download_name=target.name if download else None,
     )
 
 

@@ -9,11 +9,61 @@
 
   .org-anno2d__svg {
     pointer-events: none;
+    /* Pen / touch input goes straight to the pointer handlers: no browser
+       panning, Windows Ink flicks or text selection while drawing. */
+    touch-action: none;
+    user-select: none;
   }
 
   .org-anno2d__svg[data-interactive='true'] {
     pointer-events: auto;
     cursor: crosshair;
+  }
+
+  .org-anno2d__ann[data-state='dim'] {
+    opacity: 0.45;
+  }
+
+  .org-anno2d__ann[data-state='selected'] {
+    filter: drop-shadow(0 0 var(--space-half) var(--zone-focus));
+  }
+
+  /* Number badges: always clickable, even while the layer is not drawing. */
+  .org-anno2d__badge {
+    pointer-events: auto;
+    cursor: pointer;
+  }
+
+  .org-anno2d__badge rect {
+    fill: var(--bg-raised-top);
+    stroke: var(--border-dark);
+    stroke-width: 1px;
+  }
+
+  .org-anno2d__badge text {
+    fill: var(--text);
+    font-family: var(--font-mono);
+    font-size: var(--font-size-label);
+    font-weight: 700;
+    text-anchor: middle;
+  }
+
+  .org-anno2d__badge[data-selected='true'] rect {
+    fill: var(--zone-focus);
+    stroke: var(--zone-focus);
+  }
+
+  .org-anno2d__badge[data-selected='true'] text {
+    fill: var(--zone-focus-text);
+  }
+
+  .org-anno2d__cursor {
+    fill: none;
+    stroke: var(--text);
+    stroke-width: 1px;
+    stroke-dasharray: 2 2;
+    pointer-events: none;
+    mix-blend-mode: difference;
   }
 
   .org-anno2d__laser {

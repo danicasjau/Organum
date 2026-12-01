@@ -1,7 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import {
-  Banner,
   Button,
   DatePicker,
   Icon,
@@ -10,6 +9,7 @@ import {
   TextField,
   formatDisplayDate,
   useToast,
+  useFlashToast,
 } from '../../components/ui';
 import { apiClient } from '../../lib/api/client';
 import './people.css';
@@ -47,6 +47,7 @@ export function ActivationPeriodsEditor({
   const [end, setEnd] = useState<string | null>(null);
   const [note, setNote] = useState('');
   const [error, setError] = useState<string | null>(null);
+  useFlashToast(error, () => setError(null), 'danger');
 
   const refresh = () =>
     Promise.all([
@@ -70,7 +71,6 @@ export function ActivationPeriodsEditor({
 
   return (
     <div className="org-act" data-ui={`activation-periods-${targetKind}`}>
-      {error && <Banner severity="danger">{error}</Banner>}
       {periods.length === 0 ? (
         <Text size="sm" variant="muted">
           No periods: always active.

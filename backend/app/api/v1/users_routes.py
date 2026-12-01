@@ -115,6 +115,7 @@ def _company_to_out(comp: Company) -> CompanyOut:
         color=comp.color,
         notes=comp.notes,
         department_ids=sorted([cd.department_id for cd in comp.departments], key=str),
+        logo_file=comp.logo_file,
         created_at=comp.created_at,
         updated_at=comp.updated_at,
     )
@@ -604,6 +605,125 @@ async def update_company(
     await db.commit()
     await db.refresh(comp)
     return _company_to_out(comp)
+
+
+def _company_logos_dir(ctx: ProjectContext) -> Path:
+    d = (ctx.pipeline_dir / "company_logos").resolve()
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+async def _load_company(db: AsyncSession, company_id: UUID) -> Company:
+    comp = (
+        await db.execute(
+            select(Company)
+            .where(Company.id == company_id)
+            .options(selectinload(Company.departments))
+        )
+    ).scalar_one_or_none()
+    if comp is None:
+        raise NotFoundError("company", str(company_id))
+    return comp
+
+
+@router.post("/companies/{company_id}/logo", response_model=CompanyOut)
+async def upload_company_logo(
+    company_id: UUID,
+    request: Request,
+    auth: Annotated[AuthContext, Depends(require("user.manage", write=True))],
+    ctx: Annotated[ProjectContext, Depends(get_project_context)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+    file: UploadFile = File(...),
+) -> CompanyOut:
+    """Upload a logo/avatar for a studio, client or group (any image, stored as a PNG)."""
+    comp = await _load_company(db, company_id)
+    raw = await file.read(_MAX_AVATAR_BYTES + 1)
+    if len(raw) > _MAX_AVATAR_BYTES:
+        raise AppError("file_too_large", "Logo exceeds 2 MB limit", status_code=400)
+    logos_dir = _company_logos_dir(ctx)
+    dest = (logos_dir / f"{company_id}.png").resolve()
+    try:
+        dest.relative_to(logos_dir)
+    except ValueError as exc:
+        raise AppError("invalid_path", "Invalid logo path", status_code=400) from exc
+
+    def _convert_and_save() -> None:
+        try:
+            with Image.open(io.BytesIO(raw)) as im:
+                rgba = im.convert("RGBA")
+                rgba.thumbnail((256, 256), Image.Resampling.LANCZOS)
+                rgba.save(dest, format="PNG")
+        except Exception as exc:
+            raise AppError(
+                "invalid_image", f"Unsupported logo image: {exc}", status_code=400
+            ) from exc
+
+    await asyncio.to_thread(_convert_and_save)
+    comp.logo_file = f"{company_id}.png"
+    await write_audit(
+        db,
+        user_id=auth.user.id,
+        action="company.logo_updated",
+        target_type="company",
+        target_id=str(comp.id),
+        ip=client_ip_from_request(request),
+        detail={},
+    )
+    await db.commit()
+    return _company_to_out(await _load_company(db, company_id))
+
+
+@router.get("/companies/{company_id}/logo")
+async def get_company_logo(
+    company_id: UUID,
+    auth: Annotated[AuthContext, Depends(get_project_auth)],
+    ctx: Annotated[ProjectContext, Depends(get_project_context)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+) -> Response:
+    _ = auth
+    comp = await db.get(Company, company_id)
+    if comp is None or not comp.logo_file:
+        raise NotFoundError("logo", str(company_id))
+    logos_dir = _company_logos_dir(ctx)
+    candidate = (logos_dir / Path(comp.logo_file).name).resolve()
+    try:
+        candidate.relative_to(logos_dir)
+    except ValueError as exc:
+        raise NotFoundError("logo", str(company_id)) from exc
+    if not candidate.is_file():
+        raise NotFoundError("logo", str(company_id))
+    return Response(
+        content=await asyncio.to_thread(candidate.read_bytes),
+        media_type="image/png",
+        headers={"Cache-Control": "private, max-age=300"},
+    )
+
+
+@router.delete("/companies/{company_id}/logo", response_model=CompanyOut)
+async def delete_company_logo(
+    company_id: UUID,
+    request: Request,
+    auth: Annotated[AuthContext, Depends(require("user.manage", write=True))],
+    ctx: Annotated[ProjectContext, Depends(get_project_context)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+) -> CompanyOut:
+    comp = await _load_company(db, company_id)
+    if comp.logo_file:
+        candidate = (_company_logos_dir(ctx) / Path(comp.logo_file).name).resolve()
+        if candidate.is_file():
+            await asyncio.to_thread(candidate.unlink)
+        comp.logo_file = None
+        await write_audit(
+            db,
+            user_id=auth.user.id,
+            action="company.logo_removed",
+            target_type="company",
+            target_id=str(comp.id),
+            ip=client_ip_from_request(request),
+            detail={},
+        )
+        await db.commit()
+    return _company_to_out(await _load_company(db, company_id))
 
 
 @router.delete("/companies/{company_id}", status_code=204)

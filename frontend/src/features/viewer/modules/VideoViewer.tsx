@@ -24,6 +24,7 @@ import {
 } from '../../../lib/api/client';
 import { useProjectStore } from '../../project/projectStore';
 import { AnnotationLayer2D } from '../AnnotationLayer2D';
+import { useZoomTool } from './useZoomTool';
 import {
   useViewerStore,
   type AnnotationTool,
@@ -503,13 +504,16 @@ export function VideoViewer({
     if (!rect) return;
     const factor = e.deltaY < 0 ? 1.2 : 1 / 1.2;
     const nextZoom = Math.max(0.05, Math.min(128, effectiveZoom * factor));
-    const sx = e.clientX - rect.left;
-    const sy = e.clientY - rect.top;
+    zoomAt(e.clientX - rect.left, e.clientY - rect.top, nextZoom);
+  };
+
+  function zoomAt(sx: number, sy: number, nextZoom: number) {
     const ratio = nextZoom / effectiveZoom;
     const nextPanX = sx - viewportSize.width / 2 - (sx - imgOriginX) * ratio + (mediaSize.width * nextZoom) / 2;
     const nextPanY = sy - viewportSize.height / 2 - (sy - imgOriginY) * ratio + (mediaSize.height * nextZoom) / 2;
     onUpdateState({ zoom: nextZoom, panX: nextPanX, panY: nextPanY });
-  };
+  }
+
 
   const sampleVideoPixel = (clientX: number, clientY: number) => {
     const rect = stageRef.current?.getBoundingClientRect();
@@ -540,8 +544,17 @@ export function VideoViewer({
   };
 
   const isPanMode = activeTool === 'pan' || spaceHeld;
+  const isZoomMode = activeTool === 'zoom' && !spaceHeld;
+  const zoomTool = useZoomTool({
+    active: isZoomMode,
+    zoom: effectiveZoom,
+    min: 0.05,
+    max: 128,
+    zoomAt,
+  });
 
   const handlePointerDown = (e: PointerEvent<HTMLDivElement>) => {
+    if (zoomTool.onPointerDown(e)) return;
     if (e.button === 1 || (e.button === 0 && isPanMode)) {
       panDragRef.current = {
         x: e.clientX,
@@ -554,6 +567,7 @@ export function VideoViewer({
   };
 
   const handlePointerMove = (e: PointerEvent<HTMLDivElement>) => {
+    if (zoomTool.onPointerMove(e)) return;
     if (panDragRef.current) {
       onUpdateState({
         panX: panDragRef.current.startPanX + (e.clientX - panDragRef.current.x),
@@ -565,6 +579,7 @@ export function VideoViewer({
   };
 
   const handlePointerUp = (e: PointerEvent<HTMLDivElement>) => {
+    if (zoomTool.onPointerUp(e)) return;
     panDragRef.current = null;
     if (e.currentTarget.hasPointerCapture(e.pointerId)) {
       e.currentTarget.releasePointerCapture(e.pointerId);
@@ -582,6 +597,7 @@ export function VideoViewer({
       <div
         ref={stageRef}
         data-tool={isPanMode ? 'pan' : activeTool}
+      onPointerCancel={handlePointerUp}
         data-bg={viewportBg}
         className="org-videoview__stage"
         onWheel={handleWheel}
@@ -614,7 +630,7 @@ export function VideoViewer({
           zoom={effectiveZoom}
           viewportWidth={viewportSize.width}
           viewportHeight={viewportSize.height}
-          interactive={!isPanMode}
+          interactive={!isPanMode && !isZoomMode}
           noteDraft={noteDraft}
           onNoteDraftChange={onNoteDraftChange}
           isTimeBased

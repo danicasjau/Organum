@@ -163,7 +163,7 @@
     flex-direction: column;
     align-items: stretch;
     justify-content: flex-start;
-    gap: 0;
+    gap: var(--space-1);
     padding: var(--space-1);
     border-right: 1px solid var(--grid-line);
     cursor: pointer;
@@ -307,5 +307,39 @@
     background: var(--surface-raised);
     font-size: var(--font-size-2xs);
     color: var(--text-muted);
+  }
+
+  /* Shared TaskCard inside matrix cells */
+  .org-matrix__card-slot {
+    display: flex;
+    flex-direction: column;
+    flex-shrink: 0;
+    gap: var(--space-half);
+    min-width: 0;
+  }
+
+  .org-matrix__card-slot .org-tcard {
+    flex-shrink: 0;
+    height: calc(var(--matrix-card-h) - var(--space-1));
+    overflow: hidden;
+  }
+
+  /* Small split (+/-) key in department headers */
+  .org-matrix__dth-btn {
+    width: var(--icon-lg);
+    min-width: var(--icon-lg);
+    height: var(--icon-lg);
+    min-height: 0;
+    padding: 0;
+    opacity: 0.7;
+  }
+
+  .org-matrix__dth-btn:hover {
+    opacity: 1;
+  }
+
+  .org-matrix__dth-btn .org-icon {
+    width: var(--icon-sm);
+    height: var(--icon-sm);
   }
 }

@@ -23,6 +23,34 @@
     font-feature-settings: 'cv11', 'ss01';
   }
 
+  /* The app behaves like a tool, not a document: labels, buttons and views
+     are not text-selectable. Text you type, and text people wrote
+     (comments, notes, descriptions), stays selectable. */
+  body {
+    user-select: none;
+    -webkit-user-select: none;
+  }
+
+  input,
+  textarea,
+  [contenteditable='true'],
+  [contenteditable=''],
+  pre,
+  code,
+  .org-selectable,
+  .org-selectable *,
+  .org-review__body,
+  .org-review__comment-main,
+  .org-inspector__msg-body,
+  .org-co__comments,
+  .org-prodcol__comment,
+  .org-sched-version__comment,
+  .org-banner__body,
+  .org-dialog__body p {
+    user-select: text;
+    -webkit-user-select: text;
+  }
+
   /* Paper-like grain over the app background */
   body,
   #root {

@@ -1,15 +1,15 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useMemo, useRef, useState, type FormEvent } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import {
   Avatar,
   Badge,
-  Banner,
   Button,
   ColorPicker,
   ConfirmDialog,
   Icon,
   InlineEdit,
   Panel,
+  SegmentedControl,
   Select,
   Text,
   TextArea,
@@ -17,11 +17,14 @@ import {
   UserPicker,
   type UserPickerOption,
   useToast,
+  useFlashToast,
 } from '../../components/ui';
 import { useCssVarRef } from '../../components/ui/_internal/useCssVar';
 import { apiClient, type CompanyOut, type DepartmentOut, type UserOut } from '../../lib/api/client';
 import { deptColorHex } from '../departments/deptColors';
 import { ActivationPeriodsEditor } from './ActivationPeriodsEditor';
+import { CompanyLogo } from './CompanyLogo';
+import { CreateCompanyDialog } from './CreateCompanyDialog';
 import { DepartmentMultiSelect } from './DepartmentMultiSelect';
 import { WorkHoursSummary } from './WorkHoursEditor';
 import './people.css';
@@ -39,6 +42,16 @@ function Swatch({ color }: { color: string }) {
   const ref = useRef<HTMLSpanElement>(null);
   useCssVarRef(ref, '--co-swatch', deptColorHex(color));
   return <span ref={ref} className="org-co__swatch" aria-hidden="true" />;
+}
+
+function DeptChip({ dept }: { dept: DepartmentOut }) {
+  const ref = useRef<HTMLSpanElement>(null);
+  useCssVarRef(ref, '--co-swatch', deptColorHex(dept.color));
+  return (
+    <span ref={ref} className="org-co__chip" title={dept.name}>
+      {dept.short_code || dept.name}
+    </span>
+  );
 }
 
 /**
@@ -68,10 +81,24 @@ export function CompaniesSection({
   const [kindFilter, setKindFilter] = useState<'all' | Kind>('all');
   const [selectedId, setSelectedId] = useState<string | null>(companies[0]?.id ?? null);
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
-  const [newName, setNewName] = useState('');
-  const [newCode, setNewCode] = useState('');
-  const [newKind, setNewKind] = useState<Kind>('internal');
+  const [createOpen, setCreateOpen] = useState(false);
+  const [layout, setLayoutState] = useState<'grid' | 'list'>(() => {
+    try {
+      return localStorage.getItem('organum.companiesLayout') === 'list' ? 'list' : 'grid';
+    } catch {
+      return 'grid';
+    }
+  });
+  const setLayout = (v: 'grid' | 'list') => {
+    setLayoutState(v);
+    try {
+      localStorage.setItem('organum.companiesLayout', v);
+    } catch {
+      // ignore storage access issues
+    }
+  };
   const [error, setError] = useState<string | null>(null);
+  useFlashToast(error, () => setError(null), 'danger');
   const [confirmDelete, setConfirmDelete] = useState(false);
 
   const deptById = useMemo(() => new Map(departments.map((d) => [d.id, d])), [departments]);
@@ -96,56 +123,29 @@ export function CompaniesSection({
     }
   };
 
-  const create = (e: FormEvent) => {
-    e.preventDefault();
-    void run(async () => {
-      const c = await apiClient.createCompany(
-        {
-          name: newName.trim(),
-          short_code: newCode.trim().toUpperCase(),
-          kind: newKind,
-          color: '--series-1',
-          notes: '',
-          department_ids: [],
-        },
-        projectUuid,
-      );
-      setSelectedId(c.id);
-      setNewName('');
-      setNewCode('');
-    }, 'Created');
-  };
-
   return (
     <div className="org-co" data-ui="companies-section">
       <aside className="org-co__master">
-        {canManage && (
-          <form className="org-co__create" onSubmit={create}>
-            <TextField
-              aria-label="New company name"
-              placeholder="Name"
-              value={newName}
-              onChange={(e) => setNewName(e.target.value)}
-              required
-            />
-            <TextField
-              aria-label="New company code"
-              placeholder="CODE"
-              value={newCode}
-              onChange={(e) => setNewCode(e.target.value)}
-              required
-            />
-            <Select
-              ariaLabel="New company kind"
-              value={newKind}
-              onChange={(v) => setNewKind(v as Kind)}
-              options={KIND_OPTIONS}
-            />
-            <Button type="submit" size="sm" variant="primary">
-              Add
+        <div className="org-co__mhead">
+          <span className="org-co__mtitle">
+            Studios &amp; clients <span className="org-co__mcount">{companies.length}</span>
+          </span>
+          <SegmentedControl<'grid' | 'list'>
+            size="sm"
+            ariaLabel="Companies layout"
+            value={layout}
+            onChange={setLayout}
+            options={[
+              { value: 'grid', label: <Icon name="grid" size="sm" label="Grid" />, title: 'Grid (1:1 cards)' },
+              { value: 'list', label: <Icon name="list" size="sm" label="List" />, title: 'List' },
+            ]}
+          />
+          {canManage && (
+            <Button size="sm" variant="primary" onClick={() => setCreateOpen(true)}>
+              <Icon name="plus" size="sm" /> Add
             </Button>
-          </form>
-        )}
+          )}
+        </div>
         <div className="org-co__filters">
           <TextField
             aria-label="Search companies"
@@ -160,6 +160,46 @@ export function CompaniesSection({
             options={[{ value: 'all', label: 'All kinds' }, ...KIND_OPTIONS]}
           />
         </div>
+        {layout === 'grid' ? (
+          <nav className="org-co__grid" aria-label="Studios, clients and groups">
+            {filtered.map((c) => {
+              const depts = (c.department_ids ?? [])
+                .map((id) => deptById.get(id))
+                .filter((d): d is DepartmentOut => Boolean(d));
+              const isSel = selected?.id === c.id;
+              return (
+                <button
+                  key={c.id}
+                  type="button"
+                  className="org-co__card"
+                  data-selected={isSel ? 'true' : undefined}
+                  aria-current={isSel ? 'true' : undefined}
+                  aria-label={`${c.name} ${c.short_code}`}
+                  onClick={() => setSelectedId(c.id)}
+                >
+                  <CompanyLogo company={c} projectUuid={projectUuid} size="fill" />
+                  <span className="org-co__card-name">{c.name}</span>
+                  <span className="org-co__card-meta">
+                    <span className="org-co__card-code">{c.short_code}</span>
+                    <span className="org-co__card-kind">{c.kind}</span>
+                  </span>
+                  <span className="org-co__card-depts">
+                    {depts.length === 0 ? (
+                      <span className="org-co__card-none">No departments</span>
+                    ) : (
+                      depts.map((d) => <DeptChip key={d.id} dept={d} />)
+                    )}
+                  </span>
+                </button>
+              );
+            })}
+            {filtered.length === 0 && (
+              <Text size="sm" variant="muted">
+                Nothing matches.
+              </Text>
+            )}
+          </nav>
+        ) : (
         <nav className="org-co__tree" aria-label="Studios, clients and groups">
           {KIND_GROUPS.map((g) => {
             const list = filtered.filter((c) => c.kind === g.kind);
@@ -197,7 +237,7 @@ export function CompaniesSection({
                             aria-current={selected?.id === c.id ? 'true' : undefined}
                             onClick={() => setSelectedId(c.id)}
                           >
-                            <Swatch color={c.color} />
+                            <CompanyLogo company={c} projectUuid={projectUuid} size="sm" />
                             <span>{c.name}</span>
                             <Badge tone="neutral">{c.short_code}</Badge>
                           </button>
@@ -224,10 +264,10 @@ export function CompaniesSection({
             </Text>
           )}
         </nav>
+        )}
       </aside>
 
       <section className="org-co__panel" aria-label="Company details">
-        {error && <Banner severity="danger">{error}</Banner>}
         {!selected ? (
           <Text variant="muted">Select a studio, client or group.</Text>
         ) : (
@@ -245,6 +285,18 @@ export function CompaniesSection({
           />
         )}
       </section>
+
+      <CreateCompanyDialog
+        open={createOpen}
+        onOpenChange={setCreateOpen}
+        departments={departments}
+        projectUuid={projectUuid}
+        onCreated={async (c) => {
+          await invalidate();
+          setSelectedId(c.id);
+          toast.push('success', `Created ${c.name}`);
+        }}
+      />
 
       <ConfirmDialog
         open={confirmDelete}
@@ -297,6 +349,7 @@ function CompanyPanel({
     queryFn: () => apiClient.listCompanyComments(company.id, projectUuid),
   });
   const [note, setNote] = useState('');
+  const logoInputRef = useRef<HTMLInputElement>(null);
 
   const userById = useMemo(() => new Map(users.map((u) => [u.id, u])), [users]);
   const options: UserPickerOption[] = users.map((u) => ({
@@ -320,6 +373,41 @@ function CompanyPanel({
 
   return (
     <div className="org-co__detail" data-ui="company-panel">
+      <div className="org-co__hero">
+        <CompanyLogo company={company} projectUuid={projectUuid} size="lg" />
+        {canManage && (
+          <div className="org-co__logo-actions">
+            <input
+              ref={logoInputRef}
+              type="file"
+              accept="image/*"
+              hidden
+              aria-label="Company logo file"
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                e.target.value = '';
+                if (f) void run(() => apiClient.uploadCompanyLogo(company.id, f, projectUuid), 'Logo updated');
+              }}
+            />
+            <Button size="sm" onClick={() => logoInputRef.current?.click()}>
+              <Icon name="upload" size="sm" /> {company.logo_file ? 'Change logo' : 'Upload logo'}
+            </Button>
+            {company.logo_file && (
+              <Button
+                size="sm"
+                variant="icon"
+                aria-label="Remove logo"
+                title="Remove logo"
+                onClick={() =>
+                  void run(() => apiClient.deleteCompanyLogo(company.id, projectUuid), 'Logo removed')
+                }
+              >
+                <Icon name="trash" size="sm" />
+              </Button>
+            )}
+          </div>
+        )}
+      </div>
       <div className="org-co__header">
         <Swatch color={company.color} />
         {canManage ? (

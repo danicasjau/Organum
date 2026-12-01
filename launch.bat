@@ -9,7 +9,7 @@ if errorlevel 1 (
   echo [ORGANUM] Error: 'uv' was not found on PATH.
   echo Install uv from https://docs.astral.sh/uv/ and retry.
   pause
-  exit /b 1
+  exit /b 1b
 )
 
 where npm >nul 2>nul

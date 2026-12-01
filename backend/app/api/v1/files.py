@@ -4,7 +4,7 @@ import mimetypes
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Request, Response
+from fastapi import APIRouter, Depends, Query, Request, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.deps import get_app_db, get_cache_storage, get_db, get_format_registry, get_storage
@@ -91,6 +91,7 @@ async def get_file_content(
     auth: Annotated[AuthContext, Depends(get_project_auth)],
     db: Annotated[AsyncSession, Depends(get_db)],
     storage: Annotated[StorageBackend, Depends(get_storage)],
+    download: bool = Query(False, description="Save as a file (Content-Disposition: attachment)"),
 ) -> Response:
     entry, _ = await can_access_file(db, auth, file_id)
     if not storage.exists(entry.relative_path):
@@ -103,6 +104,7 @@ async def get_file_content(
         etag_token=entry.sha256,
         media_type=mime or "application/octet-stream",
         immutable=False,
+        download_name=entry.filename if download else None,
     )
 
 

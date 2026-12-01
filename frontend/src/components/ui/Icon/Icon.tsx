@@ -82,7 +82,26 @@ export type IconName =
   | 'edit'
   | 'log-out'
   | 'film'
-  | 'mail';
+  | 'mail'
+  | 'zoom-in'
+  | 'zoom-out'
+  | 'snowflake'
+  | 'clip'
+  | 'false-color'
+  | 'bypass'
+  | 'monitor'
+  | 'bulb'
+  | 'bulb-off'
+  | 'cube-wire'
+  | 'building'
+  | 'upload'
+  | 'list'
+  | 'gantt'
+  | 'kanban'
+  | 'workload'
+  | 'review'
+  | 'conform'
+  | 'download';
 
 export const ICON_NAMES: ReadonlyArray<IconName> = [
   'search',
@@ -161,6 +180,25 @@ export const ICON_NAMES: ReadonlyArray<IconName> = [
   'log-out',
   'film',
   'mail',
+  'zoom-in',
+  'zoom-out',
+  'snowflake',
+  'clip',
+  'false-color',
+  'bypass',
+  'monitor',
+  'bulb',
+  'bulb-off',
+  'cube-wire',
+  'building',
+  'upload',
+  'list',
+  'gantt',
+  'kanban',
+  'workload',
+  'review',
+  'conform',
+  'download',
 ];
 
 export interface IconProps {
@@ -252,6 +290,25 @@ const ICONS: Record<IconName, ReadonlyArray<IconPart>> = {
   'log-out': [{ d: 'M10 4H4v16h6' }, { d: 'M15 7.5l4.5 4.5-4.5 4.5' }, { d: 'M19.5 12H9' }],
   film: [{ d: 'M3.5 4h17v16h-17Z' }, { d: 'M7.5 4v16M16.5 4v16' }, { d: 'M3.5 8h4M3.5 12h4M3.5 16h4M16.5 8h4M16.5 12h4M16.5 16h4' }],
   mail: [{ d: 'M3 5.5h18v13H3Z' }, { d: 'M3 6l9 7 9-7' }],
+  'zoom-in': [{ d: 'M16.5 10.5a6 6 0 1 1-12 0a6 6 0 1 1 12 0Z' }, { d: 'M15 15l5 5' }, { d: 'M10.5 7.5v6M7.5 10.5h6' }],
+  'zoom-out': [{ d: 'M16.5 10.5a6 6 0 1 1-12 0a6 6 0 1 1 12 0Z' }, { d: 'M15 15l5 5' }, { d: 'M7.5 10.5h6' }],
+  'snowflake': [{ d: 'M12 3v18M4.2 7.5l15.6 9M4.2 16.5l15.6-9' }, { d: 'M9.5 4.5L12 7l2.5-2.5M9.5 19.5L12 17l2.5 2.5' }],
+  'clip': [{ d: 'M4 4h16v16H4Z' }, { d: 'M4 11L11 4M4 18L18 4M11 20l9-9' }],
+  'false-color': [{ d: 'M4 4h16v16H4Z' }, { d: 'M4 9.5h16M4 14.5h16' }, { d: 'M4 9.5h16v5H4Z', fill: true }],
+  'bypass': [{ d: 'M8.5 13h7v6h-7Z' }, { d: 'M3 16h5.5M15.5 16H21' }, { d: 'M3 16V8h16.5' }, { d: 'M17 5.5l3 2.5-3 2.5' }],
+  'monitor': [{ d: 'M3 4.5h18v12H3Z' }, { d: 'M8.5 20.5h7M12 16.5v4' }],
+  'bulb': [{ d: 'M9 18h6M10 21h4' }, { d: 'M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2V16h5v-.1c0-.8.4-1.5 1-2A6 6 0 0 0 12 3Z' }],
+  'bulb-off': [{ d: 'M9 18h6M10 21h4' }, { d: 'M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2V16h5v-.1c0-.8.4-1.5 1-2A6 6 0 0 0 12 3Z' }, { d: 'M3.5 3.5l17 17' }],
+  'cube-wire': [{ d: 'M12 3l8 4.5v9L12 21l-8-4.5v-9Z' }, { d: 'M4 7.5l8 4.5 8-4.5M12 12v9' }],
+  'building': [{ d: 'M3.5 20.5h17' }, { d: 'M5.5 20.5V3.5h9v17' }, { d: 'M14.5 9h4v11.5' }, { d: 'M8.5 7.5h3M8.5 11.5h3M8.5 15.5h3' }],
+  'upload': [{ d: 'M12 16V4.5' }, { d: 'M7 9.5l5-5 5 5' }, { d: 'M4 15v5h16v-5' }],
+  'list': [{ d: 'M3.5 5h2v2h-2ZM3.5 11h2v2h-2ZM3.5 17h2v2h-2Z', fill: true }, { d: 'M8.5 6h12M8.5 12h12M8.5 18h12' }],
+  'gantt': [{ d: 'M3.5 3.5v17h17' }, { d: 'M7 7h7M10 11.5h8M8 16h6' }],
+  'kanban': [{ d: 'M4 4h4.5v16H4ZM10 4h4v10h-4ZM15.5 4H20v13h-4.5Z' }],
+  'workload': [{ d: 'M3.5 20.5h17' }, { d: 'M6 20.5v-6M10.5 20.5V8M15 20.5v-9M19.5 20.5V4' }],
+  'review': [{ d: 'M3.5 4h17v12h-8l-4.5 4v-4h-4.5Z' }, { d: 'M8.5 10l2.5 2.5 4.5-4.5' }],
+  download: [{ d: 'M12 4.5V16' }, { d: 'M7 11l5 5 5-5' }, { d: 'M4 15v5h16v-5' }],
+  'conform': [{ d: 'M3.5 6h17M3.5 12h17M3.5 18h17' }, { d: 'M7 4v4M14 10v4M10 16v4' }],
 };
 
 export function Icon({ name, size = 'md', className, label }: IconProps) {

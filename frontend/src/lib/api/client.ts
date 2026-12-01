@@ -391,6 +391,75 @@ export const apiClient = {
   userAvatarUrl: (userId: string, projectUuid?: string | null) =>
     `${getProjBase(projectUuid)}/users/${userId}/avatar`,
 
+  uploadCompanyLogo: (companyId: string, file: File, projectUuid?: string | null) => {
+    const fd = new FormData();
+    fd.append('file', file);
+    return apiFetch<CompanyOut>(`${getProjBase(projectUuid)}/companies/${companyId}/logo`, {
+      method: 'POST',
+      body: fd,
+    });
+  },
+  deleteCompanyLogo: (companyId: string, projectUuid?: string | null) =>
+    apiFetch<CompanyOut>(`${getProjBase(projectUuid)}/companies/${companyId}/logo`, {
+      method: 'DELETE',
+    }),
+  /** Logo URL with a cache-buster tied to the stored file (null when there is no logo). */
+  companyLogoUrl: (company: Pick<CompanyOut, 'id' | 'logo_file' | 'updated_at'>, projectUuid?: string | null) =>
+    company.logo_file
+      ? `${getProjBase(projectUuid)}/companies/${company.id}/logo?v=${encodeURIComponent(company.updated_at)}`
+      : null,
+
+  // ---- Downloads (Content-Disposition: attachment → browser download panel)
+  fileDownloadUrl: (fileId: string, projectUuid?: string | null) =>
+    `${getProjBase(projectUuid)}/files/${fileId}/content?download=1`,
+  scenefileDownloadUrl: (taskId: string, path: string, projectUuid?: string | null) =>
+    `${getProjBase(projectUuid)}/tasks/${taskId}/scenefiles/content?path=${encodeURIComponent(path)}&download=1`,
+  productVersionDownloadUrl: (taskId: string, versionId: string, projectUuid?: string | null) =>
+    `${getProjBase(projectUuid)}/tasks/${taskId}/product/versions/${versionId}/download`,
+  /** The task's master (starred) product version, else the newest, as a ZIP. */
+  taskDownloadUrl: (taskId: string, projectUuid?: string | null) =>
+    `${getProjBase(projectUuid)}/tasks/${taskId}/download`,
+  /** Styled .xlsx built server-side from exactly the rows the view shows. */
+  exportXlsx: async (
+    payload: {
+      title: string;
+      filename: string;
+      styled?: boolean;
+      sheets: Array<{
+        name: string;
+        columns: Array<{
+          key: string;
+          header: string;
+          kind?: 'text' | 'number' | 'integer' | 'date' | 'status' | 'priority' | 'boolean' | 'color';
+          width?: number;
+        }>;
+        rows: Array<Record<string, unknown>>;
+      }>;
+    },
+    projectUuid?: string | null,
+  ): Promise<Blob> => {
+    const res = await fetch(`${getProjBase(projectUuid)}/exports/xlsx`, {
+      method: 'POST',
+      credentials: 'include',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(readCsrfCookie() ? { 'X-CSRF-Token': readCsrfCookie()! } : {}),
+      },
+      body: JSON.stringify({ styled: true, ...payload }),
+    });
+    if (!res.ok) {
+      let message = `HTTP ${res.status}`;
+      try {
+        const body = (await res.json()) as ApiErrorEnvelope;
+        if (body?.error?.message) message = body.error.message;
+      } catch {
+        // ignore non-JSON body
+      }
+      throw new ApiHttpError(res.status, 'export_failed', message);
+    }
+    return res.blob();
+  },
+
   listCompanies: (projectUuid?: string | null) =>
     apiFetch<CompanyOut[]>(`${getProjBase(projectUuid)}/companies`),
   createCompany: (payload: CompanyCreateRequest, projectUuid?: string | null) =>

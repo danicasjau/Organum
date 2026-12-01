@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Avatar,
   Badge,
@@ -11,6 +11,7 @@ import {
   Panel,
   ScrollArea,
   SearchField,
+  SegmentedControl,
   Stack,
   Table,
   Text,
@@ -24,10 +25,14 @@ import {
 import {
   apiClient,
   isScenefilePreviewId,
+  type AnnotationOut,
+  type ClientTaskCommentOut,
   type EntityOut,
   type FileSummaryOut,
   type InspectionDocument,
+  type TaskCommentOut,
 } from '../../lib/api/client';
+import { jumpToAnnotation, numberAnnotations } from './annotationGeometry';
 import { useAuthStore } from '../auth/authStore';
 import { useProjectStore } from '../project/projectStore';
 import { hasLayerStripContent } from './LayerStrip';
@@ -96,6 +101,12 @@ function formatAnnotationDate(iso: string): string {
   });
 }
 
+type InspectorView = 'annotations' | 'structure';
+
+type FeedItem =
+  | { kind: 'ann'; at: string; ann: AnnotationOut }
+  | { kind: 'comment'; at: string; c: TaskCommentOut | ClientTaskCommentOut };
+
 const STREAM_COLS: TableColumn[] = [
   { key: 'type', header: 'Type' },
   { key: 'codec', header: 'Codec', mono: true },
@@ -137,6 +148,45 @@ export function InspectorPanel({
     queryFn: () => apiClient.listAnnotations(file!.id, activeProjectUuid),
     enabled: Boolean(activeProjectUuid && file && !isPreview),
   });
+  const { data: taskComments = [] } = useQuery({
+    queryKey: ['task-comments', activeProjectUuid, selectedTaskId],
+    queryFn: () => apiClient.listTaskComments(selectedTaskId!, activeProjectUuid),
+    enabled: Boolean(activeProjectUuid && selectedTaskId && file && !isPreview),
+  });
+  const selectedAnnotationId = useViewerStore((s) => s.selectedAnnotationId);
+  const setSelectedAnnotationId = useViewerStore((s) => s.setSelectedAnnotationId);
+  const [view, setView] = useState<InspectorView>(() => {
+    try {
+      return localStorage.getItem('organum.inspectorView') === 'structure' ? 'structure' : 'annotations';
+    } catch {
+      return 'annotations';
+    }
+  });
+  useEffect(() => {
+    try {
+      localStorage.setItem('organum.inspectorView', view);
+    } catch {
+      // ignore storage access issues
+    }
+  }, [view]);
+  const [composeMode, setComposeMode] = useState<'annotation' | 'comment'>('annotation');
+  const feedRef = useRef<HTMLDivElement>(null);
+  const feedCount = annotations.length + taskComments.length;
+
+  // Keep the chat pinned to the newest message, like a messenger.
+  useEffect(() => {
+    const el = feedRef.current;
+    if (el) el.scrollTop = el.scrollHeight;
+  }, [feedCount, file?.id, view]);
+
+  // Selecting an annotation (canvas badge, prev/next) scrolls it into view.
+  useEffect(() => {
+    if (!selectedAnnotationId || view !== 'annotations') return;
+    const el = feedRef.current?.querySelector<HTMLElement>(
+      `[data-ann-id="${CSS.escape(selectedAnnotationId)}"]`,
+    );
+    el?.scrollIntoView({ block: 'nearest' });
+  }, [selectedAnnotationId, view]);
 
   const infoRows = useMemo(() => {
     if (!file) return [];
@@ -260,6 +310,10 @@ export function InspectorPanel({
           : String(s.language ?? '-'),
   }));
 
+  const hasTimeline = Boolean(
+    file.is_sequence || file.media_kind === 'video' || inspection.capabilities?.time_based,
+  );
+
   const submitAnnotation = async () => {
     const ev = new CustomEvent('organum:submit-annotation', { detail: { handled: false } });
     window.dispatchEvent(ev);
@@ -301,157 +355,296 @@ export function InspectorPanel({
     showLayerStripLink ||
     Boolean(imageHistogram);
 
+  const annNumbers = numberAnnotations(annotations);
+  const fileComments = taskComments.filter((c) => c.file_id === file.id);
+  const feed: FeedItem[] = [
+    ...annotations.map((ann) => ({ kind: 'ann' as const, at: ann.created_at, ann })),
+    ...fileComments.map((c) => ({ kind: 'comment' as const, at: c.created_at, c })),
+  ].sort((a, b) => a.at.localeCompare(b.at));
+  const canComment = Boolean(selectedTaskId) && !isPreview;
+  const sendMode: 'annotation' | 'comment' = canComment ? composeMode : 'annotation';
+
+  const postComment = async () => {
+    if (!selectedTaskId || !noteDraft.trim()) return;
+    try {
+      await apiClient.createTaskComment(
+        selectedTaskId,
+        {
+          body: noteDraft.trim(),
+          kind: 'media',
+          visibility: isClientRole ? 'client' : 'internal',
+          file_id: file.id,
+          annotation_id: selectedAnnotationId ?? null,
+          frame: hasTimeline ? viewerState.currentFrame : null,
+        },
+        activeProjectUuid,
+      );
+      onNoteDraftChange('');
+      await queryClient.invalidateQueries({
+        queryKey: ['task-comments', activeProjectUuid, selectedTaskId],
+      });
+      await queryClient.invalidateQueries({ queryKey: ['task', activeProjectUuid, selectedTaskId] });
+    } catch (err) {
+      toast.push('danger', err instanceof Error ? err.message : 'Failed to post comment');
+    }
+  };
+
+  const send = () => void (sendMode === 'comment' ? postComment() : submitAnnotation());
+
+  const renderAnnotationMsg = (ann: AnnotationOut) => {
+    const n = annNumbers.get(ann.id) ?? 0;
+    const camPose = ann.camera_json as unknown as CameraPose | null;
+    const hasFrame = ann.frame_in !== null && ann.frame_in !== undefined;
+    const canJump = Boolean(camPose) || hasFrame;
+    const strokes = (ann.vector_json ?? []).length;
+    const authorLabel = ann.author_full_name || ann.author_username || 'Unknown user';
+    const mine = Boolean(auth && ann.author_id === auth.user.id);
+    const selected = selectedAnnotationId === ann.id;
+    const jump = () => jumpToAnnotation(ann, onUpdateState);
+    const postToTask = async () => {
+      if (!selectedTaskId) return;
+      try {
+        await apiClient.createTaskComment(
+          selectedTaskId,
+          {
+            body: ann.note_text?.trim() || `Media annotation #${n} (${ann.kind.toUpperCase()})`,
+            kind: 'media',
+            visibility: isClientRole ? 'client' : 'internal',
+            file_id: file.id,
+            annotation_id: ann.id,
+            frame: ann.frame_in ?? null,
+          },
+          activeProjectUuid,
+        );
+        await queryClient.invalidateQueries({
+          queryKey: ['task-comments', activeProjectUuid, selectedTaskId],
+        });
+        await queryClient.invalidateQueries({
+          queryKey: ['task', activeProjectUuid, selectedTaskId],
+        });
+        toast.push('success', `Posted annotation #${n} to task thread`);
+      } catch (err) {
+        toast.push('danger', err instanceof Error ? err.message : 'Failed to post to task');
+      }
+    };
+    return (
+      <ContextMenu
+        key={ann.id}
+        items={[
+          ...(canJump ? [{ id: 'jump', label: 'Jump to Annotation', onSelect: jump }] : []),
+          ...(selectedTaskId && !isPreview
+            ? [{ id: 'post', label: 'Post to Task Thread', onSelect: () => void postToTask() }]
+            : []),
+          { id: 'export', label: 'Export All as JSON', onSelect: exportAnnotationsJson },
+          { id: 'sep', label: '', separator: true },
+          {
+            id: 'delete',
+            label: 'Delete Annotation',
+            onSelect: async () => {
+              await apiClient.deleteAnnotation(file.id, ann.id);
+              if (selected) setSelectedAnnotationId(null);
+              await queryClient.invalidateQueries({
+                queryKey: ['annotations', activeProjectUuid, file.id],
+              });
+            },
+          },
+        ]}
+      >
+        <div
+          className="org-inspector__msg"
+          data-kind="annotation"
+          data-mine={mine ? 'true' : undefined}
+          data-selected={selected ? 'true' : undefined}
+          data-ann-id={ann.id}
+          role="button"
+          tabIndex={0}
+          aria-pressed={selected}
+          aria-label={`Annotation ${n} by ${authorLabel}`}
+          onClick={() => {
+            setSelectedAnnotationId(selected ? null : ann.id);
+            if (!selected && canJump) jump();
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault();
+              setSelectedAnnotationId(selected ? null : ann.id);
+              if (!selected && canJump) jump();
+            }
+          }}
+        >
+          <Avatar username={ann.author_username ?? '?'} fullName={authorLabel} size="sm" />
+          <div className="org-inspector__bubble">
+            <div className="org-inspector__msg-head">
+              <span className="org-inspector__msg-num">#{n}</span>
+              <span className="org-inspector__msg-author">{authorLabel}</span>
+              <time className="org-inspector__msg-time" dateTime={ann.created_at}>
+                {formatAnnotationDate(ann.created_at)}
+              </time>
+            </div>
+            <div className="org-inspector__msg-body">
+              {ann.note_text || <span className="org-inspector__msg-empty">Drawing without note</span>}
+            </div>
+            <div className="org-inspector__msg-foot">
+              {strokes > 0 && (
+                <span className="org-inspector__msg-chip">
+                  <Icon name="pencil" size="sm" /> {strokes}
+                </span>
+              )}
+              {hasFrame && (
+                <span className="org-inspector__msg-chip">
+                  <Icon name="film" size="sm" /> f{ann.frame_in}
+                  {ann.frame_out !== null && ann.frame_out !== ann.frame_in ? `–${ann.frame_out}` : ''}
+                </span>
+              )}
+              {camPose && (
+                <span className="org-inspector__msg-chip">
+                  <Icon name="box3d" size="sm" /> camera
+                </span>
+              )}
+              {ann.visibility === 'client' && <Badge tone="accent">client</Badge>}
+            </div>
+          </div>
+        </div>
+      </ContextMenu>
+    );
+  };
+
+  const renderCommentMsg = (c: TaskCommentOut | ClientTaskCommentOut) => {
+    const authorLabel = c.author_full_name || ('author_username' in c ? c.author_username : null) || 'Unknown user';
+    const mine = Boolean(auth && 'author_id' in c && c.author_id === auth.user.id);
+    const linkedId = 'annotation_id' in c ? c.annotation_id : null;
+    const linkedN = linkedId ? annNumbers.get(linkedId) : undefined;
+    return (
+      <div
+        key={`c-${c.id}`}
+        className="org-inspector__msg"
+        data-kind="comment"
+        data-mine={mine ? 'true' : undefined}
+      >
+        <Avatar
+          username={('author_username' in c ? c.author_username : null) ?? '?'}
+          fullName={authorLabel}
+          size="sm"
+        />
+        <div className="org-inspector__bubble">
+          <div className="org-inspector__msg-head">
+            <Icon name="comment" size="sm" />
+            <span className="org-inspector__msg-author">{authorLabel}</span>
+            <time className="org-inspector__msg-time" dateTime={c.created_at}>
+              {formatAnnotationDate(c.created_at)}
+            </time>
+          </div>
+          {linkedN !== undefined && linkedId && (
+            <button
+              type="button"
+              className="org-inspector__msg-reply"
+              onClick={() => setSelectedAnnotationId(linkedId)}
+            >
+              ↳ #{linkedN}
+            </button>
+          )}
+          <div className="org-inspector__msg-body">{c.body}</div>
+          {c.frame !== null && c.frame !== undefined && (
+            <div className="org-inspector__msg-foot">
+              <span className="org-inspector__msg-chip">
+                <Icon name="film" size="sm" /> f{c.frame}
+              </span>
+            </div>
+          )}
+        </div>
+      </div>
+    );
+  };
+
+  const annotationsView = (
+    <div className="org-inspector__chat">
+      <div className="org-inspector__feed" ref={feedRef} aria-label="Annotations and comments">
+        {feed.length === 0 ? (
+          <div className="org-inspector__feed-empty">
+            <Icon name="message" size="lg" />
+            <Text size="sm" variant="muted">
+              No annotations on this file yet. Draw on the image or type a note below.
+            </Text>
+          </div>
+        ) : (
+          feed.map((it) => (it.kind === 'ann' ? renderAnnotationMsg(it.ann) : renderCommentMsg(it.c)))
+        )}
+      </div>
+      <div className="org-inspector__composer">
+        {canComment && (
+          <SegmentedControl<'annotation' | 'comment'>
+            size="sm"
+            ariaLabel="Send as"
+            value={sendMode}
+            onChange={setComposeMode}
+            options={[
+              { value: 'annotation', label: 'Annotation', title: 'Save as a numbered annotation on this file' },
+              { value: 'comment', label: 'Task comment', title: 'Post to the selected task thread' },
+            ]}
+          />
+        )}
+        <div className="org-inspector__composer-row">
+          <TextArea
+            value={noteDraft}
+            rows={2}
+            placeholder={
+              sendMode === 'comment'
+                ? selectedAnnotationId
+                  ? `Reply to #${annNumbers.get(selectedAnnotationId) ?? '?'}…`
+                  : 'Write a task comment…'
+                : 'Write a note…  Enter to send, Shift+Enter for a new line'
+            }
+            aria-label="Review annotation note"
+            onChange={(e) => onNoteDraftChange(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && !e.shiftKey) {
+                e.preventDefault();
+                send();
+              }
+            }}
+          />
+          <Button
+            variant="send"
+            size="sm"
+            aria-label={sendMode === 'comment' ? 'Post comment' : 'Submit annotation'}
+            title={sendMode === 'comment' ? 'Post comment' : 'Submit annotation'}
+            onClick={send}
+          >
+            <Icon name="send" size="sm" />
+          </Button>
+        </div>
+      </div>
+    </div>
+  );
+
   return (
-    <Panel title="Inspector" className="org-inspector-panel">
+    <Panel className="org-inspector-panel">
+      <div className="org-inspector__shell">
+        <div className="org-inspector__switch">
+          <SegmentedControl<InspectorView>
+            size="sm"
+            ariaLabel="Inspector view"
+            value={view}
+            onChange={setView}
+            options={[
+              {
+                value: 'annotations',
+                label: (
+                  <span className="org-inspector__switch-label">
+                    Annotations <span className="org-inspector__count">{annotations.length}</span>
+                  </span>
+                ),
+                title: 'Annotations and comments',
+              },
+              { value: 'structure', label: 'Structure & Info', title: 'Structure and file info' },
+            ]}
+          />
+        </div>
+        {view === 'annotations' ? (
+          annotationsView
+        ) : (
       <ScrollArea>
         <div className="org-inspector__stack">
-          {/* ---------------- Annotations (top) ---------------- */}
-          <section className="org-inspector__section" aria-label="Annotations">
-            <div className="org-inspector__section-title">
-              Annotations <span className="org-inspector__count">{annotations.length}</span>
-            </div>
-            <TextArea
-              value={noteDraft}
-              placeholder="Add review note (Enter to submit, Shift+Enter newline)..."
-              aria-label="Review annotation note"
-              onChange={(e) => onNoteDraftChange(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' && !e.shiftKey) {
-                  e.preventDefault();
-                  void submitAnnotation();
-                }
-              }}
-            />
-            <div className="org-inspector__note-actions">
-              <Button
-                variant="primary"
-                size="sm"
-                aria-label="Submit annotation"
-                onClick={() => void submitAnnotation()}
-              >
-                Submit
-              </Button>
-            </div>
-            {annotations.length === 0 ? (
-              <Text size="sm" variant="muted">
-                No annotations on this file yet.
-              </Text>
-            ) : (
-              <div className="org-inspector__ann-list">
-                {annotations.map((ann) => {
-                  const camPose = ann.camera_json as unknown as CameraPose | null;
-                  const hasFrame = ann.frame_in !== null && ann.frame_in !== undefined;
-                  const canJump = Boolean(camPose) || hasFrame;
-                  const strokes = (ann.vector_json ?? []).length;
-                  const authorLabel = ann.author_full_name || ann.author_username || 'Unknown user';
-                  const jump = () => {
-                    if (hasFrame) {
-                      window.dispatchEvent(
-                        new CustomEvent('organum:seek-frame', { detail: ann.frame_in }),
-                      );
-                    }
-                    if (camPose) {
-                      onUpdateState({ frozen: false, activeTextureIndex: null });
-                      window.setTimeout(() => {
-                        window.dispatchEvent(
-                          new CustomEvent('organum:jump-camera', { detail: camPose }),
-                        );
-                      }, 30);
-                    }
-                  };
-                  const postToTask = async () => {
-                    if (!selectedTaskId) return;
-                    try {
-                      await apiClient.createTaskComment(
-                        selectedTaskId,
-                        {
-                          body:
-                            ann.note_text?.trim() || `Media annotation (${ann.kind.toUpperCase()})`,
-                          kind: 'media',
-                          visibility: isClientRole ? 'client' : 'internal',
-                          file_id: file.id,
-                          annotation_id: ann.id,
-                          frame: ann.frame_in ?? null,
-                        },
-                        activeProjectUuid,
-                      );
-                      await queryClient.invalidateQueries({
-                        queryKey: ['task', activeProjectUuid, selectedTaskId],
-                      });
-                      toast.push('success', 'Posted annotation to task thread');
-                    } catch (err) {
-                      toast.push(
-                        'danger',
-                        err instanceof Error ? err.message : 'Failed to post to task',
-                      );
-                    }
-                  };
-                  return (
-                    <ContextMenu
-                      key={ann.id}
-                      items={[
-                        ...(canJump
-                          ? [{ id: 'jump', label: 'Jump to Annotation', onSelect: jump }]
-                          : []),
-                        ...(selectedTaskId && !isPreview
-                          ? [
-                              {
-                                id: 'post',
-                                label: 'Post to Task Thread',
-                                onSelect: () => void postToTask(),
-                              },
-                            ]
-                          : []),
-                        {
-                          id: 'export',
-                          label: 'Export All as JSON',
-                          onSelect: exportAnnotationsJson,
-                        },
-                        { id: 'sep', label: '', separator: true },
-                        {
-                          id: 'delete',
-                          label: 'Delete Annotation',
-                          onSelect: async () => {
-                            await apiClient.deleteAnnotation(file.id, ann.id);
-                            await queryClient.invalidateQueries({
-                              queryKey: ['annotations', activeProjectUuid, file.id],
-                            });
-                          },
-                        },
-                      ]}
-                    >
-                      <div className="org-inspector__ann-card">
-                        <div className="org-inspector__ann-meta">
-                          <Avatar
-                            username={ann.author_username ?? '?'}
-                            fullName={authorLabel}
-                            size="sm"
-                          />
-                          <span className="org-inspector__ann-author">{authorLabel}</span>
-                          <span className="org-inspector__ann-date">
-                            {formatAnnotationDate(ann.created_at)}
-                          </span>
-                        </div>
-                        <Text>{ann.note_text || '(Drawing without note)'}</Text>
-                        <div className="org-inspector__ann-foot">
-                          <span className="org-inspector__ann-strokes">
-                            <Icon name="pencil" size="sm" /> {strokes} stroke
-                            {strokes === 1 ? '' : 's'}
-                          </span>
-                          {canJump && (
-                            <Button size="sm" onClick={jump}>
-                              Jump
-                            </Button>
-                          )}
-                        </div>
-                      </div>
-                    </ContextMenu>
-                  );
-                })}
-              </div>
-            )}
-          </section>
-
           {/* ---------------- Structure & Info (bottom) ---------------- */}
           <section className="org-inspector__section" aria-label="Structure and info">
             <div className="org-inspector__section-title">Structure &amp; Info</div>
@@ -773,6 +966,8 @@ export function InspectorPanel({
           </section>
         </div>
       </ScrollArea>
+        )}
+      </div>
     </Panel>
   );
 }

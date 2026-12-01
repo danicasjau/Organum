@@ -12,6 +12,7 @@ import {
 } from '../../components/ui';
 import { apiClient, type ScheduleVersionOut } from '../../lib/api/client';
 import { DiffTable } from './DraftBar';
+import { useScheduleCompareStore } from './compareStore';
 import { useScheduleDraft } from './useScheduleDraft';
 import './schedule.css';
 
@@ -35,6 +36,25 @@ export function VersionsPanel({ context }: { context: 'gantt' | 'calendar' }) {
     queryFn: () => apiClient.compareScheduleVersions(compareOf!.id, 'live', projectUuid),
     enabled: Boolean(compareOf && projectUuid),
   });
+  const ghostVersionId = useScheduleCompareStore((s) => s.versionId);
+  const setCompare = useScheduleCompareStore((s) => s.setCompare);
+
+  // Gantt: overlay an older version's bars (grey-yellow ghosts) behind the live ones.
+  const toggleGhost = async (v: ScheduleVersionOut) => {
+    if (ghostVersionId === v.id) {
+      setCompare(null);
+      return;
+    }
+    try {
+      const res = await queryClient.fetchQuery({
+        queryKey: ['schedule-compare', projectUuid, v.id],
+        queryFn: () => apiClient.compareScheduleVersions(v.id, 'live', projectUuid),
+      });
+      setCompare({ versionId: v.id, label: v.label, diff: res.diff ?? [] });
+    } catch (err) {
+      toast.push('danger', err instanceof Error ? err.message : 'Could not compare');
+    }
+  };
 
   const list = versions.data ?? [];
 
@@ -77,22 +97,45 @@ export function VersionsPanel({ context }: { context: 'gantt' | 'calendar' }) {
                 <Icon name={v.is_starred ? 'star-filled' : 'star'} size="sm" />
               </Button>
             </div>
-            <Text size="sm">{v.comment}</Text>
-            <Text size="sm" variant="muted">
+            {v.comment && <span className="org-sched-version__comment">{v.comment}</span>}
+            <span className="org-sched-version__meta">
               {v.author_name ?? 'unknown'} · {formatDisplayDate(v.created_at.slice(0, 10))}{' '}
               {v.created_at.slice(11, 16)}
-            </Text>
-            <div className="org-sched-version__summary" aria-label={`${v.label} summary`}>
-              <Badge tone="neutral">{Number(v.diff_summary?.tasks ?? 0)} tasks</Badge>
-              <Badge tone="neutral">{Number(v.diff_summary?.milestones ?? 0)} milestones</Badge>
-              <Badge tone="neutral">{Number(v.diff_summary?.activations ?? 0)} periods</Badge>
-            </div>
+            </span>
+            <span className="org-sched-version__meta" aria-label={`${v.label} summary`}>
+              {Number(v.diff_summary?.tasks ?? 0)} tasks · {Number(v.diff_summary?.milestones ?? 0)} ms ·{' '}
+              {Number(v.diff_summary?.activations ?? 0)} periods
+            </span>
             <div className="org-sched-version__actions">
-              <Button size="sm" onClick={() => setCompareOf(v)}>
-                Compare
+              {context === 'gantt' && (
+                <Button
+                  size="sm"
+                  variant={ghostVersionId === v.id ? 'primary' : 'default'}
+                  aria-pressed={ghostVersionId === v.id}
+                  title="Compare: show this version behind the live bars"
+                  onClick={() => void toggleGhost(v)}
+                >
+                  <Icon name="layers" size="sm" /> Compare
+                </Button>
+              )}
+              <Button
+                size="sm"
+                variant="icon"
+                aria-label={`Differences of ${v.label}`}
+                title="List the differences with live data"
+                onClick={() => setCompareOf(v)}
+              >
+                <Icon name="table" size="sm" />
               </Button>
-              <Button size="sm" disabled={v.is_current} onClick={() => setJumpTo(v)}>
-                Jump to this version
+              <Button
+                size="sm"
+                variant="icon"
+                aria-label={`Jump to ${v.label}`}
+                title="Jump to this version (loads it as a draft)"
+                disabled={v.is_current}
+                onClick={() => setJumpTo(v)}
+              >
+                <Icon name="reset" size="sm" />
               </Button>
             </div>
           </li>

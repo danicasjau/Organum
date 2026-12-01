@@ -65,20 +65,46 @@
     flex-shrink: 0;
   }
 
-  .org-vtopbar__color--ev {
-    width: var(--vt-ev-w);
+  /* Colour row: one overlay slider per control, every control shares the
+     row width equally so the troughs run as wide as possible. */
+  .org-vtopbar__row--color .org-vtopbar__row-items {
+    gap: var(--space-4);
   }
 
-  .org-vtopbar__color--g {
-    width: var(--vt-g-w);
+  .org-vtopbar__row--color .org-vtopbar__item {
+    flex: 1 1 0;
+    min-width: 0;
   }
 
-  .org-vtopbar__color--sat {
-    width: var(--vt-sat-w);
-  }
-
+  .org-vtopbar__color--ev,
+  .org-vtopbar__color--g,
+  .org-vtopbar__color--sat,
   .org-vtopbar__color--hue {
-    width: var(--vt-hue-w);
+    width: 100%;
+    min-width: 0;
+    flex-shrink: 1;
+  }
+
+  .org-vtopbar__row--stroke .org-vtopbar__row-items {
+    gap: var(--space-4);
+  }
+
+  .org-vtopbar__item--grow {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+
+  .org-vtopbar__item--grow .org-vtopbar__color {
+    width: 100%;
+    min-width: 0;
+  }
+
+  .org-vtopbar__stroke-color {
+    flex-shrink: 0;
+  }
+
+  .org-vtopbar__overflow-item .org-vtopbar__color {
+    width: var(--vt-ev-w);
   }
 
   .org-vtopbar__color .org-slider {
@@ -88,6 +114,13 @@
 
   .org-vtopbar__color .org-slider__field {
     width: var(--viewer-zoom-w);
+  }
+
+  .org-vtopbar__ibtn {
+    width: var(--ctl-h-sm);
+    min-width: var(--ctl-h-sm);
+    padding: 0;
+    justify-content: center;
   }
 
   .org-vtopbar__clabel {

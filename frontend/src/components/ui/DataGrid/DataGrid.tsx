@@ -27,6 +27,7 @@ import {
   type ReactNode,
 } from 'react';
 import { Button } from '../Button/Button';
+import { ContextMenu, type MenuEntry } from '../MenuBar/MenuBar';
 import { Checkbox } from '../Checkbox/Checkbox';
 import { Popover } from '../Overlays/Overlays';
 import { SearchField } from '../TextField/TextField';
@@ -943,9 +944,30 @@ export function DataGrid({
                 const sortIdx = sorting.findIndex((s) => s.id === col.id);
                 const sortState = sortIdx >= 0 ? sorting[sortIdx] : null;
                 const meta = colMetaMap.get(col.id);
+                const hiddenColCount = Object.values(view.columnVisibility).filter((v) => v === false).length;
+                const headerMenu: MenuEntry[] = [
+                  {
+                    id: 'hide-col',
+                    label: `Hide column “${String(meta?.header ?? col.id)}”`,
+                    onSelect: () =>
+                      patchView({
+                        columnVisibility: { ...view.columnVisibility, [col.id]: false },
+                      }),
+                  },
+                  ...(hiddenColCount + view.hiddenRowIds.length > 0
+                    ? [
+                        {
+                          id: 'show-all',
+                          label: `Show all hidden (${hiddenColCount + view.hiddenRowIds.length})`,
+                          onSelect: () => patchView({ columnVisibility: {}, hiddenRowIds: [] }),
+                        },
+                      ]
+                    : []),
+                ];
                 return (
+                  <ContextMenu key={col.id} items={headerMenu}>
+                  <span className="org-ctx-contents">
                   <ResizableHeaderCell
-                    key={col.id}
                     colKey={col.id}
                     width={colWidths[col.id] ?? 120}
                     stickyLeft={stickyLefts[cIdx]}
@@ -963,6 +985,8 @@ export function DataGrid({
                       </span>
                     )}
                   </ResizableHeaderCell>
+                  </span>
+                  </ContextMenu>
                 );
               })}
             </div>
@@ -1016,8 +1040,29 @@ export function DataGrid({
               const row = navRows[navIdx];
               if (!row) return null;
               return (
-                <VirtualGridRow
+                <ContextMenu
                   key={row.id}
+                  items={[
+                    {
+                      id: 'hide-row',
+                      label: 'Hide row',
+                      onSelect: () => patchView({ hiddenRowIds: [...view.hiddenRowIds, row.id] }),
+                    },
+                    ...(view.hiddenRowIds.length +
+                      Object.values(view.columnVisibility).filter((v) => v === false).length >
+                    0
+                      ? [
+                          {
+                            id: 'show-all',
+                            label: 'Show all hidden',
+                            onSelect: () => patchView({ columnVisibility: {}, hiddenRowIds: [] }),
+                          },
+                        ]
+                      : []),
+                  ]}
+                >
+                <span className="org-ctx-contents">
+                <VirtualGridRow
                   rowId={row.id}
                   offsetY={vItem.start}
                   odd={navIdx % 2 === 1}
@@ -1087,6 +1132,8 @@ export function DataGrid({
                     );
                   })}
                 </VirtualGridRow>
+                </span>
+                </ContextMenu>
               );
             })}
           </div>

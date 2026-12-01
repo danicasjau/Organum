@@ -30,7 +30,7 @@ test.describe('Phase 6C Viewer — Two-Row Topbar, Tool Wells, LayerStrip & UDIM
 
     // Switch to Review preset (60% center) so all wide Row B Ev/G/Sat/Hue controls & LayerStrip fit cleanly
     await page.getByRole('button', { name: 'Review', exact: true }).click();
-    await expect(topbar.getByRole('spinbutton', { name: 'Exposure stops' })).toBeVisible();
+    await expect(topbar.getByRole('slider', { name: 'Exposure stops slider' })).toBeVisible();
     await expect(topbar.getByRole('spinbutton', { name: 'Hue rotation' })).toBeVisible();
 
     const layerStrip = page.locator('[data-ui="layer-strip"]');
@@ -44,7 +44,7 @@ test.describe('Phase 6C Viewer — Two-Row Topbar, Tool Wells, LayerStrip & UDIM
     await topbar.getByRole('button', { name: 'False color' }).click();
 
     // Right inspector shows "See layer strip" link cleanly
-    await page.getByRole('tab', { name: 'Structure & Info' }).click();
+    await page.getByRole('radio', { name: 'Structure & Info' }).click();
     await expect(page.getByRole('button', { name: /See layer strip/ })).toBeVisible();
 
     // Keyboard ']' steps to next AOV
@@ -76,7 +76,7 @@ test.describe('Phase 6C Viewer — Two-Row Topbar, Tool Wells, LayerStrip & UDIM
     await expect(page.locator('[data-ui="udim-override-control"]')).toContainText(/UDIM \((auto|override)\)/);
 
     // Clean any existing annotations on the UDIM file before drawing
-    const annTab = page.getByRole('tab', { name: /Annotations \(\d+\)/ });
+    const annTab = page.getByRole('radio', { name: /^Annotations/ });
     const tabTxt = await annTab.textContent();
     if (tabTxt && !tabTxt.includes('(0)')) {
       await annTab.click();
@@ -84,7 +84,7 @@ test.describe('Phase 6C Viewer — Two-Row Topbar, Tool Wells, LayerStrip & UDIM
         await page.getByRole('button', { name: 'Delete annotation' }).first().click();
         await page.waitForTimeout(150);
       }
-      await page.getByRole('tab', { name: 'Structure & Info' }).click();
+      await page.getByRole('radio', { name: 'Structure & Info' }).click();
     }
 
     // Draw UV annotation across UDIM tiles and verify coord_space="uv"
@@ -98,7 +98,7 @@ test.describe('Phase 6C Viewer — Two-Row Topbar, Tool Wells, LayerStrip & UDIM
     await page.mouse.down();
     await page.mouse.move(box!.x + box!.width * 0.56, box!.y + box!.height * 0.58, { steps: 6 });
     await page.mouse.up();
-    await expect(page.getByRole('tab', { name: 'Annotations (1)' })).toBeVisible({ timeout: 5000 });
+    await expect(page.getByRole('radio', { name: 'Annotations 1' })).toBeVisible({ timeout: 5000 });
 
     // Capture UDIM Mosaic Dark & Light screenshots
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
@@ -133,7 +133,7 @@ test.describe('Phase 6C Viewer — Two-Row Topbar, Tool Wells, LayerStrip & UDIM
     });
 
     // Clean up test annotation
-    await page.getByRole('tab', { name: 'Annotations (1)' }).click();
+    await page.getByRole('radio', { name: 'Annotations 1' }).click();
     await page.getByRole('button', { name: 'Delete annotation' }).first().click();
     await expect(page.getByRole('tab', { name: 'Annotations (0)' })).toBeVisible({ timeout: 5000 });
 

@@ -7,8 +7,7 @@ import {
   Button,
   Icon,
   Spinner,
-  ViewSwitcher,
-  type ViewSwitcherItem,
+  SideNav,
 } from '../../components/ui';
 import { useCssVarRef } from '../../components/ui/_internal/useCssVar';
 import {
@@ -43,6 +42,18 @@ const EMPTY_COMPANIES: CompanyOut[] = [];
 const EMPTY_ENTITIES: EntityOut[] = [];
 
 type AnyListItem = TaskListItemOut | ClientTaskListItemOut;
+
+interface TaskViewItem {
+  id: TasksWorkspaceView;
+  label: string;
+}
+
+/** Left navigation groups: same SideNav as the Users workspace. */
+const TASK_VIEW_GROUPS: ReadonlyArray<{ title: string; ids: ReadonlyArray<TasksWorkspaceView> }> = [
+  { title: 'Views', ids: ['grid', 'matrix', 'gantt', 'workload', 'kanban'] },
+  { title: 'Review', ids: ['review'] },
+  { title: 'Production', ids: ['confo'] },
+];
 
 export function TasksPage({
   theme,
@@ -88,8 +99,8 @@ export function TasksPage({
     (auth?.user.role_name === 'admin' ||
       !['none', 'shared'].includes(auth?.permissions?.['task.view'] ?? 'none'));
 
-  const viewItems: ViewSwitcherItem[] = useMemo(() => {
-    const list: ViewSwitcherItem[] = [{ id: 'grid', label: 'Grid' }];
+  const viewItems: TaskViewItem[] = useMemo(() => {
+    const list: TaskViewItem[] = [{ id: 'grid', label: 'Grid' }];
     if (!isClient) list.push({ id: 'matrix', label: 'Matrix' });
     if (canGantt) list.push({ id: 'gantt', label: 'Gantt' });
     if (canWorkload) list.push({ id: 'workload', label: 'Workload' });
@@ -198,13 +209,27 @@ export function TasksPage({
       onToggleTheme={onToggleTheme}
       statusText={`Tasks (${tasksResp?.total ?? items.length})`}
     >
+      <div className="org-sidenav-shell">
+        <SideNav<TasksWorkspaceView>
+          ariaLabel="Task views"
+          activeId={activeView}
+          onSelect={setActiveView}
+          groups={TASK_VIEW_GROUPS.map((g) => ({
+            title: g.title,
+            items: viewItems
+              .filter((v) => g.ids.includes(v.id))
+              .map((v) => ({
+                id: v.id,
+                label: v.label,
+                count: v.id === 'grid' ? (tasksResp?.total ?? items.length) : undefined,
+              })),
+          })).filter((g) => g.items.length > 0)}
+        />
       <div className="org-tpage" data-ui="tasks-page">
         <div className="org-tpage__topbar">
-          <ViewSwitcher
-            items={viewItems}
-            activeId={activeView}
-            onChange={(id) => setActiveView(id as TasksWorkspaceView)}
-          />
+          <span className="org-tpage__title">
+            {viewItems.find((v) => v.id === activeView)?.label ?? 'Tasks'}
+          </span>
           <div className="org-tpage__top-actions">
             {isClient && <Badge tone="info">Shared Client View</Badge>}
             {canCreate && (
@@ -261,6 +286,7 @@ export function TasksPage({
                 selectedTaskId={selectedTaskId}
                 onSelectTask={(id) => setSelectedTaskId(id, true)}
                 onClearSelection={() => setSelectedTaskId(null)}
+                onCreateTask={canCreate ? () => setCreateOpen(true) : undefined}
               />
             ) : activeView === 'workload' && canWorkload ? (
               <WorkloadView
@@ -274,6 +300,7 @@ export function TasksPage({
             ) : activeView === 'kanban' && canKanban ? (
               <KanbanView
                 tasks={fullItems}
+                users={users}
                 selectedTaskId={selectedTaskId}
                 onSelectTask={(id) => setSelectedTaskId(id, true)}
               />
@@ -303,6 +330,7 @@ export function TasksPage({
               />
               <div className="org-tpage__dock-inner">
                 <TaskDetail
+                  dock
                   taskId={selectedTaskId}
                   onClose={() => setSelectedTaskId(null)}
                   onSelectTask={(id) => setSelectedTaskId(id, true)}
@@ -328,6 +356,7 @@ export function TasksPage({
             void queryClient.invalidateQueries({ queryKey: ['tasks', activeProjectUuid] });
           }}
         />
+      </div>
       </div>
     </AuthenticatedShell>
   );

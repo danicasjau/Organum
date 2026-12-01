@@ -11,6 +11,7 @@ from app.api.v1.calendar_routes import router as calendar_router
 from app.api.v1.colorspaces import router as colorspaces_router
 from app.api.v1.confo_routes import router as confo_router
 from app.api.v1.departments import router as departments_router
+from app.api.v1.downloads_routes import router as downloads_router
 from app.api.v1.entity_links_routes import router as entity_links_router
 from app.api.v1.files import router as files_router
 from app.api.v1.jobs import router as jobs_router
@@ -44,6 +45,7 @@ project_router.include_router(people_router)
 project_router.include_router(schedule_router)
 project_router.include_router(calendar_router)
 project_router.include_router(products_router)
+project_router.include_router(downloads_router)
 project_router.include_router(scenefiles_router)
 project_router.include_router(launch_router)
 project_router.include_router(files_router)

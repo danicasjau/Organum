@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import type { ThemeMode } from '../../app/App';
 import { useStandardMenus } from '../../app/useStandardMenus';
@@ -41,7 +41,8 @@ import { LayerStrip, hasLayerStripContent } from './LayerStrip';
 import { ViewerToolStrip } from './ViewerToolStrip';
 import { ViewerTopbar, type UdimOverrideInfo } from './ViewerTopbar';
 import { getViewerModule } from './moduleRegistry';
-import { DEFAULT_FILE_VIEWER_STATE, useViewerStore, type ChannelMode } from './viewerStore';
+import { AnnotationNavigator } from './AnnotationNavigator';
+import { DEFAULT_FILE_VIEWER_STATE, useViewerStore, type AnnotationTool, type ChannelMode } from './viewerStore';
 import './ViewerPage.css';
 
 const HOTKEY_COLS: TableColumn[] = [
@@ -101,6 +102,7 @@ export function ViewerPage({
   const selectFile = useViewerStore((s) => s.selectFile);
   const updateFileState = useViewerStore((s) => s.updateFileState);
   const activeTool = useViewerStore((s) => s.activeTool);
+  const zoomSpringRef = useRef<{ prev: AnnotationTool; at: number } | null>(null);
   const setActiveTool = useViewerStore((s) => s.setActiveTool);
   const strokeColor = useViewerStore((s) => s.strokeColor);
   const setStrokeColor = useViewerStore((s) => s.setStrokeColor);
@@ -350,6 +352,35 @@ export function ViewerPage({
     setStatusMessage(`Previewing scenefile ${entry.name}`);
   };
 
+  // Space is the navigation modifier in every viewer: it must never "press"
+  // whichever toolbar button happens to have focus (browsers click focused
+  // buttons on Space). Swallow it on buttons, toggles and tabs and drop focus.
+  useEffect(() => {
+    const isButtonLike = (el: Element | null) =>
+      Boolean(
+        el &&
+          (el.tagName === 'BUTTON' ||
+            (el.tagName === 'INPUT' &&
+              ['checkbox', 'radio', 'button', 'range'].includes((el as HTMLInputElement).type)) ||
+            ['button', 'tab', 'radio', 'switch', 'checkbox', 'menuitem', 'slider', 'option'].includes(
+              el.getAttribute('role') ?? '',
+            )),
+      );
+    const onKey = (e: KeyboardEvent) => {
+      if (e.code !== 'Space') return;
+      const el = document.activeElement;
+      if (!isButtonLike(el)) return;
+      e.preventDefault();
+      if (e.type === 'keydown') (el as HTMLElement).blur();
+    };
+    window.addEventListener('keydown', onKey, true);
+    window.addEventListener('keyup', onKey, true);
+    return () => {
+      window.removeEventListener('keydown', onKey, true);
+      window.removeEventListener('keyup', onKey, true);
+    };
+  }, []);
+
   // Global viewer hotkeys
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -414,7 +445,15 @@ export function ViewerPage({
         window.dispatchEvent(new CustomEvent('organum:set-view-preset', { detail: 'top' }));
       } else if (k === 's') updateFileState(currentFileId, { bypass: !viewerState.bypass });
       else if (k === 'h') setShowAnnotations(!showAnnotations);
-      else if (k === 'v') setActiveTool('pan');
+      else if (k === 'z' && !e.altKey) {
+        // Photoshop behaviour: tap Z to pick the Zoom tool, hold Z to use it
+        // temporarily and fall back to the previous tool on release.
+        if (e.repeat) return;
+        const st = useViewerStore.getState();
+        zoomSpringRef.current =
+          st.activeTool === 'zoom' ? null : { prev: st.activeTool, at: performance.now() };
+        setActiveTool('zoom');
+      } else if (k === 'v') setActiveTool('pan');
       else if (k === 'b') setActiveTool('free');
       else if (k === 'p') setActiveTool('closed');
       else if (k === 'e') setActiveTool('eraser');
@@ -438,8 +477,18 @@ export function ViewerPage({
         window.dispatchEvent(new CustomEvent('organum:step-layer', { detail: 1 }));
       }
     };
+    const onKeyUp = (e: KeyboardEvent) => {
+      if (e.key.toLowerCase() !== 'z') return;
+      const spring = zoomSpringRef.current;
+      zoomSpringRef.current = null;
+      if (spring && performance.now() - spring.at > 350) setActiveTool(spring.prev);
+    };
     window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
+    window.addEventListener('keyup', onKeyUp);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
+    };
   }, [
     currentFileId,
     selectedFile,
@@ -631,6 +680,14 @@ export function ViewerPage({
               {roiStats.mean[1].toFixed(2)},{roiStats.mean[2].toFixed(2)}]
             </StatusBarSegment>
           )}
+          <StatusBarSegment>
+            <AnnotationNavigator
+              fileId={selectedFile?.id ?? null}
+              onUpdateState={(patch) => {
+                if (currentFileId) updateFileState(currentFileId, patch);
+              }}
+            />
+          </StatusBarSegment>
           <StatusBarSegment mono>
             {saveStatus === 'saving'
               ? 'Saving...'

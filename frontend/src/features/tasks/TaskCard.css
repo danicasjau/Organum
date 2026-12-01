@@ -1,0 +1,156 @@
+@layer components {
+  /* Shared task square (Kanban + Matrix). */
+  .org-tcard {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    min-width: 0;
+    padding: var(--space-3) var(--space-3) var(--space-2);
+    border: 1px solid var(--border);
+    border-left: var(--dirty-bar-w) solid var(--border-dark);
+    border-radius: var(--radius-sm);
+    background: var(--bg-raised);
+    box-shadow: var(--sh-raised);
+    color: var(--text);
+    text-align: left;
+    cursor: pointer;
+    outline: none;
+  }
+
+  .org-tcard:hover {
+    border-color: var(--border-control);
+  }
+
+  .org-tcard:focus-visible {
+    outline: var(--focus-w) solid var(--focus-ring);
+    outline-offset: var(--focus-offset);
+  }
+
+  .org-tcard[data-selected='true'] {
+    border-color: var(--accent);
+    border-left-color: var(--accent);
+    background: var(--accent-soft);
+  }
+
+  .org-tcard[data-blocked='true'] {
+    border-left-color: var(--danger);
+  }
+
+  .org-tcard__top {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: var(--space-2);
+    min-width: 0;
+  }
+
+  .org-tcard__title {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+    min-width: 0;
+    overflow: hidden;
+    font-size: var(--font-size-lg);
+    font-weight: 700;
+    line-height: 1.25;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .org-tcard__context {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-1) var(--space-2);
+    min-width: 0;
+  }
+
+  .org-tcard__entity {
+    overflow: hidden;
+    font-size: var(--font-size-sm);
+    color: var(--text-muted);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .org-tcard__studio {
+    padding: 0 var(--space-1);
+    border: 1px solid var(--border-dark);
+    border-radius: var(--radius-xs);
+    background: var(--surface-field);
+    font-size: var(--font-size-label);
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--text-muted);
+    white-space: nowrap;
+  }
+
+  .org-tcard__foot {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    min-width: 0;
+  }
+
+  .org-tcard__people {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-half);
+    flex: 1;
+    min-width: 0;
+  }
+
+  .org-tcard__muted {
+    font-size: var(--font-size-sm);
+    color: var(--text-off);
+  }
+
+  .org-tcard__due {
+    flex-shrink: 0;
+    font-family: var(--font-mono);
+    font-size: var(--font-size-label);
+    color: var(--text-muted);
+  }
+
+  .org-tcard__due[data-overdue='true'] {
+    color: var(--danger);
+    font-weight: 700;
+  }
+
+  .org-tcard__badges {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-1);
+  }
+
+  .org-tcard__progress {
+    height: var(--space-half);
+    background: var(--bg-input);
+  }
+
+  .org-tcard__progress-fill {
+    width: var(--tcard-fill, 0%);
+    height: 100%;
+    background: var(--accent);
+  }
+
+  .org-tcard__code {
+    font-family: var(--font-mono);
+    font-size: var(--font-size-label);
+    color: var(--text-off);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .org-tcard[data-compact='true'] {
+    gap: var(--space-1);
+    padding: var(--space-2) var(--space-2) var(--space-1);
+  }
+
+  .org-tcard[data-compact='true'] .org-tcard__title {
+    font-size: var(--font-size);
+  }
+}

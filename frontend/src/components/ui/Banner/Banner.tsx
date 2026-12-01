@@ -1,4 +1,12 @@
-import { createContext, useCallback, useContext, useState, type ReactNode } from 'react';
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
 import { cn } from '../_internal/cn';
 import { Button } from '../Button/Button';
 import { Icon } from '../Icon/Icon';
@@ -55,15 +63,22 @@ const ToastContext = createContext<{ push: (severity: Severity, message: string)
   null,
 );
 
+/** Keep in sync with --toast-life / --toast-life-danger in Banner.css. */
+const TOAST_LIFE_MS = 4500;
+const TOAST_LIFE_DANGER_MS = 8000;
+
 export function ToastProvider({ children }: { children: ReactNode }) {
   const [toasts, setToasts] = useState<ToastItem[]>([]);
 
   const push = useCallback((severity: Severity, message: string) => {
     const id = Date.now() + Math.floor(Math.random() * 1000);
-    setToasts((prev) => [...prev, { id, severity, message }]);
-    window.setTimeout(() => {
-      setToasts((prev) => prev.filter((t) => t.id !== id));
-    }, 3500);
+    setToasts((prev) => [...prev.filter((t) => t.message !== message), { id, severity, message }]);
+    window.setTimeout(
+      () => {
+        setToasts((prev) => prev.filter((t) => t.id !== id));
+      },
+      severity === 'danger' ? TOAST_LIFE_DANGER_MS : TOAST_LIFE_MS,
+    );
   }, []);
 
   return (
@@ -71,7 +86,12 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       {children}
       <div className="org-toast-stack" aria-live="polite">
         {toasts.map((t) => (
-          <div key={t.id} data-severity={t.severity} className="org-toast">
+          <div
+            key={t.id}
+            data-severity={t.severity}
+            className="org-toast"
+            role={t.severity === 'danger' ? 'alert' : 'status'}
+          >
             <span>{t.message}</span>
             <Button
               variant="icon"
@@ -99,3 +119,22 @@ export function useToast() {
   );
 }
 
+/**
+ * Bridge for page-level "flash" messages kept in state (e.g. "Temporary
+ * password set…"): whenever `message` becomes non-empty it is shown as a
+ * bottom-corner toast that disappears on its own, and the state is cleared.
+ */
+export function useFlashToast(
+  message: string | null | undefined,
+  clear: () => void,
+  severity: Severity = 'success',
+): void {
+  const { push } = useToast();
+  const clearRef = useRef(clear);
+  clearRef.current = clear;
+  useEffect(() => {
+    if (!message) return;
+    push(severity, message);
+    clearRef.current();
+  }, [message, severity, push]);
+}

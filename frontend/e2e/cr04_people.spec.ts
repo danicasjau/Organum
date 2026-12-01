@@ -37,7 +37,8 @@ test.describe('CR04 phase C — studios, working hours, activation periods', () 
     const panel = section.locator('[data-ui="company-panel"]');
     await expect(panel).toBeVisible();
 
-    // Expand departments under a studio (dropdown-style hierarchy).
+    // Expand departments under a studio (dropdown-style hierarchy, list layout).
+    await section.getByRole('radio', { name: 'List' }).click();
     const chev = tree.getByRole('button', { name: /Expand Studio Internal departments/ });
     if (await chev.isEnabled()) {
       await chev.click();

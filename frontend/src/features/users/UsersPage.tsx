@@ -6,10 +6,7 @@ import type { ThemeMode } from '../../app/App';
 import {
   Avatar,
   Badge,
-  Banner,
   Button,
-  Checkbox,
-  ColorPicker,
   Dialog,
   Panel,
   SearchField,
@@ -18,6 +15,7 @@ import {
   Stack,
   Text,
   TextField,
+  useFlashToast,
 } from '../../components/ui';
 import { useCssVarRef } from '../../components/ui/_internal/useCssVar';
 import { apiClient, type DepartmentOut, type UserOut } from '../../lib/api/client';
@@ -27,6 +25,7 @@ import { hasPerm, useAuthStore } from '../auth/authStore';
 import { deptColorHex } from '../departments/deptColors';
 import { ActivationPeriodsEditor } from '../people/ActivationPeriodsEditor';
 import { CompaniesSection } from '../people/CompaniesSection';
+import { DepartmentsSection } from '../people/DepartmentsSection';
 import { DepartmentMultiSelect } from '../people/DepartmentMultiSelect';
 import { WorkHoursEditor } from '../people/WorkHoursEditor';
 import { TimeCapacitySection } from './TimeCapacitySection';
@@ -174,13 +173,14 @@ export function UsersPage({
   const canManageUsers = hasPerm(auth?.permissions, 'user.manage');
   const canManageDepts = hasPerm(auth?.permissions, 'entity.manage');
   const canEditActivation = canManageUsers || hasPerm(auth?.permissions, 'task.edit_schedule');
-  const [deptPeriodsFor, setDeptPeriodsFor] = useState<DepartmentOut | null>(null);
 
   const [query, setQuery] = useState('');
   const [roleFilter, setRoleFilter] = useState('all');
   const [selectedUserId, setSelectedUserId] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
+  useFlashToast(feedback, () => setFeedback(null), 'success');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  useFlashToast(errorMsg, () => setErrorMsg(null), 'danger');
 
   const [createUserOpen, setCreateUserOpen] = useState(false);
   const [newUsername, setNewUsername] = useState('');
@@ -194,8 +194,6 @@ export function UsersPage({
   const [resetPwOpen, setResetPwOpen] = useState(false);
   const [resetPwValue, setResetPwValue] = useState('');
 
-  const [newDeptName, setNewDeptName] = useState('');
-  const [newDeptCode, setNewDeptCode] = useState('');
 
   const avatarInputRef = useRef<HTMLInputElement>(null);
   const listParentRef = useRef<HTMLDivElement>(null);
@@ -355,20 +353,14 @@ export function UsersPage({
     }
   };
 
-  const handleCreateDept = async (e: FormEvent) => {
-    e.preventDefault();
-    if (!projectUuid || !newDeptName.trim()) return;
+  const handleCreateDeptNamed = async (name: string, code: string) => {
+    if (!projectUuid || !name.trim()) return;
     setErrorMsg(null);
     try {
-      await apiClient.createDepartment(
-        newDeptName.trim(),
-        projectUuid,
-        newDeptCode.trim() || undefined,
-      );
-      setNewDeptName('');
-      setNewDeptCode('');
+      const created = await apiClient.createDepartment(name.trim(), projectUuid, code.trim() || undefined);
       await queryClient.invalidateQueries({ queryKey: ['departments', projectUuid] });
-      setFeedback('Department created.');
+      setFeedback(`Department ${name.trim()} created.`);
+      return created;
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Unable to create department');
     }
@@ -429,8 +421,6 @@ export function UsersPage({
           }))}
         />
         <div className="org-users-page" data-ui="users-page">
-          {errorMsg && <Banner severity="danger">{errorMsg}</Banner>}
-          {feedback && <Banner severity="success">{feedback}</Banner>}
 
           {(() => {
             const sections: Array<{ id: UsersSection; label: string; content: ReactNode }> = [
@@ -736,83 +726,19 @@ export function UsersPage({
                 id: 'departments',
                 label: `Departments (${departments.length})`,
                 content: (
-                  <div className="org-users-depts">
-                    {canManageDepts && (
-                      <form onSubmit={handleCreateDept} className="org-users-toolbar">
-                        <TextField
-                          value={newDeptName}
-                          onChange={(e) => setNewDeptName(e.target.value)}
-                          placeholder="New department name"
-                          required
-                        />
-                        <TextField
-                          value={newDeptCode}
-                          onChange={(e) => setNewDeptCode(e.target.value)}
-                          placeholder="Short code (optional)"
-                        />
-                        <Button type="submit" size="sm" variant="primary">
-                          Add Department
-                        </Button>
-                      </form>
-                    )}
-                    <div className="org-users-table-wrap">
-                      <table className="org-users-table" aria-label="Departments catalog">
-                        <thead>
-                          <tr>
-                            <th>Name</th>
-                            <th>Short Code</th>
-                            <th>Color</th>
-                            <th>Status</th>
-                            <th>Activation</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {departments.map((d) => (
-                            <tr key={d.id}>
-                              <td>{d.name}</td>
-                              <td>
-                                <TextField
-                                  disabled={!canManageDepts}
-                                  defaultValue={d.short_code}
-                                  onBlur={(e) => {
-                                    const next = e.target.value.trim().toUpperCase();
-                                    if (next && next !== d.short_code) {
-                                      void handlePatchDept(d, { short_code: next });
-                                    }
-                                  }}
-                                />
-                              </td>
-                              <td>
-                                <ColorPicker
-                                  ariaLabel={`${d.name} color`}
-                                  disabled={!canManageDepts}
-                                  value={deptColorDrafts[d.id] ?? deptColorHex(d.color)}
-                                  onChange={(hex) => queueDeptColor(d, hex)}
-                                />
-                              </td>
-                              <td>
-                                <Checkbox
-                                  label={d.is_active ? 'Active' : 'Disabled'}
-                                  disabled={!canManageDepts}
-                                  checked={d.is_active}
-                                  onChange={(v) => void handlePatchDept(d, { is_active: v })}
-                                />
-                              </td>
-                              <td>
-                                <Button
-                                  size="sm"
-                                  aria-label={`Activation periods of ${d.name}`}
-                                  onClick={() => setDeptPeriodsFor(d)}
-                                >
-                                  Periods…
-                                </Button>
-                              </td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-                  </div>
+                  <DepartmentsSection
+                    departments={departments}
+                    users={users}
+                    companies={companies}
+                    projectUuid={projectUuid}
+                    canManage={canManageDepts}
+                    canManageCompanies={canManageUsers}
+                    canEditActivation={canEditActivation}
+                    colorValue={(d) => deptColorDrafts[d.id] ?? deptColorHex(d.color)}
+                    onColor={queueDeptColor}
+                    onPatch={handlePatchDept}
+                    onCreate={handleCreateDeptNamed}
+                  />
                 ),
               },
               {
@@ -833,21 +759,6 @@ export function UsersPage({
           })()}
         </div>
       </div>
-
-      <Dialog
-        open={Boolean(deptPeriodsFor)}
-        onOpenChange={(o) => !o && setDeptPeriodsFor(null)}
-        title={`Activation periods — ${deptPeriodsFor?.name ?? ''}`}
-      >
-        {deptPeriodsFor && (
-          <ActivationPeriodsEditor
-            targetKind="department"
-            targetId={deptPeriodsFor.id}
-            projectUuid={projectUuid}
-            editable={canEditActivation}
-          />
-        )}
-      </Dialog>
 
       <Dialog open={createUserOpen} onOpenChange={setCreateUserOpen} title="Create New User">
         <form onSubmit={handleCreateUser} className="org-users-modal">

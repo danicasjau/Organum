@@ -2,17 +2,15 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Avatar,
   Badge,
   Banner,
   Button,
   Checkbox,
+  ContextMenu,
   Dialog,
   Icon,
   Popover,
-  PriorityMarker,
   Stack,
-  StatusChip,
   Text,
   TextArea,
   useToast,
@@ -27,10 +25,11 @@ import {
   type TaskListItemOut,
   type UserOut,
 } from '../../lib/api/client';
-import { TaskUnreadDot } from '../reviews/TaskUnreadDot';
 import { useProjectStore } from '../project/projectStore';
 import { computeRollupStatus, parseMatrixTsvPaste } from './taskHelpers';
 import { useTasksStore } from './tasksStore';
+import { hideMenu } from './hiddenItemsStore';
+import { TaskCard } from './TaskCard';
 import './DepartmentMatrixView.css';
 import { DepartmentTag } from '../departments/DepartmentTag';
 
@@ -57,10 +56,10 @@ function VirtualMatrixRows({ height, children }: { height: number; children: Rea
 }
 
 // Must match --matrix-card-h / --matrix-group-h in tokens.css.
-const MATRIX_CARD_PX = 44;
+const MATRIX_CARD_PX = 96;
 const MATRIX_GROUP_PX = 34;
 const MATRIX_ROW_PAD_PX = 8;
-const MATRIX_MAX_CARDS = 4;
+const MATRIX_MAX_CARDS = 3;
 
 function VirtualMatrixRowSlot({
   start,
@@ -105,12 +104,25 @@ export function DepartmentMatrixView({
   const queryClient = useQueryClient();
   const toast = useToast();
   const activeProjectUuid = useProjectStore((s) => s.activeProjectUuid);
+  const studioByUser = useMemo(
+    () => new Map(users.map((u) => [u.id, u.company_name ?? null])),
+    [users],
+  );
+  const studioOf = (t: TaskListItemOut): string | null => {
+    const artist = (t.assignments ?? []).find((a) => a.assignment_role === 'artist');
+    return artist ? (studioByUser.get(artist.user_id) ?? null) : null;
+  };
   const groupBy = useTasksStore((s) => s.matrixGroupBy);
   const setGroupBy = useTasksStore((s) => s.setMatrixGroupBy);
   const hiddenDeptIds = useTasksStore((s) => s.hiddenMatrixDeptIds);
   const setHiddenDeptIds = useTasksStore((s) => s.setHiddenMatrixDeptIds);
   const hiddenEntityIds = useTasksStore((s) => s.hiddenMatrixEntityIds);
   const setHiddenEntityIds = useTasksStore((s) => s.setHiddenMatrixEntityIds);
+  const matrixHiddenCount = hiddenDeptIds.length + hiddenEntityIds.length;
+  const showAllMatrix = () => {
+    setHiddenDeptIds([]);
+    setHiddenEntityIds([]);
+  };
   const expandedDeptIds = useTasksStore((s) => s.expandedMatrixDeptIds);
   const toggleExpandedDept = useTasksStore((s) => s.toggleExpandedMatrixDept);
   const matrixUndoStack = useTasksStore((s) => s.matrixUndoStack);
@@ -484,6 +496,11 @@ export function DepartmentMatrixView({
               ))}
             </div>
           </Popover>
+          {matrixHiddenCount > 0 && (
+            <Button size="sm" onClick={showAllMatrix}>
+              Show all ({matrixHiddenCount})
+            </Button>
+          )}
         </div>
 
         <div className="org-matrix__tool-group">
@@ -519,8 +536,17 @@ export function DepartmentMatrixView({
               Entity ({entityRowIds.length})
             </div>
             {columns.map((col) => (
-              <div
+              <ContextMenu
                 key={col.id}
+                items={hideMenu(
+                  'col',
+                  col.label,
+                  () => setHiddenDeptIds([...hiddenDeptIds, col.department.id]),
+                  matrixHiddenCount,
+                  showAllMatrix,
+                )}
+              >
+              <div
                 role="columnheader"
                 className={
                   col.isExpandedChild ? 'org-matrix__dth org-matrix__dth--sub' : 'org-matrix__dth'
@@ -539,6 +565,8 @@ export function DepartmentMatrixView({
                   <Button
                     size="sm"
                     variant="icon"
+                    className="org-matrix__dth-btn"
+                    title={`Split ${col.department.name} by task name`}
                     aria-label={`Expand ${col.department.name}`}
                     onClick={() => toggleExpandedDept(col.department.id)}
                   >
@@ -548,6 +576,7 @@ export function DepartmentMatrixView({
                   <Button
                     size="sm"
                     variant="icon"
+                    className="org-matrix__dth-btn"
                     aria-label={`Collapse ${col.department.name}`}
                     onClick={() => toggleExpandedDept(col.department.id)}
                   >
@@ -555,6 +584,7 @@ export function DepartmentMatrixView({
                   </Button>
                 )}
               </div>
+              </ContextMenu>
             ))}
           </div>
         </div>
@@ -589,10 +619,20 @@ export function DepartmentMatrixView({
                 height={vRow.size}
                 isGroup={false}
               >
-                <div className="org-matrix__ent-cell" title={ent.rel_path}>
-                  <span className="org-matrix__ent-name">{ent.name}</span>
-                  {ent.entity_type && <Badge tone="accent">{ent.entity_type}</Badge>}
-                </div>
+                <ContextMenu
+                  items={hideMenu(
+                    'row',
+                    ent.name,
+                    () => setHiddenEntityIds([...hiddenEntityIds, ent.id]),
+                    matrixHiddenCount,
+                    showAllMatrix,
+                  )}
+                >
+                  <div className="org-matrix__ent-cell" title={ent.rel_path}>
+                    <span className="org-matrix__ent-name">{ent.name}</span>
+                    {ent.entity_type && <Badge tone="accent">{ent.entity_type}</Badge>}
+                  </div>
+                </ContextMenu>
                 {columns.map((col, cIdx) => {
                   const cellTasks = lookupCellTasks(ent.id, col.department.id, col.taskName);
                   const primary = cellTasks[0];
@@ -630,57 +670,26 @@ export function DepartmentMatrixView({
                       {cellTasks.length === 0 ? (
                         <span className="org-matrix__empty">—</span>
                       ) : (
-                        shown.map((t, i) => {
-                          const people = (t.assignments ?? [])
-                            .filter((as) => as.assignment_role === 'artist')
-                            .slice(0, 2);
-                          return (
-                            <button
-                              key={t.id}
-                              type="button"
-                              className="org-matrix__card"
-                              data-active={t.id === selectedTaskId ? 'true' : undefined}
-                              title={`${t.task_code} — ${t.task_name || t.name}\n${t.status} · due ${t.ideal_finish_date ?? '—'}`}
-                              onClick={(e) => {
-                                e.stopPropagation();
+                        shown.map((t, i) => (
+                          <div key={t.id} className="org-matrix__card-slot">
+                            <TaskCard
+                              task={t}
+                              compact
+                              hideEntity
+                              hideDepartment
+                              studio={studioOf(t)}
+                              selected={t.id === selectedTaskId}
+                              onSelect={() => {
                                 setAnchorCoord({ row: eIdx, col: cIdx });
                                 setRangeEndCoord(null);
                                 onSelectTask(t.id);
                               }}
-                            >
-                              <span className="org-matrix__card-top">
-                                <span className="org-matrix__card-name">
-                                  <TaskUnreadDot taskId={t.id} />
-                                  {t.name}
-                                </span>
-                                <StatusChip status={t.status} compact />
-                              </span>
-                              <span className="org-matrix__card-meta">
-                                {t.priority && t.priority !== 'normal' && (
-                                  <PriorityMarker priority={t.priority} />
-                                )}
-                                {people.length > 0 ? (
-                                  people.map((a) => (
-                                    <Avatar
-                                      key={`${a.user_id}-${a.assignment_role}`}
-                                      username={a.username}
-                                      fullName={a.full_name}
-                                      size="sm"
-                                    />
-                                  ))
-                                ) : (
-                                  <span className="org-matrix__card-muted">Unassigned</span>
-                                )}
-                                <span className="org-matrix__card-due">
-                                  {t.ideal_finish_date ? `due ${t.ideal_finish_date.slice(5)}` : ''}
-                                </span>
-                              </span>
-                              {i === shown.length - 1 && overflow > 0 && (
-                                <span className="org-matrix__card-more">+{overflow} more</span>
-                              )}
-                            </button>
-                          );
-                        })
+                            />
+                            {i === shown.length - 1 && overflow > 0 && (
+                              <span className="org-matrix__card-more">+{overflow} more</span>
+                            )}
+                          </div>
+                        ))
                       )}
                     </div>
                   );

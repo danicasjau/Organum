@@ -50,6 +50,7 @@ import {
   type HistoryState,
   type RefLookup,
 } from './confoModel';
+import { downloadBlob } from '../../lib/download';
 import './ConfoView.css';
 
 const VIEW_KEY = 'organum.confo.view.v1';
@@ -404,6 +405,44 @@ export function ConfoView() {
     toast.push('success', `Exported ${body.length} row(s) as CSV`);
   };
 
+  const exportXlsx = async () => {
+    const vis = visibleData.current;
+    if (!vis) return;
+    const keys = vis.columns.map((_c, i) => `c${i}`);
+    const rowsOut = vis.rows.map((r) =>
+      Object.fromEntries(
+        vis.columns.map((c, i) => [
+          keys[i]!,
+          c.toText ? c.toText(r[c.key], r) : formatConfoValue('text', r[c.key]),
+        ]),
+      ),
+    );
+    try {
+      const blob = await apiClient.exportXlsx(
+        {
+          title: 'Confo',
+          filename: `confo_${dateStamp()}.xlsx`,
+          sheets: [
+            {
+              name: 'Confo',
+              columns: vis.columns.map((c, i) => ({
+                key: keys[i]!,
+                header: String(c.header ?? c.key),
+                kind: c.key === 'status' ? 'status' : 'text',
+              })),
+              rows: rowsOut,
+            },
+          ],
+        },
+        projectUuid,
+      );
+      downloadBlob(`confo_${dateStamp()}.xlsx`, blob);
+      toast.push('success', `Exported ${rowsOut.length} row(s) as Excel`);
+    } catch (err) {
+      toast.push('danger', err instanceof Error ? err.message : 'Excel export failed');
+    }
+  };
+
   const refresh = () => queryClient.invalidateQueries({ queryKey });
 
   const saveColumn = async (draft: ConfoColumnDraft) => {
@@ -487,8 +526,11 @@ export function ConfoView() {
             Import CSV
           </Button>
         )}
+        <Button size="sm" onClick={() => void exportXlsx()}>
+          <Icon name="download" size="sm" /> Excel
+        </Button>
         <Button size="sm" onClick={exportCsv}>
-          Export CSV
+          <Icon name="download" size="sm" /> CSV
         </Button>
         <span className="org-confo__spacer" />
         <div className="org-confo__views">

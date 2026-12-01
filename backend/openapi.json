@@ -1541,6 +1541,170 @@
         }
       }
     },
+    "/api/v1/projects/{project_uuid}/companies/{company_id}/logo": {
+      "post": {
+        "tags": [
+          "users",
+          "companies"
+        ],
+        "summary": "Upload Company Logo",
+        "description": "Upload a logo/avatar for a studio, client or group (any image, stored as a PNG).",
+        "operationId": "upload_company_logo_api_v1_projects__project_uuid__companies__company_id__logo_post",
+        "parameters": [
+          {
+            "name": "company_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Company Id"
+            }
+          },
+          {
+            "name": "project_uuid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Project Uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_upload_company_logo_api_v1_projects__project_uuid__companies__company_id__logo_post"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CompanyOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "users",
+          "companies"
+        ],
+        "summary": "Get Company Logo",
+        "operationId": "get_company_logo_api_v1_projects__project_uuid__companies__company_id__logo_get",
+        "parameters": [
+          {
+            "name": "company_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Company Id"
+            }
+          },
+          {
+            "name": "project_uuid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Project Uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "users",
+          "companies"
+        ],
+        "summary": "Delete Company Logo",
+        "operationId": "delete_company_logo_api_v1_projects__project_uuid__companies__company_id__logo_delete",
+        "parameters": [
+          {
+            "name": "company_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Company Id"
+            }
+          },
+          {
+            "name": "project_uuid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Project Uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CompanyOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/projects/{project_uuid}/companies/{company_id}/departments": {
       "put": {
         "tags": [
@@ -9153,6 +9317,118 @@
         }
       }
     },
+    "/api/v1/projects/{project_uuid}/tasks/{task_id}/product/versions/{version_id}/download": {
+      "get": {
+        "tags": [
+          "downloads"
+        ],
+        "summary": "Download Product Version",
+        "description": "Every file of one product version, as ``<TASK>_<vNNNN>.zip``.",
+        "operationId": "download_product_version_api_v1_projects__project_uuid__tasks__task_id__product_versions__version_id__download_get",
+        "parameters": [
+          {
+            "name": "task_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Task Id"
+            }
+          },
+          {
+            "name": "version_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Version Id"
+            }
+          },
+          {
+            "name": "project_uuid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Project Uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{project_uuid}/tasks/{task_id}/download": {
+      "get": {
+        "tags": [
+          "downloads"
+        ],
+        "summary": "Download Task",
+        "description": "The task's product: its master (starred) version, else the newest one, as a ZIP.",
+        "operationId": "download_task_api_v1_projects__project_uuid__tasks__task_id__download_get",
+        "parameters": [
+          {
+            "name": "task_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Task Id"
+            }
+          },
+          {
+            "name": "project_uuid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Project Uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/projects/{project_uuid}/tasks/{task_id}/scenefiles": {
       "get": {
         "tags": [
@@ -9309,6 +9585,18 @@
               "type": "string",
               "title": "Path"
             }
+          },
+          {
+            "name": "download",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "description": "Save as a file (Content-Disposition: attachment)",
+              "default": false,
+              "title": "Download"
+            },
+            "description": "Save as a file (Content-Disposition: attachment)"
           }
         ],
         "responses": {
@@ -10034,6 +10322,18 @@
               "type": "string",
               "title": "Project Uuid"
             }
+          },
+          {
+            "name": "download",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "description": "Save as a file (Content-Disposition: attachment)",
+              "default": false,
+              "title": "Download"
+            },
+            "description": "Save as a file (Content-Disposition: attachment)"
           }
         ],
         "responses": {
@@ -11676,6 +11976,20 @@
         ],
         "title": "Body_publish_upload_endpoint_api_v1_projects__project_uuid__tasks__task_id__publish_upload_post"
       },
+      "Body_upload_company_logo_api_v1_projects__project_uuid__companies__company_id__logo_post": {
+        "properties": {
+          "file": {
+            "type": "string",
+            "contentMediaType": "application/octet-stream",
+            "title": "File"
+          }
+        },
+        "type": "object",
+        "required": [
+          "file"
+        ],
+        "title": "Body_upload_company_logo_api_v1_projects__project_uuid__companies__company_id__logo_post"
+      },
       "Body_upload_scenefiles_api_v1_projects__project_uuid__tasks__task_id__scenefiles_upload_post": {
         "properties": {
           "files": {
@@ -13213,6 +13527,17 @@
             },
             "type": "array",
             "title": "Department Ids"
+          },
+          "logo_file": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Logo File"
           },
           "created_at": {
             "type": "string",
@@ -16233,7 +16558,7 @@
           "kind"
         ],
         "title": "InspectionDocument",
-        "description": "Normalized inspection shape consumed by the frontend right panel (\u00a75.7)."
+        "description": "Normalized inspection shape consumed by the frontend right panel (§5.7)."
       },
       "KnownProjectOut": {
         "properties": {

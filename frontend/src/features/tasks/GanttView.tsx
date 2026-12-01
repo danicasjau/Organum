@@ -13,8 +13,11 @@ import {
   Avatar,
   Badge,
   Button,
+  Checkbox,
+  ContextMenu,
   Dialog,
   Icon,
+  Popover,
   PriorityMarker,
   Select,
   StatusChip,
@@ -67,6 +70,36 @@ import {
 } from '../schedule/scheduleModel';
 import { useScheduleDraft } from '../schedule/useScheduleDraft';
 import { VersionsPanel } from '../schedule/VersionsPanel';
+import { hideMenu, useHidden } from './hiddenItemsStore';
+import { ghostsFromDiff, useScheduleCompareStore, type GhostDates } from '../schedule/compareStore';
+
+/** What the Eye menu can show or hide on the Gantt. */
+type GanttVisKey = 'labels' | 'dept' | 'meta' | 'milestones' | 'today' | 'actual' | 'weekends';
+const GANTT_VIS_OPTIONS: ReadonlyArray<{ key: GanttVisKey; label: string }> = [
+  { key: 'labels', label: 'Task names beside bars' },
+  { key: 'dept', label: 'Department column' },
+  { key: 'meta', label: 'Artist · Status column' },
+  { key: 'milestones', label: 'Milestones' },
+  { key: 'today', label: 'Today line' },
+  { key: 'actual', label: 'Actual (logged) bars' },
+  { key: 'weekends', label: 'Non-working day shading' },
+];
+const GANTT_VIS_KEY = 'organum.ganttVisibility';
+const GANTT_TREE_W_KEY = 'organum.ganttTreeWidth';
+
+function loadGanttVis(): Record<GanttVisKey, boolean> {
+  const all = Object.fromEntries(GANTT_VIS_OPTIONS.map((o) => [o.key, true])) as Record<
+    GanttVisKey,
+    boolean
+  >;
+  try {
+    const raw = JSON.parse(localStorage.getItem(GANTT_VIS_KEY) ?? '{}') as Record<string, unknown>;
+    for (const o of GANTT_VIS_OPTIONS) if (typeof raw[o.key] === 'boolean') all[o.key] = raw[o.key] as boolean;
+  } catch {
+    // ignore storage access issues
+  }
+  return all;
+}
 
 const EMPTY_EDGES: TaskGraphEdgeOut[] = [];
 const DEFAULT_WORKING_DAYS = [0, 1, 2, 3, 4];
@@ -266,7 +299,9 @@ function TimelineTaskRow({
   onSelectTask,
   onClearSelection,
   onBeginDrag,
+  ghost,
 }: {
+  ghost?: GhostDates;
   row: GanttTaskRow;
   topPx: number;
   startIso: string;
@@ -295,7 +330,15 @@ function TimelineTaskRow({
   const fillRef = useRef<HTMLDivElement>(null);
   const actualBarRef = useRef<HTMLDivElement>(null);
   const sideRef = useRef<HTMLDivElement>(null);
+  const ghostRef = useRef<HTMLDivElement>(null);
   const { task } = row;
+  const ghostStart = ghost?.start ?? null;
+  const ghostFinish = ghost?.finish ?? ghost?.start ?? null;
+  const ghostX = ghostStart ? diffDays(startIso, ghostStart) * dayPx : 0;
+  const ghostW =
+    ghostStart && ghostFinish ? Math.max(dayPx, (diffDays(ghostStart, ghostFinish) + 1) * dayPx) : 0;
+  useCssVarRef(ghostRef, '--gantt-bar-x', `${ghostX}px`);
+  useCssVarRef(ghostRef, '--gantt-bar-w', `${ghostW}px`);
 
   const isPreview = dragPreview?.taskId === task.id;
   const pushed = dragPreview?.pushed?.find((p) => p.taskId === task.id);
@@ -338,6 +381,14 @@ function TimelineTaskRow({
       data-task-row-id={task.id}
       onClick={() => onClearSelection()}
     >
+      {ghostStart && (
+        <div
+          ref={ghostRef}
+          className="org-gantt__ghost"
+          aria-hidden="true"
+          title={`Compared version: ${ghostStart} → ${ghostFinish ?? ghostStart}`}
+        />
+      )}
       {hasIdeal ? (
         <div
           ref={idealBarRef}
@@ -376,11 +427,11 @@ function TimelineTaskRow({
             />
           )}
           <div ref={fillRef} className="org-gantt__bar-fill" />
-          <span className="org-gantt__bar-label">
-            {violated ? '! ' : ''}
-            {isDraft || pushed ? '✎ ' : ''}
-            {task.task_name || task.name}
-          </span>
+          {(violated || isDraft || pushed) && (
+            <span className="org-gantt__bar-mark" aria-hidden="true">
+              {violated ? '!' : '✎'}
+            </span>
+          )}
           {canEditDates && (
             <span
               className="org-gantt__handle org-gantt__handle--right"
@@ -446,7 +497,10 @@ export function GanttView({
   selectedTaskId,
   onSelectTask,
   onClearSelection = () => undefined,
+  onCreateTask,
 }: {
+  /** Opens the "New task" dialog (shown in the + menu). */
+  onCreateTask?: () => void;
   tasks: ReadonlyArray<TaskListItemOut>;
   users: ReadonlyArray<UserOut>;
   companies: ReadonlyArray<CompanyOut>;
@@ -457,11 +511,69 @@ export function GanttView({
   // CR04 §5: every Gantt edit goes to the per-user draft; bars show draft values.
   const schedule = useScheduleDraft();
   const { addChanges: addDraftChanges } = schedule;
-  const { tasks, draftIds } = useMemo(
-    () => overlayTasks(liveTasks, schedule.changes),
-    [liveTasks, schedule.changes],
-  );
+  const hiddenGantt = useHidden('gantt');
+  const { tasks, draftIds } = useMemo(() => {
+    const o = overlayTasks(liveTasks, schedule.changes);
+    if (hiddenGantt.hiddenRows.size === 0) return o;
+    return { ...o, tasks: o.tasks.filter((t) => !hiddenGantt.hiddenRows.has(t.id)) };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [liveTasks, schedule.changes, hiddenGantt.count]);
   const [showVersions, setShowVersions] = useState(false);
+  const [vis, setVisState] = useState<Record<GanttVisKey, boolean>>(loadGanttVis);
+  const setVis = (key: GanttVisKey, on: boolean) =>
+    setVisState((prev) => {
+      const next = { ...prev, [key]: on };
+      try {
+        localStorage.setItem(GANTT_VIS_KEY, JSON.stringify(next));
+      } catch {
+        // ignore storage access issues
+      }
+      return next;
+    });
+  const [addOpen, setAddOpen] = useState(false);
+  const ganttHiddenCols = (vis.dept ? 0 : 1) + (vis.meta ? 0 : 1);
+  const ganttHiddenCount = hiddenGantt.count + ganttHiddenCols;
+  const showAllGantt = () => {
+    hiddenGantt.showAll();
+    setVis('dept', true);
+    setVis('meta', true);
+  };
+  const splitRef = useRef<HTMLDivElement>(null);
+  const [treeW, setTreeW] = useState<number>(() => {
+    try {
+      const v = Number(localStorage.getItem(GANTT_TREE_W_KEY));
+      return v >= 220 && v <= 1400 ? v : 0;
+    } catch {
+      return 0;
+    }
+  });
+  useCssVarRef(splitRef, '--gantt-tree-w', treeW > 0 ? `${treeW}px` : undefined);
+  const startTreeResize = (e: ReactMouseEvent) => {
+    e.preventDefault();
+    const pane = splitRef.current?.querySelector<HTMLElement>('.org-gantt__tree-pane');
+    const x0 = e.clientX;
+    const w0 = pane?.getBoundingClientRect().width ?? 420;
+    let latest = w0;
+    const onMove = (ev: MouseEvent) => {
+      latest = Math.max(220, Math.min(1400, w0 + ev.clientX - x0));
+      setTreeW(latest);
+    };
+    const onUp = () => {
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+      try {
+        localStorage.setItem(GANTT_TREE_W_KEY, String(Math.round(latest)));
+      } catch {
+        // ignore storage access issues
+      }
+    };
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+  };
+  const compareLabel = useScheduleCompareStore((st) => st.label);
+  const compareDiff = useScheduleCompareStore((st) => st.diff);
+  const setCompare = useScheduleCompareStore((st) => st.setCompare);
+  useEffect(() => () => setCompare(null), [setCompare]);
   const [msDialog, setMsDialog] = useState<
     (Partial<MilestoneDraftValues> & { id?: string }) | null
   >(null);
@@ -566,6 +678,14 @@ export function GanttView({
   const enforceDeps = Boolean(settings?.enforce_dependencies_in_gantt);
   const dayPx = ganttDayPx;
   const todayIso = useMemo(() => todayIsoUtc(), []);
+  const ghosts = useMemo(() => {
+    if (compareDiff.length === 0) return {} as Record<string, GhostDates>;
+    const byId = new Map(tasks.map((t) => [t.id, t]));
+    return ghostsFromDiff(compareDiff, (id) => {
+      const t = byId.get(id);
+      return t ? { start: t.ideal_start_date ?? null, finish: t.ideal_finish_date ?? null } : undefined;
+    });
+  }, [compareDiff, tasks]);
 
   const collapsedSet = useMemo(() => new Set(ganttCollapsedGroups), [ganttCollapsedGroups]);
   const { rows, firstRowKeyByTaskId } = useMemo(
@@ -1302,23 +1422,6 @@ export function GanttView({
       {!isClient && <DraftBar context="gantt" />}
       <div className="org-gantt__toolbar">
         <div className="org-gantt__toolbar-group">
-          <Text size="sm" variant="muted">
-            Group
-          </Text>
-          <Select
-            ariaLabel="Gantt group by"
-            value={ganttGroupBy}
-            onChange={(v) => setGanttGroupBy(v as GanttGroupBy)}
-            options={[
-              { value: 'entity_path', label: 'Entity path' },
-              { value: 'department', label: 'Department' },
-              { value: 'user', label: 'User' },
-              { value: 'company', label: 'Company' },
-              { value: 'status', label: 'Status' },
-              { value: 'priority', label: 'Priority' },
-              { value: 'none', label: 'None' },
-            ]}
-          />
           <div className="org-gantt__zoom" role="group" aria-label="Gantt zoom">
             <Button
               size="sm"
@@ -1345,23 +1448,24 @@ export function GanttView({
               Fit
             </Button>
           </div>
-          <Button
-            size="sm"
-            variant={ganttShowLinks ? 'primary' : 'default'}
-            aria-pressed={ganttShowLinks}
-            onClick={() => setGanttShowLinks(!ganttShowLinks)}
-          >
-            Links
-          </Button>
-          <Button
-            size="sm"
-            variant={ganttPushDependents ? 'primary' : 'default'}
-            aria-pressed={ganttPushDependents}
-            onClick={() => setGanttPushDependents(!ganttPushDependents)}
-            title="Cascade downstream dependencies when moving/resizing bars"
-          >
-            Push dependents
-          </Button>
+          {ganttHiddenCount > 0 && (
+            <Button size="sm" onClick={showAllGantt}>
+              Show all ({ganttHiddenCount})
+            </Button>
+          )}
+          {compareLabel && (
+            <span className="org-gantt__compare-chip">
+              <Icon name="layers" size="sm" /> Comparing {compareLabel}
+              <Button
+                size="sm"
+                variant="icon"
+                aria-label="Stop comparing"
+                onClick={() => setCompare(null)}
+              >
+                <Icon name="close" size="sm" />
+              </Button>
+            </span>
+          )}
         </div>
 
         <div className="org-gantt__toolbar-group">
@@ -1397,23 +1501,130 @@ export function GanttView({
               Versions
             </Button>
           )}
-          {schedule.canEditMilestones && !isClient && (
-            <Button size="sm" onClick={() => setMsDialog({ date: todayIso, kind: 'milestone' })}>
-              + Milestone
-            </Button>
+          <Button
+            size="sm"
+            variant={ganttPushDependents ? 'primary' : 'default'}
+            aria-pressed={ganttPushDependents}
+            onClick={() => setGanttPushDependents(!ganttPushDependents)}
+            title="Cascade downstream dependencies when moving/resizing bars"
+          >
+            Push dependents
+          </Button>
+          <Popover
+            trigger={
+              <Button size="sm" variant="icon" aria-label="Show or hide Gantt elements" title="Show / hide">
+                <Icon name="eye" size="sm" />
+              </Button>
+            }
+          >
+            <div className="org-gantt__vis-pop" data-ui="gantt-visibility">
+              <Text size="sm" variant="muted">
+                Show
+              </Text>
+              <Checkbox label="Dependency links" checked={ganttShowLinks} onChange={setGanttShowLinks} />
+              {GANTT_VIS_OPTIONS.map((o) => (
+                <Checkbox
+                  key={o.key}
+                  label={o.label}
+                  checked={vis[o.key]}
+                  onChange={(on) => setVis(o.key, on)}
+                />
+              ))}
+            </div>
+          </Popover>
+          {!isClient && (onCreateTask || schedule.canEditMilestones) && (
+            <Popover
+              open={addOpen}
+              onOpenChange={setAddOpen}
+              trigger={
+                <Button
+                  size="sm"
+                  variant="primary"
+                  className="org-gantt__add-btn"
+                  aria-label="Add task or milestone"
+                  title="Add…"
+                >
+                  <Icon name="plus" size="sm" />
+                </Button>
+              }
+            >
+              <div className="org-gantt__add-pop" role="menu" aria-label="Add">
+                {onCreateTask && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="org-gantt__add-item"
+                    onClick={() => {
+                      setAddOpen(false);
+                      onCreateTask();
+                    }}
+                  >
+                    <Icon name="check-circle" size="sm" /> Task
+                  </button>
+                )}
+                {schedule.canEditMilestones && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="org-gantt__add-item"
+                    onClick={() => {
+                      setAddOpen(false);
+                      setMsDialog({ date: todayIso, kind: 'milestone' });
+                    }}
+                  >
+                    <Icon name="flag" size="sm" /> Milestone
+                  </button>
+                )}
+              </div>
+            </Popover>
           )}
         </div>
       </div>
 
       <div className="org-gantt__body">
       {showVersions && <VersionsPanel context="gantt" />}
-      <div className="org-gantt__split">
+      <div
+        ref={splitRef}
+        className="org-gantt__split"
+        data-hide-dept={vis.dept ? undefined : 'true'}
+        data-hide-meta={vis.meta ? undefined : 'true'}
+        data-hide-labels={vis.labels ? undefined : 'true'}
+        data-hide-ms={vis.milestones ? undefined : 'true'}
+        data-hide-today={vis.today ? undefined : 'true'}
+        data-hide-actual={vis.actual ? undefined : 'true'}
+        data-hide-weekends={vis.weekends ? undefined : 'true'}
+      >
         {/* Left Tree Pane */}
         <div className="org-gantt__tree-pane">
+          <div className="org-gantt__groupby">
+            <span className="org-gantt__groupby-label">Group</span>
+            <Select
+              ariaLabel="Gantt group by"
+              value={ganttGroupBy}
+              onChange={(v) => setGanttGroupBy(v as GanttGroupBy)}
+              options={[
+                { value: 'entity_path', label: 'Entity path' },
+                { value: 'department', label: 'Department' },
+                { value: 'user', label: 'User' },
+                { value: 'company', label: 'Company' },
+                { value: 'status', label: 'Status' },
+                { value: 'priority', label: 'Priority' },
+                { value: 'none', label: 'None' },
+              ]}
+            />
+          </div>
           <div className="org-gantt__tree-hdr">
             <span className="org-gantt__tree-hcol">Task ({tasks.length})</span>
-            <span className="org-gantt__tree-hcol org-gantt__tree-hcol--dept">Department</span>
-            <span className="org-gantt__tree-hcol org-gantt__tree-hcol--meta">Artist · Status</span>
+            <ContextMenu
+              items={hideMenu('col', 'Department', () => setVis('dept', false), ganttHiddenCount, showAllGantt)}
+            >
+              <span className="org-gantt__tree-hcol org-gantt__tree-hcol--dept">Department</span>
+            </ContextMenu>
+            <ContextMenu
+              items={hideMenu('col', 'Artist · Status', () => setVis('meta', false), ganttHiddenCount, showAllGantt)}
+            >
+              <span className="org-gantt__tree-hcol org-gantt__tree-hcol--meta">Artist · Status</span>
+            </ContextMenu>
           </div>
           <div
             ref={treeScrollRef}
@@ -1429,8 +1640,22 @@ export function GanttView({
                   const violated = !isGroup && violatedTaskIds.has(row.task.id);
                   const dropHi = isGroup && dragPreview?.hoverGroupKey === row.groupKey;
                   return (
-                    <TreeVirtualRow
+                    <ContextMenu
                       key={row.rowKey}
+                      items={
+                        isGroup
+                          ? []
+                          : hideMenu(
+                              'row',
+                              row.task.task_code,
+                              () => hiddenGantt.hideRow(row.task.id),
+                              ganttHiddenCount,
+                              showAllGantt,
+                            )
+                      }
+                    >
+                    <span className="org-ctx-contents">
+                    <TreeVirtualRow
                       row={row}
                       topPx={vi.start}
                       selectedTaskId={selectedTaskId}
@@ -1440,12 +1665,31 @@ export function GanttView({
                       onToggleGroup={toggleGanttGroupCollapsed}
                       onSelectTask={onSelectTask}
                     />
+                    </span>
+                    </ContextMenu>
                   );
                 })}
               </GanttVirtualSpacer>
             </div>
           </div>
         </div>
+
+        <div
+          role="separator"
+          aria-orientation="vertical"
+          aria-label="Resize task column"
+          title="Drag to resize the task column"
+          className="org-gantt__tree-resizer"
+          onMouseDown={startTreeResize}
+          onDoubleClick={() => {
+            setTreeW(0);
+            try {
+              localStorage.removeItem(GANTT_TREE_W_KEY);
+            } catch {
+              // ignore storage access issues
+            }
+          }}
+        />
 
         {/* Right Timeline Pane */}
         <div
@@ -1591,6 +1835,7 @@ export function GanttView({
                   onBeginLink={beginLink}
                   onSelectTask={onSelectTask}
                   onBeginDrag={beginDrag}
+                  ghost={ghosts[row.task.id]}
                 />
               );
             })}

@@ -2,6 +2,11 @@
    below are the same recipes as reusable utilities for feature code and the
    gallery. Light comes from the top-left. */
 @layer utilities {
+  /* Wrapper that adds behaviour (e.g. a context menu) without a box. */
+  .org-ctx-contents {
+    display: contents;
+  }
+
   /* BASE (flat) */
   .org-surface-base {
     background-color: var(--bg-panel);

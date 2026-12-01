@@ -100,6 +100,7 @@ export function Viewport3D({
 
   const strokeColor = useViewerStore((s) => s.strokeColor);
   const strokeSize = useViewerStore((s) => s.strokeSize);
+  const strokeOpacity = useViewerStore((s) => s.strokeOpacity);
   const closedFill = useViewerStore((s) => s.closedFill);
   const showAnnotations = useViewerStore((s) => s.showAnnotations);
   const setSaveStatus = useViewerStore((s) => s.setSaveStatus);
@@ -295,6 +296,19 @@ export function Viewport3D({
     const rim = new THREE.DirectionalLight('#C4B5FD', 0.45);
     rim.position.set(0, -4, -10);
     scene.add(hemi, key, fill, rim);
+    const rigLights: Array<{ light: THREE.Light; base: number }> = [
+      { light: hemi, base: hemi.intensity },
+      { light: key, base: key.intensity },
+      { light: fill, base: fill.intensity },
+      { light: rim, base: rim.intensity },
+    ];
+    // Neutral "geometry only" rig: soft ambient + a headlight that follows the camera.
+    const geoAmbient = new THREE.HemisphereLight('#FFFFFF', '#5A5A5A', 0.9);
+    const headlight = new THREE.DirectionalLight('#FFFFFF', 1.1);
+    geoAmbient.visible = false;
+    headlight.visible = false;
+    scene.add(geoAmbient, headlight, headlight.target);
+    let colorSig = '';
 
     const grid = createInfiniteGrid();
     scene.add(grid.mesh);
@@ -383,9 +397,45 @@ export function Viewport3D({
       else if (bgMode === 'gray') scene.background = new THREE.Color(vpBgGray);
       else if (bgMode === 'gradient') scene.background = getGradTex(isDark);
       else scene.background = new THREE.Color(vpBgDefault);
-      const cam =
-        useViewerStore.getState().byFile[file.id]?.cameraMode === 'ortho' ? ortho : persp;
+      const fileState = useViewerStore.getState().byFile[file.id];
+      const cam = fileState?.cameraMode === 'ortho' ? ortho : persp;
       grid.update(cam, isDark && bgMode !== 'white');
+
+      // Colour controls drive the light exposure: Ev scales it in stops, and
+      // raising gamma or saturation also brightens the rig. Sat/Hue are also
+      // applied to the rendered image; Bypass resets everything to neutral.
+      const bypass = fileState?.bypass ?? false;
+      const ev = bypass ? 0 : (fileState?.exposure ?? 0);
+      const gam = bypass ? 1 : (fileState?.gamma ?? 1);
+      const sat = bypass ? 1 : (fileState?.saturation ?? 1);
+      const hue = bypass ? 0 : (fileState?.hue ?? 0);
+      const lightsOn = fileState?.showLights ?? true;
+      const sig = `${ev}|${gam}|${sat}|${hue}|${lightsOn}|${modelRoot.children.length}`;
+      if (sig !== colorSig) {
+        colorSig = sig;
+        const gain =
+          2 ** ev * Math.max(0.25, gam) ** 0.85 * (1 + Math.max(0, sat - 1) * 0.5);
+        for (const { light, base } of rigLights) {
+          light.intensity = base * gain;
+          light.visible = lightsOn;
+        }
+        geoAmbient.visible = !lightsOn;
+        headlight.visible = !lightsOn;
+        geoAmbient.intensity = 0.9 * gain;
+        headlight.intensity = 1.1 * gain;
+        modelRoot.traverse((obj) => {
+          if (!(obj instanceof THREE.Light)) return;
+          if (obj.userData.__baseIntensity === undefined) obj.userData.__baseIntensity = obj.intensity;
+          obj.intensity = (obj.userData.__baseIntensity as number) * gain;
+          obj.visible = lightsOn;
+        });
+        renderer.domElement.style.filter =
+          sat === 1 && hue === 0 ? '' : `saturate(${sat}) hue-rotate(${hue}deg)`;
+      }
+      if (headlight.visible) {
+        headlight.position.copy(cam.position);
+        headlight.target.position.copy(targetRef.current);
+      }
 
       // Update ephemeral 3D laser ribbons
       const now = performance.now();
@@ -576,6 +626,8 @@ export function Viewport3D({
         const g = buildStrokeRibbonGeometry(s, plane);
         const m = new THREE.MeshBasicMaterial({
           color: s.color,
+          transparent: (s.opacity ?? 1) < 1,
+          opacity: s.opacity ?? 1,
           side: THREE.DoubleSide,
           depthTest: plane.depthTest,
           depthWrite: false,
@@ -936,6 +988,30 @@ export function Viewport3D({
 
   // Pointer orbit / pan / dolly / 3D annotation drawing
   const dragModeRef = useRef<'none' | 'orbit' | 'pan' | 'dolly' | 'draw' | 'laser'>('none');
+  const spaceHeldRef = useRef(false);
+  useEffect(() => {
+    const typing = () => {
+      const el = document.activeElement as HTMLElement | null;
+      return Boolean(el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable));
+    };
+    const down = (e: KeyboardEvent) => {
+      if (e.code === 'Space' && !typing()) spaceHeldRef.current = true;
+    };
+    const up = (e: KeyboardEvent) => {
+      if (e.code === 'Space') spaceHeldRef.current = false;
+    };
+    const blur = () => {
+      spaceHeldRef.current = false;
+    };
+    window.addEventListener('keydown', down);
+    window.addEventListener('keyup', up);
+    window.addEventListener('blur', blur);
+    return () => {
+      window.removeEventListener('keydown', down);
+      window.removeEventListener('keyup', up);
+      window.removeEventListener('blur', blur);
+    };
+  }, []);
   const lastPtrRef = useRef({ x: 0, y: 0, moved: false });
 
   const ensureActivePlane = (): AnnotationPlaneData => {
@@ -965,7 +1041,12 @@ export function Viewport3D({
     lastPtrRef.current = { x: e.clientX, y: e.clientY, moved: false };
     e.currentTarget.setPointerCapture(e.pointerId);
 
-    const isOrbit = (e.button === 0 && activeTool === 'pan' && !e.shiftKey) || (e.button === 0 && e.altKey);
+    // Space held = navigate (orbit; Shift pans) whatever tool is active, like the 2D viewers.
+    const spaceNav = spaceHeldRef.current && e.button === 0;
+    const isOrbit =
+      (e.button === 0 && activeTool === 'pan' && !e.shiftKey) ||
+      (e.button === 0 && e.altKey) ||
+      (spaceNav && !e.shiftKey);
     const isPan = e.button === 1 || (e.button === 0 && e.shiftKey);
     const isDolly = e.button === 2 && e.altKey;
 
@@ -1043,6 +1124,7 @@ export function Viewport3D({
           id: `s3d_${Date.now()}`,
           tool: activeTool,
           color: strokeColor,
+          opacity: strokeOpacity < 1 ? strokeOpacity : undefined,
           sizePx: strokeSize,
           worldWidth: worldW,
           closedFill: activeTool === 'closed' ? closedFill : false,

@@ -2,12 +2,15 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   useCallback,
   useEffect,
+  useMemo,
   useRef,
   useState,
   type PointerEvent,
 } from 'react';
+import { readCssToken } from '../../components/ui/Theme/readCssToken';
 import { apiClient, isScenefilePreviewId, type AnnotationOut } from '../../lib/api/client';
 import { useProjectStore } from '../project/projectStore';
+import { numberAnnotations, smoothPathD, smoothStroke } from './annotationGeometry';
 import { useViewerStore } from './viewerStore';
 import './AnnotationLayer2D.css';
 
@@ -17,7 +20,19 @@ export interface VectorStroke {
   color: string;
   size: number;
   closedFill?: boolean;
+  /** 0–1; absent = opaque. */
+  opacity?: number;
+  /**
+   * 'image': `size` is in image pixels and the rendered width follows the
+   * zoom (Photoshop-style). Absent on legacy strokes, whose size is screen px.
+   */
+  unit?: 'image';
   points: Array<[number, number]>;
+}
+
+/** Stroke half-width expressed in stored (image) units, for hit testing. */
+function strokeWidthUnits(s: VectorStroke): number {
+  return s.unit === 'image' ? s.size : 0;
 }
 
 interface LaserStroke {
@@ -103,10 +118,13 @@ export function AnnotationLayer2D({
   const activeTool = useViewerStore((s) => s.activeTool);
   const strokeColor = useViewerStore((s) => s.strokeColor);
   const strokeSize = useViewerStore((s) => s.strokeSize);
+  const strokeOpacity = useViewerStore((s) => s.strokeOpacity);
   const closedFill = useViewerStore((s) => s.closedFill);
   const showAnnotations = useViewerStore((s) => s.showAnnotations);
   const setSaveStatus = useViewerStore((s) => s.setSaveStatus);
   const ghostNeighbors = useViewerStore((s) => s.ghostNeighbors);
+  const selectedAnnotationId = useViewerStore((s) => s.selectedAnnotationId);
+  const setSelectedAnnotationId = useViewerStore((s) => s.setSelectedAnnotationId);
 
   const { data: savedList = [], isFetching } = useQuery({
     queryKey: ['annotations', activeProjectUuid, fileId],
@@ -119,6 +137,10 @@ export function AnnotationLayer2D({
   const [undoStack, setUndoStack] = useState<VectorStroke[][]>([]);
   const [redoStack, setRedoStack] = useState<VectorStroke[][]>([]);
   const [draftStroke, setDraftStroke] = useState<VectorStroke | null>(null);
+  const [hoverPt, setHoverPt] = useState<[number, number] | null>(null);
+  const draftRef = useRef<VectorStroke | null>(null);
+  const drawingPointerRef = useRef<number | null>(null);
+  const annNumbers = useMemo(() => numberAnnotations(savedList), [savedList]);
 
   const laserCanvasRef = useRef<HTMLCanvasElement>(null);
   const laserStrokesRef = useRef<LaserStroke[]>([]);
@@ -363,26 +385,69 @@ export function AnnotationLayer2D({
     return () => cancelAnimationFrame(rafId);
   });
 
-  const toStoredCoords = (e: PointerEvent<SVGSVGElement>): [number, number] => {
-    const rect = e.currentTarget.getBoundingClientRect();
-    const sx = e.clientX - rect.left;
-    const sy = e.clientY - rect.top;
+  const toStoredXY = (sx: number, sy: number): [number, number] => {
     const x = (sx - imgOriginX) / zoom;
     const y = yFlip ? (imgOriginY - sy) / zoom : (sy - imgOriginY) / zoom;
     return [x, y];
   };
 
+  const toStoredCoords = (e: PointerEvent<SVGSVGElement>): [number, number] => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    return toStoredXY(e.clientX - rect.left, e.clientY - rect.top);
+  };
+
+  /** True while the primary button is held, or a pen tip touches the tablet. */
+  const isPressing = (e: { buttons: number; pointerType: string; pressure: number }) =>
+    (e.buttons & 1) === 1 && (e.pointerType !== 'pen' || e.pressure > 0);
+
+  const isDrawTool =
+    activeTool === 'free' ||
+    activeTool === 'closed' ||
+    activeTool === 'rect' ||
+    activeTool === 'ellipse';
+
+  const finishStroke = (svg: SVGSVGElement | null, pointerId: number | null) => {
+    if (svg && pointerId !== null && svg.hasPointerCapture(pointerId)) {
+      svg.releasePointerCapture(pointerId);
+    }
+    drawingPointerRef.current = null;
+
+    if (activeLaserRef.current) {
+      laserStrokesRef.current.push({ ...activeLaserRef.current, createdAt: performance.now() });
+      activeLaserRef.current = null;
+      return;
+    }
+
+    const draft = draftRef.current;
+    draftRef.current = null;
+    setDraftStroke(null);
+    if (!draft || draft.points.length < 2) return;
+    const committed: VectorStroke =
+      draft.tool === 'free' || draft.tool === 'closed'
+        ? { ...draft, points: smoothStroke(draft.points, 1 / zoom, draft.tool === 'closed') }
+        : draft;
+    const next = [...strokes, committed];
+    setUndoStack((u) => [...u, strokes]);
+    setRedoStack([]);
+    setStrokes(next);
+    scheduleAutosave(next, noteDraft);
+  };
+
   const handlePointerDown = (e: PointerEvent<SVGSVGElement>) => {
     if (!interactive || e.button !== 0 || e.altKey) return;
+    // A pen hovering or pressing only its barrel button must never paint.
+    if (e.pointerType === 'pen' && e.pressure <= 0) return;
     e.stopPropagation();
+    e.preventDefault();
     const pt = toStoredCoords(e);
     e.currentTarget.setPointerCapture(e.pointerId);
+    drawingPointerRef.current = e.pointerId;
 
     if (activeTool === 'laser') {
       activeLaserRef.current = {
         points: [pt],
-        color: '#EF4444',
-        size: Math.max(2, strokeSize),
+        color: readCssToken('--laser', '#ef4444'),
+        size: Math.max(2, Math.min(24, strokeSize * zoom)),
         createdAt: performance.now(),
       };
       setDraftStroke((d) => d);
@@ -390,7 +455,9 @@ export function AnnotationLayer2D({
     }
 
     if (activeTool === 'eraser') {
-      const hitIdx = strokes.findIndex((s) => hitTestStroke(s, pt[0], pt[1], 10 / zoom));
+      const hitIdx = strokes.findIndex((s) =>
+        hitTestStroke(s, pt[0], pt[1], Math.max(10 / zoom, strokeWidthUnits(s) / 2)),
+      );
       if (hitIdx >= 0) {
         const next = strokes.filter((_, i) => i !== hitIdx);
         setUndoStack((u) => [...u, strokes]);
@@ -401,65 +468,92 @@ export function AnnotationLayer2D({
       return;
     }
 
-    if (
-      activeTool === 'free' ||
-      activeTool === 'closed' ||
-      activeTool === 'rect' ||
-      activeTool === 'ellipse'
-    ) {
-      setDraftStroke({
+    if (isDrawTool) {
+      const draft: VectorStroke = {
         id: `s_${Date.now()}`,
         tool: activeTool,
         color: strokeColor,
         size: strokeSize,
+        opacity: strokeOpacity < 1 ? strokeOpacity : undefined,
+        unit: 'image',
         closedFill: activeTool === 'closed' ? closedFill : false,
         points: [pt],
-      });
+      };
+      draftRef.current = draft;
+      setDraftStroke(draft);
     }
   };
 
   const handlePointerMove = (e: PointerEvent<SVGSVGElement>) => {
     if (!interactive) return;
-    const pt = toStoredCoords(e);
+    const rect = e.currentTarget.getBoundingClientRect();
+    if (isDrawTool) setHoverPt([e.clientX - rect.left, e.clientY - rect.top]);
+    if (drawingPointerRef.current !== e.pointerId) return;
+
+    // Button released or pen lifted without a pointerup reaching us (tablet
+    // drivers and Windows Ink do this): end the stroke instead of painting
+    // while hovering.
+    if (!isPressing(e)) {
+      finishStroke(e.currentTarget, e.pointerId);
+      return;
+    }
+
+    const native = e.nativeEvent;
+    const samples =
+      typeof native.getCoalescedEvents === 'function' ? native.getCoalescedEvents() : [];
+    const events = samples.length > 0 ? samples : [native];
+    const pts = events.map((ev) => toStoredXY(ev.clientX - rect.left, ev.clientY - rect.top));
+    const last = pts[pts.length - 1]!;
 
     if (activeTool === 'laser' && activeLaserRef.current) {
-      activeLaserRef.current.points.push(pt);
+      activeLaserRef.current.points.push(...pts);
       activeLaserRef.current.createdAt = performance.now();
       return;
     }
 
-    if (!draftStroke) return;
-    if (draftStroke.tool === 'rect' || draftStroke.tool === 'ellipse') {
-      setDraftStroke({ ...draftStroke, points: [draftStroke.points[0]!, pt] });
+    const draft = draftRef.current;
+    if (!draft) return;
+    let next: VectorStroke;
+    if (draft.tool === 'rect' || draft.tool === 'ellipse') {
+      next = { ...draft, points: [draft.points[0]!, last] };
     } else {
-      setDraftStroke({ ...draftStroke, points: [...draftStroke.points, pt] });
+      // Drop samples closer than ~1.5 screen px to the previous one: high-rate
+      // tablets otherwise produce thousands of near-duplicate points.
+      const minDist = 1.5 / zoom;
+      const out = draft.points.slice();
+      for (const p of pts) {
+        const prev = out[out.length - 1]!;
+        if (Math.hypot(p[0] - prev[0], p[1] - prev[1]) >= minDist) out.push(p);
+      }
+      if (out.length === draft.points.length) return;
+      next = { ...draft, points: out };
     }
+    draftRef.current = next;
+    setDraftStroke(next);
   };
 
-  const handlePointerUp = (e: PointerEvent<SVGSVGElement>) => {
-    if (e.currentTarget.hasPointerCapture(e.pointerId)) {
-      e.currentTarget.releasePointerCapture(e.pointerId);
-    }
-
-    if (activeTool === 'laser' && activeLaserRef.current) {
-      laserStrokesRef.current.push({ ...activeLaserRef.current, createdAt: performance.now() });
-      activeLaserRef.current = null;
-      return;
-    }
-
-    if (!draftStroke) return;
-    if (draftStroke.points.length >= 2) {
-      const next = [...strokes, draftStroke];
-      setUndoStack((u) => [...u, strokes]);
-      setRedoStack([]);
-      setStrokes(next);
-      scheduleAutosave(next, noteDraft);
-    }
-    setDraftStroke(null);
+  const handlePointerEnd = (e: PointerEvent<SVGSVGElement>) => {
+    if (drawingPointerRef.current !== e.pointerId) return;
+    finishStroke(e.currentTarget, e.pointerId);
   };
+
+  const widthPx = (s: VectorStroke) =>
+    s.unit === 'image' ? Math.max(0.5, s.size * zoom) : s.size;
 
   const renderShape = (s: VectorStroke) => {
     if (s.points.length === 0) return null;
+    const shape = renderShapeInner(s);
+    return s.opacity !== undefined && s.opacity < 1 && shape ? (
+      <g key={s.id} opacity={s.opacity}>
+        {shape}
+      </g>
+    ) : (
+      shape
+    );
+  };
+
+  const renderShapeInner = (s: VectorStroke) => {
+    const sw = widthPx(s);
     if (s.tool === 'rect' && s.points.length >= 2) {
       const p0 = s.points[0]!;
       const p1 = s.points[1]!;
@@ -475,7 +569,7 @@ export function AnnotationLayer2D({
           width={Math.abs(sx1 - sx0)}
           height={Math.abs(sy1 - sy0)}
           stroke={s.color}
-          strokeWidth={s.size}
+          strokeWidth={sw}
           fill="none"
         />
       );
@@ -495,8 +589,24 @@ export function AnnotationLayer2D({
           rx={Math.abs(sx1 - sx0) * 0.5}
           ry={Math.abs(sy1 - sy0) * 0.5}
           stroke={s.color}
-          strokeWidth={s.size}
+          strokeWidth={sw}
           fill="none"
+        />
+      );
+    }
+    if (s.unit === 'image') {
+      const screenPts = s.points.map(([ix, iy]) => [toScreenX(ix), toScreenY(iy)] as [number, number]);
+      const closed = s.tool === 'closed';
+      return (
+        <path
+          key={s.id}
+          d={smoothPathD(screenPts, closed)}
+          stroke={s.color}
+          strokeWidth={sw}
+          fill={closed && s.closedFill ? s.color : 'none'}
+          fillOpacity={closed && s.closedFill ? 0.2 : 0}
+          strokeLinecap="round"
+          strokeLinejoin="round"
         />
       );
     }
@@ -509,7 +619,7 @@ export function AnnotationLayer2D({
           key={s.id}
           points={ptsAttr}
           stroke={s.color}
-          strokeWidth={s.size}
+          strokeWidth={sw}
           fill={s.closedFill ? s.color : 'none'}
           fillOpacity={s.closedFill ? 0.2 : 0}
           strokeLinejoin="round"
@@ -521,13 +631,66 @@ export function AnnotationLayer2D({
         key={s.id}
         points={ptsAttr}
         stroke={s.color}
-        strokeWidth={s.size}
+        strokeWidth={sw}
         fill="none"
         strokeLinecap="round"
         strokeLinejoin="round"
       />
     );
   };
+
+  /** Screen position for an annotation's number badge: its top-most point. */
+  const badgeAnchor = (list: ReadonlyArray<VectorStroke>): [number, number] | null => {
+    let best: [number, number] | null = null;
+    for (const s of list) {
+      for (const [ix, iy] of s.points) {
+        const sx = toScreenX(ix);
+        const sy = toScreenY(iy);
+        if (!best || sy < best[1]) best = [sx, sy];
+      }
+    }
+    return best;
+  };
+
+  const renderBadge = (annId: string, list: ReadonlyArray<VectorStroke>) => {
+    const n = annNumbers.get(annId);
+    const at = badgeAnchor(list);
+    if (n === undefined || !at) return null;
+    const label = String(n);
+    const w = 8 + label.length * 7;
+    let x = Math.max(2, Math.min(viewportWidth - w - 2, at[0] - w / 2));
+    const y = Math.max(2, at[1] - 22);
+    // Badges of annotations drawn in the same spot are laid out side by side.
+    while (placedBadges.some((b) => x < b.x + b.w + 2 && x + w + 2 > b.x && Math.abs(y - b.y) < 16)) {
+      x += w + 2;
+    }
+    placedBadges.push({ x, y, w });
+    return (
+      <g
+        key={`badge-${annId}`}
+        className="org-anno2d__badge"
+        data-selected={selectedAnnotationId === annId ? 'true' : undefined}
+        role="button"
+        aria-label={`Annotation ${label}`}
+        onPointerDown={(e) => {
+          e.stopPropagation();
+          setSelectedAnnotationId(selectedAnnotationId === annId ? null : annId);
+        }}
+      >
+        <rect x={x} y={y} width={w} height={16} />
+        <text x={x + w / 2} y={y + 12}>
+          {label}
+        </text>
+      </g>
+    );
+  };
+
+  const placedBadges: Array<{ x: number; y: number; w: number }> = [];
+  const visibleSaved = savedList.filter(
+    (ann) => ann.kind === '2d' && ann.id !== activeAnnId && isAnnVisibleAtFrame(ann, currentFrame),
+  );
+  const annGroupState = (id: string) =>
+    selectedAnnotationId === null ? undefined : selectedAnnotationId === id ? 'selected' : 'dim';
 
   return (
     <>
@@ -538,21 +701,20 @@ export function AnnotationLayer2D({
         className="org-anno2d__svg"
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
-        onPointerUp={handlePointerUp}
+        onPointerUp={handlePointerEnd}
+        onPointerCancel={handlePointerEnd}
+        onLostPointerCapture={handlePointerEnd}
+        onPointerLeave={() => setHoverPt(null)}
+        onContextMenu={(e) => {
+          if (drawingPointerRef.current !== null) e.preventDefault();
+        }}
       >
         {showAnnotations &&
-          savedList
-            .filter(
-              (ann) =>
-                ann.kind === '2d' &&
-                ann.id !== activeAnnId &&
-                isAnnVisibleAtFrame(ann, currentFrame),
-            )
-            .map((ann) => (
-              <g key={ann.id}>
-                {((ann.vector_json as unknown as VectorStroke[]) ?? []).map(renderShape)}
-              </g>
-            ))}
+          visibleSaved.map((ann) => (
+            <g key={ann.id} className="org-anno2d__ann" data-state={annGroupState(ann.id)}>
+              {((ann.vector_json as unknown as VectorStroke[]) ?? []).map(renderShape)}
+            </g>
+          ))}
         {showAnnotations &&
           isTimeBased &&
           ghostNeighbors &&
@@ -568,8 +730,28 @@ export function AnnotationLayer2D({
                 {((ann.vector_json as unknown as VectorStroke[]) ?? []).map(renderShape)}
               </g>
             ))}
-        {showAnnotations && strokes.map(renderShape)}
+        {showAnnotations && (
+          <g
+            className="org-anno2d__ann"
+            data-state={activeAnnId ? annGroupState(activeAnnId) : undefined}
+          >
+            {strokes.map(renderShape)}
+          </g>
+        )}
         {draftStroke && renderShape(draftStroke)}
+        {showAnnotations &&
+          visibleSaved.map((ann) =>
+            renderBadge(ann.id, (ann.vector_json as unknown as VectorStroke[]) ?? []),
+          )}
+        {showAnnotations && activeAnnId && renderBadge(activeAnnId, strokes)}
+        {interactive && isDrawTool && hoverPt && !draftStroke && (
+          <circle
+            className="org-anno2d__cursor"
+            cx={hoverPt[0]}
+            cy={hoverPt[1]}
+            r={Math.max(1, (strokeSize * zoom) / 2)}
+          />
+        )}
       </svg>
       <canvas ref={laserCanvasRef} className="org-anno2d__laser" />
     </>

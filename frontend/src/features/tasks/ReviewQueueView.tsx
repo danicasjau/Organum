@@ -1,6 +1,15 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
-import { Badge, Button, Icon, Spinner, StatusChip, Text, useToast } from '../../components/ui';
+import {
+  Badge,
+  Button,
+  ContextMenu,
+  Icon,
+  Spinner,
+  StatusChip,
+  Text,
+  useToast,
+} from '../../components/ui';
 import {
   apiClient,
   type ClientProductOut,
@@ -9,6 +18,7 @@ import {
   type ReviewQueueItemOut,
 } from '../../lib/api/client';
 import { useProjectStore } from '../project/projectStore';
+import { hideMenu, useHidden } from './hiddenItemsStore';
 import { formatActedAsLabel, formatWaitHours } from './taskHelpers';
 import { TaskTransitionDialog } from './TaskTransitionDialog';
 import './ReviewQueueView.css';
@@ -100,6 +110,9 @@ export function ReviewQueueView({
     }
   };
 
+  const hiddenRq = useHidden('review');
+  const shown = filtered.filter((it) => !hiddenRq.hiddenRows.has(it.task_id));
+
   if (isLoading) {
     return (
       <div className="org-rqueue org-rqueue--empty" data-ui="review-queue">
@@ -112,10 +125,15 @@ export function ReviewQueueView({
     <div className="org-rqueue" data-ui="review-queue">
       <div className="org-rqueue__bar">
         <Text size="sm" variant="accent">
-          Review Queue ({filtered.length}) — oldest first
+          Review Queue ({shown.length}) — oldest first
         </Text>
+        {hiddenRq.count > 0 && (
+          <Button size="sm" onClick={hiddenRq.showAll}>
+            Show all ({hiddenRq.count})
+          </Button>
+        )}
       </div>
-      {filtered.length === 0 ? (
+      {shown.length === 0 ? (
         <div className="org-rqueue__empty">
           <Text size="sm" variant="muted">
             No tasks currently awaiting your review.
@@ -123,7 +141,7 @@ export function ReviewQueueView({
         </div>
       ) : (
         <div className="org-rqueue__list" role="list" aria-label="Tasks awaiting review">
-          {filtered.map((item) => {
+          {shown.map((item) => {
             const fullItem = isFullQueueItem(item);
             const selected = item.task_id === selectedTaskId;
             const actedLabel =
@@ -131,8 +149,17 @@ export function ReviewQueueView({
                 ? 'on behalf of client'
                 : formatActedAsLabel(item.can_act_as);
             return (
-              <div
+              <ContextMenu
                 key={item.task_id}
+                items={hideMenu(
+                  'row',
+                  item.task_code,
+                  () => hiddenRq.hideRow(item.task_id),
+                  hiddenRq.count,
+                  hiddenRq.showAll,
+                )}
+              >
+              <div
                 role="listitem"
                 data-selected={selected ? 'true' : undefined}
                 className="org-rqueue__card"
@@ -204,6 +231,7 @@ export function ReviewQueueView({
                   </Button>
                 </div>
               </div>
+              </ContextMenu>
             );
           })}
         </div>

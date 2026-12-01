@@ -4,7 +4,6 @@ import { useNavigate } from 'react-router-dom';
 import type { ThemeMode } from '../../app/App';
 import {
   Badge,
-  Banner,
   Button,
   Checkbox,
   Panel,
@@ -13,6 +12,7 @@ import {
   Tabs,
   Text,
   TextField,
+  useFlashToast,
 } from '../../components/ui';
 import { apiClient, type ProjectSettingsOut, type RoleOut } from '../../lib/api/client';
 import { AuthenticatedShell } from '../auth/AuthenticatedShell';
@@ -100,7 +100,9 @@ export function AdminConsoleContent({
   }, [embeddedSection]);
   const [matrixTab, setMatrixTab] = useState('role-matrix');
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
+  useFlashToast(statusMsg, () => setStatusMsg(null), 'success');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  useFlashToast(errorMsg, () => setErrorMsg(null), 'danger');
   const [newRoleName, setNewRoleName] = useState('');
   const [newRoleLabel, setNewRoleLabel] = useState('');
   const [auditFilter, setAuditFilter] = useState('');
@@ -289,8 +291,6 @@ export function AdminConsoleContent({
       )}
 
       <section className="org-admin-content">
-        {errorMsg && <Banner severity="danger">{errorMsg}</Banner>}
-        {statusMsg && <Banner severity="success">{statusMsg}</Banner>}
         {currentSection === 'roles' && (
           <Tabs
             activeId={matrixTab}

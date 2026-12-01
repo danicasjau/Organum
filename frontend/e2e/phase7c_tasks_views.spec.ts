@@ -55,7 +55,7 @@ test.describe('Phase 7C — Tasks Panel Core, Matrix, Kanban, Review Queue, Link
     await dock.getByRole('button', { name: 'Close task detail' }).click();
 
     // 2. Matrix View: Path Hierarchy vs Entity Type, expand dept, Paste TSV preview
-    await page.getByRole('tab', { name: 'Matrix' }).click();
+    await page.getByRole('complementary', { name: 'Task views' }).getByRole('button', { name: /^Matrix/ }).click();
     const matrixGrid = page.getByRole('grid', { name: 'Department entity matrix' });
     await expect(matrixGrid).toBeVisible();
     await expect(matrixGrid.getByText('hero_robot', { exact: true })).toBeVisible();
@@ -80,7 +80,7 @@ test.describe('Phase 7C — Tasks Panel Core, Matrix, Kanban, Review Queue, Link
     await page.getByRole('button', { name: 'Cancel' }).click();
 
     // 3. Kanban View: 9 status columns + swimlanes + dark/light screenshots
-    await page.getByRole('tab', { name: 'Kanban' }).click();
+    await page.getByRole('complementary', { name: 'Task views' }).getByRole('button', { name: /^Kanban/ }).click();
     const kanban = page.locator('[data-ui="kanban-view"]');
     await expect(kanban).toBeVisible();
     for (const st of ['WTG', 'RDY', 'IP', 'RTK', 'P_LEAD', 'P_SUP', 'P_CLIENT', 'APP', 'HLD']) {
@@ -92,7 +92,7 @@ test.describe('Phase 7C — Tasks Panel Core, Matrix, Kanban, Review Queue, Link
     await page.getByRole('button', { name: 'Toggle theme' }).click();
 
     // 4. Review Queue View
-    await page.getByRole('tab', { name: 'Review Queue' }).click();
+    await page.getByRole('complementary', { name: 'Task views' }).getByRole('button', { name: /^Review Queue/ }).click();
     const rQueue = page.locator('[data-ui="review-queue"]');
     await expect(rQueue).toBeVisible();
     await expect(rQueue.getByText('hero_robot_MOD_main')).toBeVisible({ timeout: 10000 });
@@ -144,10 +144,10 @@ test.describe('Phase 7C — Tasks Panel Core, Matrix, Kanban, Review Queue, Link
     // 8. Client (cli_jordan) -> ONLY reduced Grid & Review Queue, zero internal leaks
     await logoutViaMenu(page);
     await loginAs(page, 'cli_jordan', 'DemoPass123!', { targetPath: '/tasks' });
-    await expect(page.getByRole('tab', { name: 'Grid' })).toBeVisible();
-    await expect(page.getByRole('tab', { name: 'Review Queue' })).toBeVisible();
-    await expect(page.getByRole('tab', { name: 'Matrix' })).toHaveCount(0);
-    await expect(page.getByRole('tab', { name: 'Kanban' })).toHaveCount(0);
+    await expect(page.getByRole('complementary', { name: 'Task views' }).getByRole('button', { name: /^Grid/ })).toBeVisible();
+    await expect(page.getByRole('complementary', { name: 'Task views' }).getByRole('button', { name: /^Review Queue/ })).toBeVisible();
+    await expect(page.getByRole('complementary', { name: 'Task views' }).getByRole('button', { name: /^Matrix/ })).toHaveCount(0);
+    await expect(page.getByRole('complementary', { name: 'Task views' }).getByRole('button', { name: /^Kanban/ })).toHaveCount(0);
 
     const cliGrid = page.getByRole('table', { name: 'Tasks table' });
     await expect(cliGrid.getByText('hero_robot_LIG_beauty')).toBeVisible({ timeout: 10000 });

@@ -14,8 +14,10 @@ import {
   Icon,
   Inline,
   NumberField,
-  PriorityMarker,
+  PriorityFlag,
+  PrioritySegmented,
   ScrollArea,
+  SegmentedControl,
   Select,
   Spinner,
   Stack,
@@ -54,10 +56,20 @@ import {
   PRIORITY_OPTIONS,
   splitMentionSegments,
 } from './taskHelpers';
+import { downloadUrl } from '../../lib/download';
 import { TaskTransitionDialog } from './TaskTransitionDialog';
 import './TaskDetail.css';
 
 const EMPTY_USERS: UserOut[] = [];
+
+const COMPLEXITY_OPTIONS = [
+  { value: 'none', label: '–', title: 'Unset' },
+  { value: '1', label: '1', title: '1 · Simple' },
+  { value: '2', label: '2', title: '2 · Easy' },
+  { value: '3', label: '3', title: '3 · Medium' },
+  { value: '4', label: '4', title: '4 · Hard' },
+  { value: '5', label: '5', title: '5 · Hero' },
+];
 const EMPTY_COMPANIES: CompanyOut[] = [];
 
 const PEOPLE_ROLES = [
@@ -129,6 +141,11 @@ function CommentBody({ body }: { body: string }) {
 export interface TaskDetailProps {
   taskId: string;
   compact?: boolean;
+  /**
+   * Lateral dock layout (/tasks): priority & complexity live in the header,
+   * so the Summary block, bid hours and time logging are not shown.
+   */
+  dock?: boolean;
   onClose?: () => void;
   onOpenInViewer?: (opts: {
     taskId: string;
@@ -141,6 +158,7 @@ export interface TaskDetailProps {
 export function TaskDetail({
   taskId,
   compact = false,
+  dock = false,
   onClose,
   onOpenInViewer,
   onSelectTask,
@@ -693,68 +711,107 @@ export function TaskDetail({
         </Banner>
       )}
       <div className="org-tdet__hdr">
-        <div className="org-tdet__hdr-top">
-          <span className="org-tdet__code">{full.task_code}</span>
-          <StatusChip status={full.status} />
-          <PriorityMarker priority={full.priority ?? 'normal'} />
-          {full.blocked_upstream && (
-            <span title="An upstream dependency is currently unmet">
-              <Badge tone="danger">Blocked</Badge>
+        {/* Review-style info label: title, department and status on top. */}
+        <div className="org-review__info org-tdet__info">
+          <div className="org-review__info-head">
+            <div className="org-review__info-text">
+              <span className="org-review__etched">{full.task_code}</span>
+              <span className="org-tdet__title" title={full.task_name}>
+                {full.task_name}
+              </span>
+              <span className="org-tdet__context">
+                <DepartmentTag
+                  id={full.department_id}
+                  name={full.department_name}
+                  color={full.department_color}
+                  className="org-tdet__dept"
+                />
+                <button
+                  type="button"
+                  className="org-tdet__entity"
+                  title="Open entity in the Entities browser"
+                  onClick={() => navigate(`/entities?task=${full.id}`)}
+                >
+                  {full.entity_name}
+                </button>
+                {full.parent_entity_type && <Badge tone="accent">{full.parent_entity_type}</Badge>}
+              </span>
+            </div>
+            <div className="org-tdet__info-side">
+              <StatusChip status={full.status} />
+              {(full.product?.versions ?? []).length > 0 && (
+                <Button
+                  size="sm"
+                  variant="icon"
+                  aria-label="Download product (.zip)"
+                  title="Download the master (or latest) version as .zip"
+                  onClick={() => downloadUrl(apiClient.taskDownloadUrl(full.id, activeProjectUuid))}
+                >
+                  <Icon name="download" size="sm" />
+                </Button>
+              )}
+              {onClose && (
+                <Button size="sm" variant="icon" aria-label="Close task detail" onClick={onClose}>
+                  <Icon name="close" size="sm" />
+                </Button>
+              )}
+            </div>
+          </div>
+          <div className="org-review__meta">
+            <PriorityFlag priority={toPriorityLevel(full.priority)} />
+            <span className="org-review__meta-item" title="Complexity">
+              <Icon name="sliders" size="sm" />
+              <span className="org-review__mono">
+                {full.complexity_rating ? `${full.complexity_rating}/5` : '—'}
+              </span>
             </span>
-          )}
-          {savedNotice && <Badge tone="success">Saved</Badge>}
-          {onClose && (
-            <Button size="sm" variant="icon" aria-label="Close task detail" onClick={onClose}>
-              <Icon name="close" size="sm" />
-            </Button>
-          )}
+            <span className="org-review__meta-item" title="Planned start → finish">
+              <Icon name="calendar" size="sm" />
+              <span className={`org-review__mono${overdue ? ' org-tdet__fact-value--danger' : ''}`}>
+                {formatDisplayDate(full.ideal_start_date) || '—'} →{' '}
+                {formatDisplayDate(full.ideal_finish_date) || '—'}
+              </span>
+            </span>
+            {full.blocked_upstream && (
+              <span title="An upstream dependency is currently unmet">
+                <Badge tone="danger">Blocked</Badge>
+              </span>
+            )}
+            {myCaps.length > 0 && <CapacityBadgeList capacities={myCaps} />}
+            {savedNotice && <Badge tone="success">Saved</Badge>}
+          </div>
         </div>
 
-        <h2 className="org-tdet__title" title={full.task_name}>
-          {full.task_name}
-        </h2>
-
-        <div className="org-tdet__context">
-          <DepartmentTag
-            id={full.department_id}
-            name={full.department_name}
-            color={full.department_color}
-            className="org-tdet__dept"
-          />
-          <button
-            type="button"
-            className="org-tdet__entity"
-            title="Open entity in the Entities browser"
-            onClick={() => navigate(`/entities?task=${full.id}`)}
-          >
-            {full.entity_name}
-          </button>
-          {full.parent_entity_type && <Badge tone="accent">{full.parent_entity_type}</Badge>}
-        </div>
-
-        <div className="org-tdet__keyfacts">
-          <span className="org-tdet__fact">
-            <span className="org-tdet__fact-label">Planned</span>
-            <span
-              className={`org-tdet__fact-value${overdue ? ' org-tdet__fact-value--danger' : ''}`}
-            >
-              {formatDisplayDate(full.ideal_start_date) || '—'} →{' '}
-              {formatDisplayDate(full.ideal_finish_date) || '—'}
-            </span>
-          </span>
-          <span className="org-tdet__fact">
-            <span className="org-tdet__fact-label">Time</span>
-            <span className="org-tdet__fact-value">
-              {full.logged_hours ?? 0}h / {full.bid_hours ?? 0}h
-            </span>
-          </span>
-          {myCaps.length > 0 && (
-            <span className="org-tdet__fact">
-              <span className="org-tdet__fact-label">You are</span>
-              <CapacityBadgeList capacities={myCaps} />
-            </span>
-          )}
-        </div>
+        {canEditFields && (
+          <div className="org-tdet__levers">
+            <div className="org-review__priority">
+              <span className="org-review__etched">Priority</span>
+              <PrioritySegmented
+                size="sm"
+                ariaLabel="Task priority"
+                value={toPriorityLevel(full.priority)}
+                levels={['normal', 'high', 'critical']}
+                onChange={(p) =>
+                  void patchWithConflict({ priority: p === 'critical' ? 'stopper' : p })
+                }
+              />
+            </div>
+            <div className="org-review__priority">
+              <span className="org-review__etched">Complexity</span>
+              <SegmentedControl<string>
+                size="sm"
+                ariaLabel="Task complexity"
+                value={full.complexity_rating ? String(full.complexity_rating) : 'none'}
+                onChange={(val) =>
+                  void patchWithConflict({
+                    complexity_rating: val === 'none' ? null : Number(val),
+                  })
+                }
+                options={COMPLEXITY_OPTIONS}
+              />
+            </div>
+          </div>
+        )}
 
         {conflictMsg && (
           <Banner severity="warning">
@@ -801,7 +858,7 @@ export function TaskDetail({
             className="org-tdet__switch-btn"
             onClick={() => setPanel('overview')}
           >
-            Summary · People · Schedule
+            {dock ? 'People · Schedule' : 'Summary · People · Schedule'}
           </button>
           <button
             type="button"
@@ -844,7 +901,7 @@ export function TaskDetail({
                                     ? apiClient.userAvatarUrl(a.user_id, activeProjectUuid)
                                     : null
                                 }
-                                size="lg"
+                                size="sm"
                               />
                               <span className="org-tdet__person-text">
                                 <span className="org-tdet__person-name">{a.full_name}</span>
@@ -942,6 +999,8 @@ export function TaskDetail({
                   </Text>
                 </div>
 
+                {!dock && (
+                <>
                 <div className="org-tdet__grid2">
                   <Stack gap="1">
                     <Text size="sm" variant="muted">
@@ -1064,9 +1123,12 @@ export function TaskDetail({
                     </div>
                   </ContextMenu>
                 ))}
+                </>
+                )}
               </Stack>
             </section>
 
+            {!dock && (
             <section className="org-tdet__block">
               <h3 className="org-tdet__block-title">Summary</h3>
               <Stack gap="2">
@@ -1226,6 +1288,7 @@ export function TaskDetail({
                 </Stack>
               </Stack>
             </section>
+            )}
           </div>
         ) : (
           <>
@@ -1402,12 +1465,27 @@ export function TaskDetail({
                           <Badge tone="success">approved</Badge>
                         )}
                       </Inline>
-                      <Button
-                        size="sm"
-                        onClick={() => handleOpenViewer(ver.files?.[0]?.id ?? null)}
-                      >
-                        Open in viewer
-                      </Button>
+                      <Inline gap="1">
+                        <Button
+                          size="sm"
+                          onClick={() => handleOpenViewer(ver.files?.[0]?.id ?? null)}
+                        >
+                          Open in viewer
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="icon"
+                          aria-label={`Download ${ver.label} (.zip)`}
+                          title={`Download ${ver.label} (.zip)`}
+                          onClick={() =>
+                            downloadUrl(
+                              apiClient.productVersionDownloadUrl(full.id, ver.id, activeProjectUuid),
+                            )
+                          }
+                        >
+                          <Icon name="download" size="sm" />
+                        </Button>
+                      </Inline>
                     </div>
                   ))
                 )}
@@ -1424,7 +1502,7 @@ export function TaskDetail({
                 version={latestVersionLabel}
                 submitter={submitter}
                 onPriorityChange={
-                  canEditFields
+                  canEditFields && !dock
                     ? (p: PriorityLevel) =>
                         void patchWithConflict({ priority: p === 'critical' ? 'stopper' : p })
                     : undefined

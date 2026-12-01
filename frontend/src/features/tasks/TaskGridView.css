@@ -234,3 +234,81 @@
     overflow: hidden;
   }
 }
+
+@layer components {
+  /* Priority cell: coloured flag + chevron, flag menu on click. */
+  .org-tgrid__prio-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+    height: var(--ctl-h-sm);
+    padding: 0 var(--space-1);
+    border: 1px solid transparent;
+    border-radius: var(--radius-xs);
+    background: transparent;
+    color: var(--text-muted);
+    cursor: pointer;
+  }
+
+  .org-tgrid__prio-btn:hover,
+  .org-tgrid__prio-btn[data-state='open'] {
+    border-color: var(--border);
+    background: var(--bg-raised);
+    box-shadow: var(--sh-raised);
+  }
+
+  .org-tgrid__prio-menu {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .org-tgrid__prio-item {
+    display: flex;
+    align-items: center;
+    min-height: var(--min-hit);
+    padding: 0 var(--space-3);
+    border: 0;
+    background: transparent;
+    color: var(--text);
+    cursor: pointer;
+  }
+
+  .org-tgrid__prio-item:hover,
+  .org-tgrid__prio-item:focus-visible {
+    background: var(--surface-hover);
+    outline: none;
+  }
+
+  .org-tgrid__prio-item[data-active='true'] {
+    background: var(--accent-soft);
+  }
+
+  /* People cells: avatar + full name */
+  .org-tgrid__people {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+    min-width: 0;
+    overflow: hidden;
+  }
+
+  .org-tgrid__person {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+    min-width: 0;
+  }
+
+  .org-tgrid__person-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .org-tgrid__person-more {
+    flex-shrink: 0;
+    font-family: var(--font-mono);
+    font-size: var(--font-size-label);
+    color: var(--text-muted);
+  }
+}

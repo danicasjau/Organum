@@ -27,6 +27,7 @@ import { useProjectStore } from '../project/projectStore';
 import { TaskUnreadDot } from '../reviews/TaskUnreadDot';
 import { ConfirmTrashDialog, PromptNameDialog } from './EntityDialogs';
 import { useInspectPopupStore } from '../viewer/inspectPopupStore';
+import { downloadUrl } from '../../lib/download';
 import './DeptTaskColumn.css';
 
 export function DeptTaskColumn({
@@ -164,20 +165,23 @@ export function DeptTaskColumn({
                     <span className="org-dtcol__label">
                       <DepartmentTag id={ed.department_id} name={ed.name} variant="text" />
                     </span>
-                    <Text size="sm" variant="muted">
-                      {(ed.tasks ?? []).length}
-                    </Text>
-                    <Button
-                      variant="icon"
-                      size="sm"
+                    <span className="org-dtcol__count">
+                      <Text size="sm" variant="muted">
+                        {(ed.tasks ?? []).length}
+                      </Text>
+                    </span>
+                    <button
+                      type="button"
+                      className="org-dtcol__add"
                       aria-label={`New task in ${ed.name}`}
+                      title={`New task in ${ed.name}`}
                       onClick={(e) => {
                         e.stopPropagation();
                         setNewTaskForEd(ed);
                       }}
                     >
                       <Icon name="plus" size="sm" />
-                    </Button>
+                    </button>
                   </div>
                 </ContextMenu>
 
@@ -192,6 +196,13 @@ export function DeptTaskColumn({
                             id: 'show',
                             label: 'Show Task…',
                             onSelect: () => showTask(task.id),
+                          },
+                          {
+                            id: 'download',
+                            label: 'Download product (.zip)',
+                            disabled: !task.product || (task.product.versions ?? []).length === 0,
+                            onSelect: () =>
+                              downloadUrl(apiClient.taskDownloadUrl(task.id, activeProjectUuid)),
                           },
                           { id: 'sep-show', label: '', separator: true },
                           {
@@ -239,9 +250,11 @@ export function DeptTaskColumn({
                               size="sm"
                             />
                           ))}
-                          <Text size="sm" variant="muted">
-                            {task.product?.versions?.length ?? 0}v
-                          </Text>
+                          <span className="org-dtcol__vcount">
+                            <Text size="sm" variant="muted">
+                              {task.product?.versions?.length ?? 0}v
+                            </Text>
+                          </span>
                         </button>
                       </ContextMenu>
                     );

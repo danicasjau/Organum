@@ -21,6 +21,7 @@ import {
 } from '../../../lib/api/client';
 import { useProjectStore } from '../../project/projectStore';
 import { AnnotationLayer2D } from '../AnnotationLayer2D';
+import { useZoomTool } from './useZoomTool';
 import {
   useViewerStore,
   type AnnotationTool,
@@ -456,8 +457,10 @@ export function UdimMosaicViewer({
     if (!rect) return;
     const factor = e.deltaY < 0 ? 1.15 : 1 / 1.15;
     const nextZoom = Math.max(0.05, Math.min(64.0, effectiveZoom * factor));
-    const sx = e.clientX - rect.left;
-    const sy = e.clientY - rect.top;
+    zoomAt(e.clientX - rect.left, e.clientY - rect.top, nextZoom);
+  };
+
+  function zoomAt(sx: number, sy: number, nextZoom: number) {
     const curCell = effectiveZoom * BASE_UV_CELL_PX;
     const nextCell = nextZoom * BASE_UV_CELL_PX;
     const u = (sx - gridLeft) / curCell;
@@ -467,11 +470,20 @@ export function UdimMosaicViewer({
     const nextPanX = nextGridLeft - viewportSize.width / 2 + (gridCols * nextCell) / 2;
     const nextPanY = nextGridBottom - viewportSize.height / 2 - (gridRows * nextCell) / 2;
     onUpdateState({ zoom: nextZoom, panX: nextPanX, panY: nextPanY });
-  };
+  }
 
   const isPanMode = activeTool === 'pan' || spaceHeld;
+  const isZoomMode = activeTool === 'zoom' && !spaceHeld;
+  const zoomTool = useZoomTool({
+    active: isZoomMode,
+    zoom: effectiveZoom,
+    min: 0.05,
+    max: 64,
+    zoomAt,
+  });
 
   const handlePointerDown = (e: PointerEvent<HTMLDivElement>) => {
+    if (zoomTool.onPointerDown(e)) return;
     if (e.button === 1 || (e.button === 0 && isPanMode)) {
       panDragRef.current = {
         x: e.clientX,
@@ -484,6 +496,7 @@ export function UdimMosaicViewer({
   };
 
   const handlePointerMove = (e: PointerEvent<HTMLDivElement>) => {
+    if (zoomTool.onPointerMove(e)) return;
     if (panDragRef.current) {
       onUpdateState({
         panX: panDragRef.current.startPanX + (e.clientX - panDragRef.current.x),
@@ -495,6 +508,7 @@ export function UdimMosaicViewer({
   };
 
   const handlePointerUp = (e: PointerEvent<HTMLDivElement>) => {
+    if (zoomTool.onPointerUp(e)) return;
     panDragRef.current = null;
     if (e.currentTarget.hasPointerCapture(e.pointerId)) {
       e.currentTarget.releasePointerCapture(e.pointerId);
@@ -506,6 +520,7 @@ export function UdimMosaicViewer({
       ref={containerRef}
       data-ui="udim-mosaic-viewer"
       data-tool={isPanMode ? 'pan' : activeTool}
+      onPointerCancel={handlePointerUp}
       data-bg={viewportBg}
       className="org-udimview"
       onWheel={handleWheel}
@@ -524,7 +539,7 @@ export function UdimMosaicViewer({
         zoom={cellPx}
         viewportWidth={viewportSize.width}
         viewportHeight={viewportSize.height}
-        interactive={!isPanMode}
+        interactive={!isPanMode && !isZoomMode}
         noteDraft={noteDraft}
         onNoteDraftChange={onNoteDraftChange}
         coordSpace="uv"

@@ -75,5 +75,13 @@
     background: var(--surface-window);
     z-index: var(--z-local-4);
   }
-}
 
+  .org-videoview__stage {
+    touch-action: none;
+  }
+
+  .org-videoview__stage[data-tool='zoom'],
+  .org-videoview__stage[data-tool='zoom']:active {
+    cursor: zoom-in;
+  }
+}

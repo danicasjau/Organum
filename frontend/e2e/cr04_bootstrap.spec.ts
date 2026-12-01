@@ -204,7 +204,7 @@ test('gantt: draft edits, collision push, selection, milestones, versions', asyn
   await api(page, 'PUT', `/tasks/${c}/dependencies`, { dependencies: [{ upstream_task_id: b }] });
 
   await page.goto('/tasks');
-  await page.getByRole('tab', { name: 'Gantt' }).click();
+  await page.getByRole('complementary', { name: 'Task views' }).getByRole('button', { name: /^Gantt/ }).click();
   const gantt = page.locator('[data-ui="gantt-view"]');
   const bar = (id: string) => gantt.locator(`[data-gantt-bar="${id}"]`);
   await expect(bar(a)).toBeVisible({ timeout: 10000 });
@@ -261,7 +261,8 @@ test('gantt: draft edits, collision push, selection, milestones, versions', asyn
   await expect(draftBar).toContainText('DRAFT: 2 changes');
 
   // Deliver date (yellow rhombus) into the draft.
-  await gantt.getByRole('button', { name: '+ Milestone' }).click();
+  await gantt.getByRole('button', { name: 'Add task or milestone' }).click();
+  await page.getByRole('menuitem', { name: 'Milestone' }).click();
   const form = page.locator('[data-ui="milestone-form"]');
   await form.getByLabel('Milestone name').fill('Edit lock');
   await form.getByRole('combobox', { name: 'Milestone kind' }).click();
@@ -308,7 +309,7 @@ test('gantt: draft edits, collision push, selection, milestones, versions', asyn
   await expect(panel.getByRole('listitem').filter({ hasText: 'S0002' })).toContainText('current');
   await s1.getByRole('button', { name: 'Star S0001 as baseline' }).click();
   await expect(s1).toContainText('baseline');
-  await s1.getByRole('button', { name: 'Jump to this version' }).click();
+  await s1.getByRole('button', { name: /^Jump to S/ }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Load as draft' }).click();
   await expect(draftBar).toContainText('DRAFT: 1 change');
   await expect(bar(d)).toHaveAttribute('data-draft', 'true');
