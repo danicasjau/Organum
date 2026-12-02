@@ -167,7 +167,7 @@ test.describe('CR04 §3 Confo', () => {
       await view.getByLabel('Search grid rows').fill('dolly');
       const [csv] = await Promise.all([
         page.waitForEvent('download'),
-        view.getByRole('button', { name: 'CSV' }).click(),
+        view.getByRole('button', { name: 'CSV', exact: true }).click(),
       ]);
       const csvText = readFileSync(await csv.path(), 'utf8');
       expect(csvText).toContain('Entity,Path,Type,E2E Camera,E2E Frames');

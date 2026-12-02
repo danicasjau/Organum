@@ -278,10 +278,18 @@ test('gantt: draft edits, collision push, selection, milestones, versions', asyn
   // Save as S0001 (comment required, differences listed).
   await draftBar.getByRole('button', { name: 'Save as new version…' }).click();
   const saveDlg = page.locator('[data-ui="schedule-save-dialog"]');
+  // Saving changes dates, so the app asks once whom to notify.
+  const applyVersion = async () => {
+    await saveDlg.getByRole('button', { name: 'Apply & save version' }).click();
+    await page
+      .getByRole('dialog', { name: 'Notify people?' })
+      .getByRole('button', { name: "Don't notify" })
+      .click();
+  };
   await expect(saveDlg.getByRole('table', { name: 'Schedule differences' })).toBeVisible();
   await expect(saveDlg.getByRole('button', { name: 'Apply & save version' })).toBeDisabled();
   await saveDlg.getByLabel('Version comment').fill('Shift A, add edit lock');
-  await saveDlg.getByRole('button', { name: 'Apply & save version' }).click();
+  await applyVersion();
   await expect(page.getByText('Saved schedule version S0001')).toBeVisible();
   await expect(draftBar).toContainText('No draft changes');
   const liveA2 = (await api(page, 'GET', `/tasks/${a}`)).body as { ideal_start_date: string };
@@ -296,7 +304,7 @@ test('gantt: draft edits, collision push, selection, milestones, versions', asyn
   await expect(draftBar).toContainText('DRAFT: 1 change');
   await draftBar.getByRole('button', { name: 'Save as new version…' }).click();
   await saveDlg.getByLabel('Version comment').fill('Nudge D');
-  await saveDlg.getByRole('button', { name: 'Apply & save version' }).click();
+  await applyVersion();
   await expect(page.getByText('Saved schedule version S0002')).toBeVisible();
 
   await gantt.getByRole('button', { name: 'Versions' }).click();
@@ -315,7 +323,7 @@ test('gantt: draft edits, collision push, selection, milestones, versions', asyn
   await page.getByRole('button', { name: 'Toggle theme' }).click();
   await draftBar.getByRole('button', { name: 'Save as new version…' }).click();
   await saveDlg.getByLabel('Version comment').fill('Back to S0001');
-  await saveDlg.getByRole('button', { name: 'Apply & save version' }).click();
+  await applyVersion();
   await expect(page.getByText('Saved schedule version S0003')).toBeVisible();
   await expect(panel.getByRole('listitem').filter({ hasText: 'S0003' })).toContainText('current');
   const liveD = (await api(page, 'GET', `/tasks/${d}`)).body as { ideal_start_date: string };

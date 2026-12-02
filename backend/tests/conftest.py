@@ -32,6 +32,19 @@ def attach_csrf_hook(client: AsyncClient) -> None:
     client.event_hooks["request"].append(_inject_csrf)
 
 
+async def create_first_admin(client: AsyncClient) -> None:
+    """First-run setup: the administrator exists before the first project, as on a fresh install."""
+    resp = await client.post(
+        "/api/v1/auth/setup",
+        json={
+            "username": "admin",
+            "display_name": "Administrator",
+            "password": TEST_ADMIN_PASSWORD,
+        },
+    )
+    assert resp.status_code == 204, resp.text
+
+
 async def login_client(
     client: AsyncClient,
     project_uuid: str,
