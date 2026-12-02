@@ -6,6 +6,7 @@ import {
   Banner,
   Button,
   Checkbox,
+  ConfirmDialog,
   Dialog,
   NumberField,
   Panel,
@@ -27,7 +28,13 @@ const ROLE_OPTIONS = Object.entries(ROLE_LABELS).map(([value, label]) => ({ valu
 
 function AccountDrawer({ row, onError }: { row: AccountRow; onError: (m: string) => void }) {
   const queryClient = useQueryClient();
+  const toast = useToast();
   const isSuper = useAuthStore((s) => s.auth?.is_super ?? false);
+  // Deleting a person is for Admin only, and never their own account.
+  const canDelete = useAuthStore(
+    (s) => s.auth?.user.role_name === 'admin' && s.auth.account_id !== row.id,
+  );
+  const [deleting, setDeleting] = useState(false);
   const { data: studios = [] } = useQuery({ queryKey: ['studios'], queryFn: () => v04.studios() });
   const { data: cards = [] } = useProjectCards();
   const [draft, setDraft] = useState({
@@ -152,7 +159,44 @@ function AccountDrawer({ row, onError }: { row: AccountRow; onError: (m: string)
         >
           Reset password
         </Button>
+        {row.email && (
+          <Button
+            disabled={ro}
+            title={`Email ${row.email} a link to choose a password`}
+            onClick={() =>
+              void run(async () => {
+                await v04.sendWelcome(row.id);
+                toast.push('success', `Welcome email sent to ${row.email}`);
+              })
+            }
+          >
+            Send welcome email
+          </Button>
+        )}
+        {canDelete && (
+          <Button variant="danger" onClick={() => setDeleting(true)}>
+            Delete user…
+          </Button>
+        )}
       </div>
+      <ConfirmDialog
+        open={deleting}
+        onOpenChange={setDeleting}
+        title="Delete user"
+        confirmLabel="Delete user"
+        onConfirm={async () => {
+          await run(async () => {
+            await v04.deleteAccount(row.id);
+            toast.push('success', `Deleted ${row.username}`);
+          });
+        }}
+      >
+        <Text>
+          Delete <strong>{row.display_name}</strong> ({row.username})? They can no longer sign in
+          and leave every project. Their work (tasks, versions, comments) keeps their name. This
+          cannot be undone; to keep the account, untick Account active instead.
+        </Text>
+      </ConfirmDialog>
         </div>
       </Panel>
       <PersonPermissions row={row} />

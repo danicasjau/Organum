@@ -48,13 +48,23 @@ export interface AccountRow {
     project_uuid: string;
     title: string;
     role_override: string | null;
-    extra_permissions: Record<string, 'deny'>;
+    extra_permissions: Record<string, MemberRule>;
   }[];
   active_tasks: number;
   companies: string[];
   avatar_url: string | null;
   can_edit: boolean;
 }
+/** Per-person rule of a project: remove a capability, or let a minimum level through. */
+export type MemberRule = 'deny' | 'allow';
+/** Minimum levels (account power) of a project. */
+export type FloorRule = 'entity.create' | 'entity.modify' | 'task.modify';
+export interface EntityOptions {
+  types: string[];
+  /** Department ids each entity type starts with. */
+  presets: Record<string, string[]>;
+}
+
 export interface MemberRow {
   account_id: string;
   username: string;
@@ -63,7 +73,7 @@ export interface MemberRow {
   power: number;
   active: boolean;
   role_override: string | null;
-  extra_permissions: Record<string, 'deny'>;
+  extra_permissions: Record<string, MemberRule>;
 }
 export type AccessLevel = 'view' | 'comment' | 'edit' | 'hidden';
 export interface AccessRule {
@@ -89,7 +99,18 @@ export interface GlobalSettings {
     security?: 'starttls' | 'ssl' | 'none';
     has_password: boolean;
   };
+  mail?: MailRules;
 }
+/** Which emails are sent automatically (Admin, Settings > Email). */
+export interface MailRules {
+  welcome: boolean;
+  welcome_subject: string;
+  welcome_message: string;
+  notifications: boolean;
+  types: string[];
+  footer: string;
+}
+export type Language = 'en' | 'es' | 'ca' | 'fr' | 'de';
 export interface CapabilityMatrix {
   capabilities: string[];
   roles: Record<string, string[]>;
@@ -118,13 +139,16 @@ export interface CostScope {
 }
 export interface CostRequirement {
   id?: string;
-  kind: 'department' | 'entity';
+  kind: 'task' | 'department' | 'entity';
   target_id: string;
   target_name?: string;
   status: string;
   depends_on: string | null;
   met?: boolean;
+  state?: CostState;
 }
+/** Colour of a date: done (green), pending (red), blocked (orange), none (grey). */
+export type CostState = 'done' | 'pending' | 'blocked' | 'none';
 export interface CostDate {
   id?: string;
   label: string;
@@ -132,6 +156,7 @@ export interface CostDate {
   date: string;
   alert?: 'red' | 'yellow' | null;
   satisfied?: boolean;
+  state?: CostState;
   requirements: CostRequirement[];
 }
 export interface CostBinding {
@@ -250,7 +275,13 @@ export interface ImportReportRow {
 export interface CostTargets {
   departments: { id: string; name: string }[];
   entities: { id: string; name: string }[];
-  tasks: { id: string; name: string }[];
+  tasks: {
+    id: string;
+    name: string;
+    status?: string;
+    start?: string | null;
+    finish?: string | null;
+  }[];
   users: { id: string; name: string }[];
 }
 export interface SuperGroup {
@@ -411,11 +442,20 @@ export const v04 = {
   removeCover: (p: string) => send<void>('DELETE', `${D}/projects/${q(p)}/cover`),
   putProjectStudios: (p: string, rows: { studio_id: string; share_pct: number }[]) =>
     send<ProjectStudio[]>('PUT', `${D}/projects/${q(p)}/studios`, rows),
+  entityOptions: (p: string) => apiFetch<EntityOptions>(`/api/v1/projects/${q(p)}/options/entities`),
+  putEntityOptions: (p: string, body: EntityOptions) =>
+    send<EntityOptions>('PUT', `/api/v1/projects/${q(p)}/options/entities`, body),
+  floors: (p: string) =>
+    apiFetch<{ floors: Record<FloorRule, number> }>(`/api/v1/projects/${q(p)}/options/floors`),
+  putFloors: (p: string, floors: Partial<Record<FloorRule, number>>) =>
+    send<{ floors: Record<FloorRule, number> }>('PUT', `/api/v1/projects/${q(p)}/options/floors`, {
+      floors,
+    }),
   members: (p: string) => apiFetch<MemberRow[]>(`${D}/projects/${q(p)}/members`),
   putMember: (
     p: string,
     a: string,
-    body: { role_override: string | null; extra_permissions: Record<string, 'deny'> },
+    body: { role_override: string | null; extra_permissions: Record<string, MemberRule> },
   ) => send<void>('PUT', `${D}/projects/${q(p)}/members/${q(a)}`, body),
   removeMember: (p: string, a: string) =>
     send<void>('DELETE', `${D}/projects/${q(p)}/members/${q(a)}`),
@@ -434,6 +474,8 @@ export const v04 = {
     send<AccountRow>('POST', `${D}/accounts`, body),
   patchAccount: (id: string, body: Record<string, unknown>) =>
     send<AccountRow>('PATCH', `${D}/accounts/${q(id)}`, body),
+  deleteAccount: (id: string) => send<void>('DELETE', `${D}/accounts/${q(id)}`),
+  sendWelcome: (id: string) => send<void>('POST', `${D}/accounts/${q(id)}/welcome`),
   resetAccount: (id: string) =>
     send<{ temporary_password: string }>('POST', `${D}/accounts/${q(id)}/reset-password`, {}),
   folders: (p: string) => apiFetch<FolderRow[]>(`${D}/projects/${q(p)}/folders`),
@@ -458,7 +500,12 @@ export const v04 = {
     send<GlobalSettings>('PUT', `${D}/settings`, { power_drag_dates }),
   putSmtp: (body: Record<string, unknown>) =>
     send<GlobalSettings>('PUT', `${D}/settings/smtp`, body),
-  testSmtp: (to: string) => send<void>('POST', `${D}/settings/smtp/test`, { to }),
+  testSmtp: (to: string, kind: 'test' | 'welcome' = 'test') =>
+    send<void>('POST', `${D}/settings/smtp/test`, { to, kind }),
+  putMailRules: (body: MailRules) => send<GlobalSettings>('PUT', `${D}/settings/mail`, body),
+  language: () => apiFetch<{ language: Language | null }>(`${D}/me/language`),
+  putLanguage: (language: Language) =>
+    send<{ language: Language }>('PUT', `${D}/me/language`, { language }),
   defaultDepartments: () => apiFetch<string[]>(`${D}/defaults/departments`),
   putDefaultDepartments: (names: string[]) =>
     send<string[]>('PUT', `${D}/defaults/departments`, names),

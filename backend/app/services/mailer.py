@@ -1,4 +1,4 @@
-"""SMTP delivery: password reset, share invitations and share expiry warnings only."""
+"""SMTP delivery (any server, Gmail included): plain text plus an optional HTML part."""
 
 from __future__ import annotations
 
@@ -47,12 +47,14 @@ def _clean(value: str) -> str:
     return " ".join(value.split())
 
 
-def _send(cfg: SmtpConfig, to: str, subject: str, body: str) -> None:
+def _send(cfg: SmtpConfig, to: str, subject: str, body: str, html: str | None = None) -> None:
     msg = EmailMessage()
     msg["From"] = _clean(cfg.sender)
     msg["To"] = _clean(to)
     msg["Subject"] = _clean(subject)
     msg.set_content(body)
+    if html:
+        msg.add_alternative(html, subtype="html")
     ctx = ssl.create_default_context()
     server: smtplib.SMTP
     if cfg.security == "ssl":
@@ -67,15 +69,19 @@ def _send(cfg: SmtpConfig, to: str, subject: str, body: str) -> None:
         server.send_message(msg)
 
 
-async def send(cfg: SmtpConfig, to: str, subject: str, body: str) -> None:
+async def send(
+    cfg: SmtpConfig, to: str, subject: str, body: str, html: str | None = None
+) -> None:
     try:
-        await asyncio.to_thread(_send, cfg, to, subject, body)
+        await asyncio.to_thread(_send, cfg, to, subject, body, html)
     except (OSError, smtplib.SMTPException) as exc:
         raise AppError("smtp_failed", f"Email was not sent: {exc}", status_code=502) from exc
 
 
-async def send_quietly(cfg: SmtpConfig, to: str, subject: str, body: str) -> None:
+async def send_quietly(
+    cfg: SmtpConfig, to: str, subject: str, body: str, html: str | None = None
+) -> None:
     try:
-        await send(cfg, to, subject, body)
+        await send(cfg, to, subject, body, html)
     except AppError as exc:
         log.warning("email delivery failed: %s", exc)

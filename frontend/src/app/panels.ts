@@ -1,7 +1,12 @@
 /** Global facts about the signed-in person (the server enforces all of them). */
 export interface PanelViewer {
   isClient: boolean;
+  isSuper?: boolean;
+  capabilities?: ReadonlyArray<string>;
 }
+
+const hasCap = (who: PanelViewer, key: string) =>
+  !who.isClient && (Boolean(who.isSuper) || (who.capabilities ?? []).includes(key));
 
 export interface RegisteredPanel {
   id: string;
@@ -46,6 +51,21 @@ registerPanel({
   route: '/tasks',
   matches: ['/tasks'],
   visibleFor: (perms) => granted(perms, 'task.view'),
+});
+// Cost of the selected project, and its review links (they used to be in Settings).
+registerPanel({
+  id: 'cost',
+  label: 'COST',
+  route: '/cost',
+  matches: ['/cost'],
+  visibleFor: (_perms, who) => hasCap(who, 'cost.view'),
+});
+registerPanel({
+  id: 'share',
+  label: 'REVIEW LINKS',
+  route: '/share',
+  matches: ['/share'],
+  visibleFor: (_perms, who) => hasCap(who, 'share.create'),
 });
 registerPanel({
   id: 'settings',

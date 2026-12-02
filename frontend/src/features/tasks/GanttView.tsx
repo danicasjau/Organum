@@ -131,6 +131,79 @@ interface DragPreviewState {
   hoverGroupKey: string | null;
 }
 
+interface BarChange {
+  kind: 'moved' | 'resized';
+  before: { start: string; finish: string };
+  /** Days added by a resize, drawn in their own colour. */
+  segments: { side: 'start' | 'end'; from: string; to: string }[];
+}
+
+/** How the shown dates differ from the published ones (null when they do not). */
+export function barChange(
+  published: { start: string | null; finish: string | null } | undefined,
+  start: string | null | undefined,
+  finish: string | null | undefined,
+): BarChange | null {
+  const bs = published?.start ?? null;
+  const bf = published?.finish ?? published?.start ?? null;
+  if (!bs || !bf || !start || !finish || (bs === start && bf === finish)) return null;
+  const before = { start: bs, finish: bf };
+  if (diffDays(bs, bf) === diffDays(start, finish)) return { kind: 'moved', before, segments: [] };
+  const segments: BarChange['segments'] = [];
+  if (start < bs) {
+    const to = addDays(bs, -1);
+    segments.push({ side: 'start', from: start, to: to < finish ? to : finish });
+  }
+  if (finish > bf) {
+    const from = addDays(bf, 1);
+    segments.push({ side: 'end', from: from > start ? from : start, to: finish });
+  }
+  return { kind: 'resized', before, segments };
+}
+
+/** Where the bar is in the published version (dashed outline). */
+function PublishedOutline({
+  start,
+  finish,
+  startIso,
+  dayPx,
+}: {
+  start: string;
+  finish: string;
+  startIso: string;
+  dayPx: number;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  useCssVarRef(ref, '--gantt-bar-x', `${diffDays(startIso, start) * dayPx}px`);
+  useCssVarRef(ref, '--gantt-bar-w', `${Math.max(dayPx, (diffDays(start, finish) + 1) * dayPx)}px`);
+  return (
+    <div
+      ref={ref}
+      className="org-gantt__published"
+      aria-hidden="true"
+      title={`Published: ${start} → ${finish}`}
+    />
+  );
+}
+
+/** Days a resize added to the bar, in the colour of changes. */
+function AddedPart({
+  from,
+  to,
+  barStart,
+  dayPx,
+}: {
+  from: string;
+  to: string;
+  barStart: string;
+  dayPx: number;
+}) {
+  const ref = useRef<HTMLSpanElement>(null);
+  useCssVarRef(ref, '--gantt-ext-x', `${diffDays(barStart, from) * dayPx}px`);
+  useCssVarRef(ref, '--gantt-ext-w', `${(diffDays(from, to) + 1) * dayPx}px`);
+  return <span ref={ref} className="org-gantt__added" aria-hidden="true" data-gantt-added="" />;
+}
+
 interface PendingReassign {
   task: TaskListItemOut;
   targetType: 'user' | 'company';
@@ -300,8 +373,11 @@ function TimelineTaskRow({
   onClearSelection,
   onBeginDrag,
   ghost,
+  published,
 }: {
   ghost?: GhostDates;
+  /** Dates of the published version: a bar whose draft or dragged dates differ is coloured. */
+  published?: { start: string | null; finish: string | null };
   row: GanttTaskRow;
   topPx: number;
   startIso: string;
@@ -353,6 +429,7 @@ function TimelineTaskRow({
   const idealX = startDate ? diffDays(startIso, startDate) * dayPx : 0;
   const idealW =
     startDate && finishDate ? Math.max(dayPx, (diffDays(startDate, finishDate) + 1) * dayPx) : 0;
+  const change = barChange(published, startDate, finishDate);
   const progressPct =
     task.bid_hours && task.bid_hours > 0
       ? Math.min(100, Math.round((task.logged_hours / task.bid_hours) * 100))
@@ -389,6 +466,14 @@ function TimelineTaskRow({
           title={`Compared version: ${ghostStart} → ${ghostFinish ?? ghostStart}`}
         />
       )}
+      {change && hasIdeal && (
+        <PublishedOutline
+          start={change.before.start}
+          finish={change.before.finish}
+          startIso={startIso}
+          dayPx={dayPx}
+        />
+      )}
       {hasIdeal ? (
         <div
           ref={idealBarRef}
@@ -402,7 +487,12 @@ function TimelineTaskRow({
           data-linked={linked ? 'true' : undefined}
           data-draft={isDraft ? 'true' : undefined}
           data-pushed={pushed ? 'true' : undefined}
-          title={`${task.task_code}: ${startDate} → ${finishDate} (${task.status}, ${task.logged_hours}h / ${task.bid_hours ?? 0}h)`}
+          data-change={change?.kind}
+          title={`${task.task_code}: ${startDate} → ${finishDate} (${task.status}, ${task.logged_hours}h / ${task.bid_hours ?? 0}h)${
+            change
+              ? ` · ${change.kind === 'moved' ? 'moved' : 'resized'} from ${change.before.start} → ${change.before.finish}`
+              : ''
+          }`}
           onClick={(e) => {
             e.stopPropagation();
             onSelectTask(task.id);
@@ -427,6 +517,9 @@ function TimelineTaskRow({
             />
           )}
           <div ref={fillRef} className="org-gantt__bar-fill" />
+          {change?.segments.map((s) => (
+            <AddedPart key={s.side} from={s.from} to={s.to} barStart={startDate ?? ''} dayPx={dayPx} />
+          ))}
           {(violated || isDraft || pushed) && (
             <span className="org-gantt__bar-mark" aria-hidden="true">
               {violated ? '!' : '✎'}
@@ -518,6 +611,16 @@ export function GanttView({
     return { ...o, tasks: o.tasks.filter((t) => !hiddenGantt.hiddenRows.has(t.id)) };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [liveTasks, schedule.changes, hiddenGantt.count]);
+  const publishedDates = useMemo(
+    () =>
+      new Map(
+        liveTasks.map((t) => [
+          t.id,
+          { start: t.ideal_start_date ?? null, finish: t.ideal_finish_date ?? null },
+        ]),
+      ),
+    [liveTasks],
+  );
   const [showVersions, setShowVersions] = useState(false);
   const [vis, setVisState] = useState<Record<GanttVisKey, boolean>>(loadGanttVis);
   const setVis = (key: GanttVisKey, on: boolean) =>
@@ -1836,6 +1939,7 @@ export function GanttView({
                   onSelectTask={onSelectTask}
                   onBeginDrag={beginDrag}
                   ghost={ghosts[row.task.id]}
+                  published={publishedDates.get(row.task.id)}
                 />
               );
             })}

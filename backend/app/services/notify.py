@@ -7,12 +7,13 @@ point for email, Slack or mobile.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import re
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from typing import Any, Protocol
+from typing import Any, ClassVar, Protocol
 from uuid import UUID
 
 from sqlalchemy import event, inspect, select
@@ -76,7 +77,41 @@ class InAppChannel:
         )
 
 
-CHANNELS: list[Channel] = [InAppChannel()]
+class EmailChannel:
+    """Emails the notification types the Admin chose in Settings > Email (HTML + text)."""
+
+    _running: ClassVar[set[asyncio.Task[None]]] = set()
+
+    async def deliver(self, db: AsyncSession, account: Account, message: Message) -> None:
+        if not account.email:
+            return
+        from app.core.settings import get_settings
+        from app.services import mail_templates as mt
+        from app.services import mailer
+
+        rules = await mt.load_automations(db)
+        if not rules["notifications"] or message.type not in rules["types"]:
+            return
+        cfg = await mailer.load_config(db)
+        if cfg is None:
+            return
+        base = get_settings().public_url.rstrip("/")
+        link = f"{base}{message.link}" if message.link.startswith("/") else message.link
+        text = message.body or message.title
+        if message.actor:
+            text = f"{message.actor}: {text}"
+        plain, html = mt.render(
+            title=message.title, text=text, button="Open in ORGANUM", link=link,
+            footer=rules["footer"],
+        )
+        job = asyncio.create_task(
+            mailer.send_quietly(cfg, account.email, f"ORGANUM: {message.title}", plain, html)
+        )
+        self._running.add(job)
+        job.add_done_callback(self._running.discard)
+
+
+CHANNELS: list[Channel] = [InAppChannel(), EmailChannel()]
 
 
 async def _wants(db: AsyncSession, account: Account, message: Message) -> bool:

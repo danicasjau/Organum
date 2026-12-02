@@ -11,6 +11,7 @@ import { NotifyChoiceHost } from '../features/notifications/NotifyChoice';
 import { useProjectMode } from '../features/project/projectMode';
 import { movedTo } from '../features/settings/settingsSections';
 import { applyGui, themeInfo, useGui } from './guiPrefs';
+import { LanguageSync } from './LanguageSync';
 import { SettingsRouteBridge } from './SettingsRouteBridge';
 import './App.css';
 
@@ -65,6 +66,12 @@ const StudiosPage = lazy(() =>
 );
 const ExecutiveCostPage = lazy(() =>
   import('../features/main/ExecutiveCostPage').then((m) => ({ default: m.ExecutiveCostPage })),
+);
+const ProjectCostPage = lazy(() =>
+  import('../features/cost/ProjectCostPage').then((m) => ({ default: m.ProjectCostPage })),
+);
+const ProjectSharePage = lazy(() =>
+  import('../features/cost/ProjectCostPage').then((m) => ({ default: m.ProjectSharePage })),
 );
 const DocsPage = lazy(() =>
   import('../features/docs/DocsPage').then((m) => ({ default: m.DocsPage })),
@@ -165,6 +172,7 @@ export function App() {
       <TooltipProvider>
         <ToastProvider>
           <DepartmentColorSync />
+          <LanguageSync />
           <ReviewFeedbackSync />
           <PrefetchWorkspaces />
           <BrowserRouter>
@@ -191,15 +199,29 @@ export function App() {
                 <Route
                   path="/costs"
                   element={
-                    <RequireAuth need="super" anyProject>
+                    <RequireAuth need="cost.view" anyProject>
                       <ExecutiveCostPage theme={theme} onToggleTheme={toggleTheme} />
                     </RequireAuth>
                   }
                 />
                 <Route path="/project-settings" element={<Moved />} />
-                <Route path="/cost" element={<Moved />} />
+                <Route
+                  path="/cost"
+                  element={
+                    <RequireAuth need="cost.view">
+                      <ProjectCostPage theme={theme} onToggleTheme={toggleTheme} />
+                    </RequireAuth>
+                  }
+                />
                 <Route path="/super-cost" element={<Moved />} />
-                <Route path="/share" element={<Moved />} />
+                <Route
+                  path="/share"
+                  element={
+                    <RequireAuth need="share.create">
+                      <ProjectSharePage theme={theme} onToggleTheme={toggleTheme} />
+                    </RequireAuth>
+                  }
+                />
                 <Route
                   path="/notifications"
                   element={

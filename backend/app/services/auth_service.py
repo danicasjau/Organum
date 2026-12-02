@@ -177,6 +177,21 @@ def record_failed_login(
     return False
 
 
+def failed_logins(project_uuid: str, username: str, ip: str, lockout_minutes: int) -> int:
+    """Failed attempts inside the lockout window."""
+    key = (project_uuid, username.strip().lower(), ip)
+    start = datetime.now(UTC) - timedelta(minutes=lockout_minutes)
+    return sum(1 for ts in _FAILED_ATTEMPTS.get(key, []) if ts > start)
+
+
+def minutes_locked(project_uuid: str, username: str, ip: str) -> int:
+    """Whole minutes left of a lockout (at least 1), or 0 when not locked."""
+    until = _LOCKED_UNTIL.get((project_uuid, username.strip().lower(), ip))
+    if until is None or not is_locked_out(project_uuid, username, ip):
+        return 0
+    return max(1, -(-int((until - datetime.now(UTC)).total_seconds()) // 60))
+
+
 def clear_failed_logins(project_uuid: str, username: str, ip: str) -> None:
     key = (project_uuid, username.strip().lower(), ip)
     _FAILED_ATTEMPTS.pop(key, None)

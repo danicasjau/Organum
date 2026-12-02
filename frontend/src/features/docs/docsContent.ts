@@ -69,7 +69,7 @@ export const CHAPTERS: ReadonlyArray<DocChapter> = [
       {
         title: 'From left to right',
         points: [
-          'The large project name goes back to the projects window.',
+          'The ORGANUM symbol and the project name: pressing the name goes back to the projects window.',
           'Entities, Tasks and Settings are the parts of the project.',
           'The sun or moon changes between the dark and the white version of your theme.',
           'The bell opens the notifications and shows how many are unread.',
@@ -132,7 +132,10 @@ export const CHAPTERS: ReadonlyArray<DocChapter> = [
         title: 'Folders and entities',
         points: [
           'Double-click a folder to open it; the path above the list goes back.',
-          'Right-click to create an entity or a folder, promote a folder, or show it on the disk.',
+          'New entity (beside the search) creates one in the folder you are in. Right-click creates entities and folders too.',
+          'In New entity, pick the type from the list: its department preset is added, and departments can be added, removed or cleared.',
+          'Drag an entity onto a folder, or onto the path above the list, to move it. After you confirm, its folder and all its files move.',
+          'Creating and changing entities needs Lead level or the level set in Settings > Users & permissions > Minimum levels.',
           'Folder settings (right-click) changes the name, image, access and colour. The colour paints the background of the folder.',
           'Search by text, and filter by type, department or tag.',
           'Ctrl or Shift + click selects several entities, to link them together.',
@@ -141,7 +144,9 @@ export const CHAPTERS: ReadonlyArray<DocChapter> = [
       {
         title: 'Departments, tasks and versions',
         points: [
-          'Choose an entity to see its departments and tasks, then a task to see its versions and files.',
+          'Choose an entity to see its departments and tasks, then a task to see its versions and files. The task opens in the right panel, in place of the annotations; choosing a file shows the annotations again.',
+          'Add Department offers New department (opens Settings) and a quick field to create one and add it at once.',
+          'Right-click a version or file of a task and choose Submit for review.',
           'Publish files or the work scene as a new version, and star the master version.',
           'Share a version as a playlist for review, if your role allows it.',
           'Scene files open in their program. Programs are set in Settings > Programs & system.',
@@ -184,7 +189,7 @@ export const CHAPTERS: ReadonlyArray<DocChapter> = [
         title: 'Tool strip',
         points: [
           'Pan and zoom; rectangle and ellipse; free draw, closed shape, eraser and laser pointer.',
-          'Right-click the canvas to set the opacity, size and colour of the pen.',
+          'Right-click the canvas to set the opacity, size and colour of the pen. A click on the canvas closes it.',
           'Undo, redo, clear, show or hide annotations, and the frames an annotation belongs to.',
           'In 3D, draw on the surface or on a plane, or freeze the view to paint in 2D.',
         ],
@@ -247,7 +252,7 @@ export const CHAPTERS: ReadonlyArray<DocChapter> = [
         points: [
           'Filter by department, person, status and dates, and save the filters as a view.',
           'Choose, resize and sort the columns, edit in the cells and export to CSV.',
-          'Choose a task to open its panel on the right: status, dates, people, dependencies, hours and comments.',
+          'Choose a task to open its panel on the right: status, priority, complexity, people, dates, bid hours, description, reviews needed and dependencies (In and Out, each with its own add button). Changes are kept until you press Save.',
         ],
       },
       {

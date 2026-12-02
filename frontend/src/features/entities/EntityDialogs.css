@@ -10,10 +10,22 @@
     gap: var(--space-2);
   }
 
+  .org-edialog__depthead {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+  }
+
+  .org-edialog__depthead > .org-select {
+    width: 12em;
+  }
+
   .org-edialog__depts {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
     gap: var(--space-1);
+    min-height: calc(var(--ctl-h) + 2 * var(--space-2));
     padding: var(--space-2);
     border: 1px solid var(--border-dark);
     background: var(--surface-field);
@@ -40,5 +52,15 @@
     margin-left: var(--space-1);
     cursor: pointer;
   }
-}
 
+  .org-edialog__depts > .org-select {
+    width: 12em;
+  }
+
+  /* An entity dragged over a folder it can be moved to. */
+  .org-ecol__card[data-drop='true'],
+  .org-ecol__crumb[data-drop='true'] {
+    outline: var(--focus-w) dashed var(--zone-accent);
+    outline-offset: calc(-1 * var(--focus-w));
+  }
+}

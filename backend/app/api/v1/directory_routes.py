@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import io
 import secrets
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Annotated, Any, Literal
 from uuid import UUID
@@ -37,8 +38,9 @@ from app.models.scheduling import CompanyMember
 from app.models.user import Company, TaskAssignment, User
 from app.models.visibility import FolderSetting
 from app.services import identity_service as ids
-from app.services import mailer
+from app.services import mail_templates, mailer
 from app.services.auth_service import hash_password, validate_password
+from app.services.permission_floors import GATES
 from app.services.resolver import (
     CAPABILITIES,
     DEFAULT_CAPABILITIES,
@@ -117,7 +119,7 @@ class StudioShare(BaseModel):
 
 class MemberIn(BaseModel):
     role_override: str | None = None
-    extra_permissions: dict[str, Literal["deny"]] = {}
+    extra_permissions: dict[str, Literal["deny", "allow"]] = {}
 
 
 def _known_out(p: KnownProject, info: ProjectInfo | None, role: str, studios: list[Any]) -> Any:
@@ -365,8 +367,10 @@ async def put_member(
             raise AppError("invalid_role", "Not a valid project role", status_code=400)
         if ROLE_POWER[role] > ROLE_POWER.get(target.role, 0):
             raise forbid("A project role cannot exceed the person's global role")
-    if set(body.extra_permissions) - set(CAPABILITIES):
+    if set(body.extra_permissions) - set(CAPABILITIES) - set(GATES):
         raise AppError("invalid_capability", "Unknown capability", status_code=400)
+    if any(v == "allow" and k not in GATES for k, v in body.extra_permissions.items()):
+        raise AppError("invalid_capability", "Only minimum-level rules can be allowed", 400)
     member = await ids.get_member(db, project_uuid, account_id)
     if member is None:
         if not auth.is_super and await _shared_projects(db, auth, account_id) == 0:
@@ -742,6 +746,7 @@ async def create_account(body: AccountIn, auth: Auth, db: Db, registry: Registry
     await db.flush()
     for p in set(body.project_uuids):
         db.add(ProjectMember(project_uuid=p, account_id=a.id, extra_permissions={}))
+    welcome = await _welcome(db, a)
     await ids.audit(
         db,
         auth.account.id,
@@ -751,7 +756,91 @@ async def create_account(body: AccountIn, auth: Auth, db: Db, registry: Registry
         {"username": a.username, "role": a.role, "power": a.power},
     )
     await db.commit()
-    return (await _account_rows(db, registry, auth, a.id))[0]
+    if welcome is not None:
+        await mailer.send_quietly(*welcome)
+    row = (await _account_rows(db, registry, auth, a.id))[0]
+    row["welcome_sent"] = welcome is not None
+    return row
+
+
+_WELCOME_HOURS = 72
+
+
+async def _welcome(
+    db: AsyncSession, a: Account, *, force: bool = False
+) -> tuple[mailer.SmtpConfig, str, str, str, str] | None:
+    """Welcome email with a link to choose a password (valid 72 hours); None when it is off.
+
+    The password itself is never emailed.
+    """
+    from app.core.settings import get_settings
+
+    rules = await mail_templates.load_automations(db)
+    cfg = await mailer.load_config(db)
+    if cfg is None or not a.email or not (rules["welcome"] or force):
+        return None
+    token = secrets.token_urlsafe(32)
+    a.reset_token_hash = ids.hash_token(token)
+    a.reset_expires_at = datetime.now(UTC) + timedelta(hours=_WELCOME_HOURS)
+    link = f"{get_settings().public_url.rstrip('/')}/login?reset={token}"
+    values = {"name": a.display_name, "username": a.username}
+    plain, html = mail_templates.render(
+        title=mail_templates.fill(rules["welcome_subject"], **values),
+        text=mail_templates.fill(rules["welcome_message"], **values)
+        + f"\n\nThe button works for {_WELCOME_HOURS} hours.",
+        button="Choose my password",
+        link=link,
+        footer=rules["footer"],
+    )
+    subject = mail_templates.fill(rules["welcome_subject"], **values)
+    return cfg, a.email, subject, plain, html
+
+
+@router.post("/directory/accounts/{account_id}/welcome", status_code=204)
+async def send_welcome(account_id: UUID, auth: Auth, db: Db) -> Response:
+    """Send the welcome email again (for example after fixing the address)."""
+    auth.need("user.manage")
+    a = await _manageable(db, auth, account_id)
+    if not a.email:
+        raise AppError("no_email", "This person has no email address", status_code=400)
+    welcome = await _welcome(db, a, force=True)
+    if welcome is None:
+        raise AppError("smtp_missing", "Email is not configured", status_code=400)
+    await ids.audit(db, auth.account.id, "user.welcome_sent", "user", a.id)
+    await db.commit()
+    await mailer.send(*welcome)
+    return Response(status_code=204)
+
+
+@router.delete("/directory/accounts/{account_id}", status_code=204)
+async def delete_account(account_id: UUID, auth: Auth, db: Db) -> Response:
+    """Admin only. Work in the projects (tasks, versions, comments) keeps the username."""
+    _admin_only(auth)
+    if account_id == auth.account.id:
+        raise AppError("invalid_request", "You cannot delete your own account", status_code=400)
+    a = await db.get(Account, account_id)
+    if a is None:
+        raise NotFoundError("account", str(account_id))
+    if a.role == "admin":
+        admins = await db.scalar(
+            select(func.count()).where(Account.role == "admin", Account.active.is_(True))
+        )
+        if (admins or 0) <= 1:
+            raise AppError("last_admin", "The last Admin cannot be deleted", status_code=400)
+    from app.models.identity import AccountSession
+    from app.models.social import Notification, NotificationPref, ShareLink, Watcher
+
+    # Review links they created stay; they move to the Admin who deletes the account.
+    for link in (await db.execute(select(ShareLink).where(ShareLink.created_by == a.id))).scalars():
+        link.created_by = auth.account.id
+    for model in (Notification, NotificationPref, Watcher, AccountSession, ProjectMember):
+        await db.execute(delete(model).where(model.account_id == a.id))
+    await ids.audit(
+        db, auth.account.id, "user.deleted", "user", a.id, {"username": a.username, "role": a.role}
+    )
+    await db.delete(a)
+    await db.commit()
+    return Response(status_code=204)
 
 
 @router.patch("/directory/accounts/{account_id}")
@@ -1077,6 +1166,7 @@ class SmtpIn(BaseModel):
 
 class SmtpTest(BaseModel):
     to: str
+    kind: Literal["test", "welcome"] = "test"
 
 
 class GlobalSettingsIn(BaseModel):
@@ -1099,6 +1189,7 @@ async def get_global_settings(auth: Auth, db: Db) -> Any:
         raw = await ids.get_setting(db, mailer.SMTP_KEY) or {}
         out["smtp"] = {k: v for k, v in raw.items() if k != "password"}
         out["smtp"]["has_password"] = bool(raw.get("password"))
+        out["mail"] = await mail_templates.load_automations(db)
     return out
 
 
@@ -1138,8 +1229,70 @@ async def test_smtp(body: SmtpTest, auth: Auth, db: Db) -> Response:
     cfg = await mailer.load_config(db)
     if cfg is None:
         raise AppError("smtp_missing", "SMTP is not configured", status_code=400)
-    await mailer.send(cfg, body.to, "ORGANUM test email", "SMTP settings work.")
+    rules = await mail_templates.load_automations(db)
+    if body.kind == "welcome":
+        values = {"name": auth.account.display_name, "username": auth.account.username}
+        subject = mail_templates.fill(rules["welcome_subject"], **values)
+        plain, html = mail_templates.render(
+            title=subject,
+            text=mail_templates.fill(rules["welcome_message"], **values),
+            button="Choose my password",
+            link="https://example.invalid/preview",
+            footer=rules["footer"],
+        )
+        await mailer.send(cfg, body.to, f"[Preview] {subject}", plain, html)
+    else:
+        plain, html = mail_templates.render(
+            title="Test email", text="The email settings of ORGANUM work.", footer=rules["footer"]
+        )
+        await mailer.send(cfg, body.to, "ORGANUM test email", plain, html)
     return Response(status_code=204)
+
+
+class MailRulesIn(BaseModel):
+    welcome: bool = True
+    welcome_subject: str = Field(default="Welcome to ORGANUM", min_length=1, max_length=200)
+    welcome_message: str = Field(default="", max_length=5000)
+    notifications: bool = False
+    types: list[str] = []
+    footer: str = Field(default="", max_length=500)
+
+
+@router.put("/directory/settings/mail")
+async def put_mail_rules(body: MailRulesIn, auth: Auth, db: Db) -> Any:
+    from app.services.notify import EVENT_TYPES
+
+    _admin_only(auth)
+    value = body.model_dump()
+    value["types"] = [x for x in dict.fromkeys(body.types) if x in EVENT_TYPES]
+    if not value["welcome_message"].strip():
+        value["welcome_message"] = mail_templates.DEFAULT_WELCOME
+    await mail_templates.save_automations(db, value)
+    await ids.audit(db, auth.account.id, "settings.mail", "settings", "mail", value)
+    await db.commit()
+    return await get_global_settings(auth, db)
+
+
+# --- language of each person ------------------------------------------------------------------
+
+LANGUAGES = ("en", "es", "ca", "fr", "de")
+
+
+class LanguageIn(BaseModel):
+    language: Literal["en", "es", "ca", "fr", "de"]
+
+
+@router.get("/directory/me/language")
+async def get_language(auth: Auth, db: Db) -> Any:
+    value = await ids.get_setting(db, f"lang:{auth.account.id}")
+    return {"language": value if value in LANGUAGES else None}
+
+
+@router.put("/directory/me/language")
+async def put_language(body: LanguageIn, auth: Auth, db: Db) -> Any:
+    await ids.set_setting(db, f"lang:{auth.account.id}", body.language)
+    await db.commit()
+    return {"language": body.language}
 
 
 @router.get("/directory/capabilities")

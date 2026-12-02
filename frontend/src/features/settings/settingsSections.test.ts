@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { movedTo, resolveSection, SETTINGS_PANELS, visiblePanels, visibleSections, type SettingsViewer } from './settingsSections';
+import {
+  movedTo,
+  resolveSection,
+  SETTINGS_PANELS,
+  settingsSectionMovedTo,
+  visiblePanels,
+  visibleSections,
+  type SettingsViewer,
+} from './settingsSections';
 
 const artist: SettingsViewer = {
   isSuper: false,
@@ -16,10 +24,16 @@ describe('combined settings', () => {
     for (const id of ['accounts', 'studios', 'capabilities', 'email', 'general', 'cost', 'database']) {
       expect(shown).not.toContain(id);
     }
-    expect(shown).toEqual(expect.arrayContaining(['appearance', 'share']));
+    expect(shown).toContain('appearance');
   });
-  it('shows cost to producers, and only appearance to clients', () => {
-    expect(ids({ ...artist, capabilities: ['cost.view'] })).toContain('cost');
+  it('cost and review links left Settings for the topbar', () => {
+    expect(ids({ ...artist, isSuper: true })).not.toContain('cost');
+    expect(ids({ ...artist, isSuper: true })).not.toContain('share');
+    expect(settingsSectionMovedTo('cost', '?section=cost&tab=financing')).toBe(
+      '/cost?tab=financing',
+    );
+    expect(settingsSectionMovedTo('share', '')).toBe('/share');
+    expect(settingsSectionMovedTo('accounts', '')).toBeNull();
     expect(ids({ ...artist, isClient: true, capabilities: ['share.create'] })).toEqual(['appearance']);
   });
   it('the raw database is for Admin only, even for an Executive Producer', () => {
@@ -36,7 +50,7 @@ describe('combined settings', () => {
     expect(movedTo('/users', '')).toBe('/settings?section=accounts');
     expect(movedTo('/users', '?section=roles')).toBe('/settings?section=roles');
     expect(movedTo('/users', '?tab=departments')).toBe('/settings?section=departments');
-    expect(movedTo('/cost', '?tab=financing')).toBe('/settings?section=cost&tab=financing');
+    expect(movedTo('/cost', '?tab=financing')).toBeNull();
     expect(movedTo('/super-cost', '')).toBe('/costs');
     expect(movedTo('/entities', '')).toBeNull();
   });

@@ -1,14 +1,65 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRef } from 'react';
-import { Button, Checkbox, Panel, Select, Text, TextField, useToast } from '../../components/ui';
+import {
+  Button,
+  Checkbox,
+  Panel,
+  SegmentedControl,
+  Select,
+  Text,
+  TextField,
+  useToast,
+} from '../../components/ui';
 import { apiClient } from '../../lib/api/client';
-import { errorText, v04, type AccountRow } from '../../lib/api/v04';
+import {
+  errorText,
+  v04,
+  type AccountRow,
+  type FloorRule,
+  type MemberRule,
+} from '../../lib/api/v04';
 import { hasPerm, useAuthStore } from '../auth/authStore';
 import { ActivationPeriodsEditor } from '../people/ActivationPeriodsEditor';
 import { DepartmentMultiSelect } from '../people/DepartmentMultiSelect';
 import { WorkHoursEditor } from '../people/WorkHoursEditor';
 import { CAPS, RoleOverrideSelect } from '../project/MembersMatrix';
 import { useActiveProject } from '../project/projectMode';
+
+export const FLOOR_RULES: ReadonlyArray<[FloorRule, string]> = [
+  ['entity.create', 'Create entities'],
+  ['entity.modify', 'Modify entities'],
+  ['task.modify', 'Modify tasks'],
+];
+
+function FloorChoice({
+  label,
+  value,
+  disabled,
+  onChange,
+}: {
+  label: string;
+  value: MemberRule | undefined;
+  disabled: boolean;
+  onChange: (v: MemberRule | null) => void;
+}) {
+  return (
+    <>
+      <Text>{label}</Text>
+      <SegmentedControl
+        size="sm"
+        ariaLabel={label}
+        disabled={disabled}
+        value={value ?? 'role'}
+        onChange={(v) => onChange(v === 'role' ? null : (v as MemberRule))}
+        options={[
+          { value: 'role', label: 'By role and level', title: 'Role permission and minimum level' },
+          { value: 'allow', label: 'Allow' },
+          { value: 'deny', label: 'Deny' },
+        ]}
+      />
+    </>
+  );
+}
 
 /** What one person can do in the selected project. */
 export function PersonPermissions({ row }: { row: AccountRow }) {
@@ -17,7 +68,7 @@ export function PersonPermissions({ row }: { row: AccountRow }) {
   const card = useActiveProject();
   const member = row.projects.find((p) => p.project_uuid === card?.uuid);
   if (!card || !card.capabilities.includes('user.manage')) return null;
-  const put = async (role_override: string | null, extra_permissions: Record<string, 'deny'>) => {
+  const put = async (role_override: string | null, extra_permissions: Record<string, MemberRule>) => {
     try {
       await v04.putMember(card.uuid, row.id, { role_override, extra_permissions });
     } catch (err) {
@@ -36,6 +87,20 @@ export function PersonPermissions({ row }: { row: AccountRow }) {
             disabled={!row.can_edit}
             onChange={(role) => void put(role, member.extra_permissions)}
           />
+          {FLOOR_RULES.map(([rule, label]) => (
+            <FloorChoice
+              key={rule}
+              label={label}
+              value={member.extra_permissions[rule]}
+              disabled={!row.can_edit}
+              onChange={(choice) => {
+                const next = { ...member.extra_permissions };
+                if (choice) next[rule] = choice;
+                else delete next[rule];
+                void put(member.role_override, next);
+              }}
+            />
+          ))}
           <Text>Allowed</Text>
           <div className="org-xpage__bar">
             {CAPS.map((c) => (

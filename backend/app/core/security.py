@@ -35,6 +35,7 @@ from app.services.identity_service import (
     member_capabilities,
 )
 from app.services.launcher_service import is_loopback_client
+from app.services.permission_floors import apply_floors, load_floors
 from app.services.permissions import (
     WRITE_PERMISSION_KEYS,
     AuthContext,
@@ -153,6 +154,14 @@ async def build_auth_context(
         role, perms, caps, comp_depts, user_depts, my_caps = await load_user_permissions_bundle(
             db, user
         )
+        if not is_super(account.role):
+            apply_floors(
+                perms,
+                caps,
+                power=account.power,
+                floors=await load_floors(app_db, project_uuid),
+                overrides=dict(member.extra_permissions or {}) if member else {},
+            )
         capabilities = await member_capabilities(app_db, account, member)
         levels, hidden_folders = await load_entity_levels(
             db, app_db, project_uuid, account, role.name, capabilities

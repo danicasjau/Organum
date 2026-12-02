@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   Banner,
@@ -8,12 +8,13 @@ import {
   Dialog,
   Icon,
   Panel,
+  PasswordField,
   Stack,
   Text,
   TextField,
   Topbar,
 } from '../../components/ui';
-import { apiClient, type FsBrowseResponse } from '../../lib/api/client';
+import { ApiHttpError, apiClient, type FsBrowseResponse } from '../../lib/api/client';
 import { v04 } from '../../lib/api/v04';
 import { useAuthStore } from './authStore';
 import './AuthPages.css';
@@ -44,6 +45,11 @@ export function LoginPage({
   const [searchParams, setSearchParams] = useSearchParams();
   const resetToken = searchParams.get('reset');
   const [error, setError] = useState<string | null>(null);
+  /** Which field the last failed sign-in was about. */
+  const [badField, setBadField] = useState<'username' | 'password' | null>(null);
+  const [capsLock, setCapsLock] = useState(false);
+  const passwordRef = useRef<HTMLInputElement>(null);
+  const usernameRef = useRef<HTMLInputElement>(null);
   const [submitting, setSubmitting] = useState(false);
 
   const [projName, setProjName] = useState('');
@@ -83,6 +89,7 @@ export function LoginPage({
   const handleLogin = async (e: FormEvent) => {
     e.preventDefault();
     setError(null);
+    setBadField(null);
     clearNotice();
     setSubmitting(true);
     try {
@@ -92,11 +99,23 @@ export function LoginPage({
         navigate('/projects', { replace: true });
       }
     } catch (err) {
+      const code = err instanceof ApiHttpError ? err.code : '';
       setError(err instanceof Error ? err.message : 'Sign-in failed');
+      if (code === 'unknown_user') {
+        setBadField('username');
+        usernameRef.current?.select();
+      } else if (code === 'wrong_password') {
+        setBadField('password');
+        setPassword('');
+        passwordRef.current?.focus();
+      }
     } finally {
       setSubmitting(false);
     }
   };
+
+  const watchCaps = (e: KeyboardEvent<HTMLInputElement>) =>
+    setCapsLock(e.getModifierState('CapsLock'));
 
   const handleCreateInitialAccount = async (e: FormEvent) => {
     e.preventDefault();
@@ -369,8 +388,7 @@ export function LoginPage({
                   <Stack gap="2">
                     <label className="org-auth-field">
                       <Text size="sm" variant="muted">New password (at least 10 characters)</Text>
-                      <TextField
-                        type="password"
+                      <PasswordField
                         value={password}
                         onChange={(e) => setPassword(e.target.value)}
                         autoComplete="new-password"
@@ -391,23 +409,54 @@ export function LoginPage({
                     <label className="org-auth-field">
                       <Text size="sm" variant="muted">Username</Text>
                       <TextField
+                        ref={usernameRef}
                         value={username}
-                        onChange={(e) => setUsername(e.target.value)}
+                        onChange={(e) => {
+                          setUsername(e.target.value);
+                          if (badField === 'username') setBadField(null);
+                        }}
                         placeholder="username"
                         autoComplete="username"
+                        autoFocus
                         required
+                        aria-invalid={badField === 'username'}
+                        aria-describedby={badField === 'username' ? 'org-login-hint' : undefined}
+                        error={badField === 'username'}
                       />
+                      {badField === 'username' && (
+                        <Text size="sm" variant="danger" id="org-login-hint">
+                          No account with this username. Check the spelling.
+                        </Text>
+                      )}
                     </label>
                     <label className="org-auth-field">
                       <Text size="sm" variant="muted">Password</Text>
-                      <TextField
-                        type="password"
+                      <PasswordField
+                        ref={passwordRef}
                         value={password}
-                        onChange={(e) => setPassword(e.target.value)}
+                        onChange={(e) => {
+                          setPassword(e.target.value);
+                          if (badField === 'password') setBadField(null);
+                        }}
+                        onKeyUp={watchCaps}
+                        onKeyDown={watchCaps}
                         placeholder="••••••••••"
                         autoComplete="current-password"
                         required
+                        aria-invalid={badField === 'password'}
+                        aria-describedby={badField === 'password' ? 'org-login-hint' : undefined}
+                        error={badField === 'password'}
                       />
+                      {badField === 'password' && (
+                        <Text size="sm" variant="danger" id="org-login-hint">
+                          The password is not correct for this account.
+                        </Text>
+                      )}
+                      {capsLock && (
+                        <Text size="sm" variant="muted">
+                          Caps Lock is on.
+                        </Text>
+                      )}
                     </label>
                     <Checkbox label="Remember me" checked={remember} onChange={setRemember} />
                     <div className="org-auth-actions">
@@ -466,8 +515,7 @@ export function LoginPage({
             </label>
             <label className="org-auth-field">
               <Text size="sm" variant="muted">Password (at least 10 characters)</Text>
-              <TextField
-                type="password"
+              <PasswordField
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 autoComplete="new-password"
@@ -478,8 +526,7 @@ export function LoginPage({
             </label>
             <label className="org-auth-field">
               <Text size="sm" variant="muted">Confirm password</Text>
-              <TextField
-                type="password"
+              <PasswordField
                 value={confirmPassword}
                 onChange={(e) => setConfirmPassword(e.target.value)}
                 autoComplete="new-password"

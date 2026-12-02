@@ -15,12 +15,14 @@ import {
   type LauncherOut,
   type ProductVersionOut,
   type TaskOut,
+  type TransitionOptionOut,
 } from '../../lib/api/client';
 import { useAuthStore } from '../auth/authStore';
 import { useProjectStore } from '../project/projectStore';
 import { ShareDialog } from '../share/ShareDialog';
 import { ConfirmTrashDialog, OpenWithDialog, PublishDialog } from './EntityDialogs';
 import { downloadUrl } from '../../lib/download';
+import { TaskTransitionDialog } from '../tasks/TaskTransitionDialog';
 import './ProductsColumn.css';
 
 function iconForMedia(kind: string): IconName {
@@ -108,6 +110,51 @@ export function ProductsColumn({
     toast.push('success', 'Updated MASTER version and master.json');
   };
 
+  const [submitting, setSubmitting] = useState<{
+    option: TransitionOptionOut;
+    versionId: string;
+    versions: ProductVersionOut[];
+  } | null>(null);
+  const submitTransition = async (option: TransitionOptionOut, versionId: string, comment?: string | null) => {
+    if (!task) return;
+    await apiClient.transitionTask(
+      task.id,
+      { to: option.to, version_id: versionId, comment: comment ?? null },
+      activeProjectUuid,
+    );
+    await Promise.all([
+      refreshTree(),
+      queryClient.invalidateQueries({ queryKey: ['task', activeProjectUuid, task.id] }),
+      queryClient.invalidateQueries({ queryKey: ['review-queue', activeProjectUuid] }),
+    ]);
+    toast.push('success', `${task.name}: sent to review (${option.to})`);
+  };
+  /** Submits the task for review with this version, when its workflow allows it now. */
+  const submitForReview = async (versionId: string) => {
+    if (!task) return;
+    try {
+      const det = await apiClient.getTask(task.id, activeProjectUuid);
+      const option = (det.allowed_transitions ?? []).find((o) => o.to.startsWith('P_'));
+      if (!option) {
+        toast.push('warning', `${task.name} cannot be sent to review now (status ${det.status}).`);
+        return;
+      }
+      if (option.requires_comment) {
+        setSubmitting({ option, versionId, versions: (det.product?.versions ?? []) as ProductVersionOut[] });
+        return;
+      }
+      await submitTransition(option, versionId);
+    } catch (err) {
+      toast.push('danger', err instanceof Error ? err.message : 'Submit failed');
+    }
+  };
+  const submitItem = (versionId: string) => ({
+    id: 'submit',
+    label: 'Submit for review',
+    disabled: !task,
+    onSelect: () => void submitForReview(versionId),
+  });
+
   const handleDrop = (e: DragEvent<HTMLDivElement>) => {
     e.preventDefault();
     setDropActive(false);
@@ -150,6 +197,7 @@ export function ProductsColumn({
         key={`${keyPrefix}:${f.id}`}
         items={[
           { id: 'open', label: 'Open in Viewer', onSelect: () => onSelectFile(f) },
+          submitItem(versionId),
           f.is_sequence && task
             ? {
                 id: 'download',
@@ -261,6 +309,7 @@ export function ProductsColumn({
       >
         <ContextMenu
           items={[
+            submitItem(ver.id),
             ...(!isMaster
               ? [
                   {
@@ -493,6 +542,21 @@ export function ProductsColumn({
             activeProjectUuid,
           );
           toast.push('success', `Launched via ${res.method}`);
+        }}
+      />
+      <TaskTransitionDialog
+        open={submitting !== null}
+        onOpenChange={(o) => !o && setSubmitting(null)}
+        taskCode={task?.name ?? ''}
+        taskName={entity?.name ?? ''}
+        targetStatus={submitting?.option.to ?? ''}
+        actionLabel="Submit for review"
+        actedAsLabel=""
+        requiresComment
+        requiresVersion={false}
+        versions={submitting?.versions ?? []}
+        onSubmit={async ({ comment }) => {
+          if (submitting) await submitTransition(submitting.option, submitting.versionId, comment);
         }}
       />
     </div>

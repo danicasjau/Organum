@@ -101,7 +101,7 @@ test('combined settings: every section opens', async ({ page }) => {
       tabs++;
     }
   }
-  expect(tabs).toBe(27);
+  expect(tabs).toBe(29);
   await page.goto('/settings?section=members');
   await expect(page.getByText('Maya Chen')).toBeVisible();
   await page.screenshot(shot('settings-dark'));
@@ -453,4 +453,34 @@ test('users panel: account, permissions, departments and time of one person', as
   await expect(edit).toHaveAttribute('aria-checked', 'false');
   await toggle();
   await expect(edit).toHaveAttribute('aria-checked', 'true');
+});
+
+test('sign in: says which field is wrong, and shows the password on demand', async ({ page }) => {
+  await page.goto('/login');
+  const user = page.getByLabel('Username');
+  const pass = page.getByLabel('Password');
+  await user.fill('no_such_person');
+  await pass.fill('Whatever12345');
+  await page.getByRole('button', { name: 'Sign In' }).click();
+  await expect(page.getByText('No account with this username')).toBeVisible();
+  await expect(user).toHaveAttribute('aria-invalid', 'true');
+  await page.screenshot({ path: '../docs/screenshots/gui-login-unknown-dark.png' });
+
+  await user.fill('art_sam');
+  await pass.fill('WrongPassword1');
+  await page.getByRole('button', { name: 'Sign In' }).click();
+  await expect(page.getByText(/Incorrect password\. \d+ attempts? left/)).toBeVisible();
+  await expect(page.getByText('The password is not correct for this account.')).toBeVisible();
+  await expect(pass).toHaveValue('');
+  await expect(pass).toBeFocused();
+  await page.screenshot({ path: '../docs/screenshots/gui-login-password-dark.png' });
+
+  await pass.fill('DemoPass123!');
+  await expect(pass).toHaveAttribute('type', 'password');
+  await page.getByRole('button', { name: 'Show the characters' }).click();
+  await expect(pass).toHaveAttribute('type', 'text');
+  await page.getByRole('button', { name: 'Hide the characters' }).click();
+  await expect(pass).toHaveAttribute('type', 'password');
+  await page.getByRole('button', { name: 'Sign In' }).click();
+  await expect(page).toHaveURL(/\/projects/);
 });

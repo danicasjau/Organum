@@ -174,7 +174,7 @@
   /* Artists | Leads | Supervisors side by side on one row. */
   .org-tdet__people {
     display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(11em, 1fr));
     gap: var(--space-2);
   }
 
@@ -513,5 +513,68 @@
 
   .org-tdet__person .org-avatar {
     flex-shrink: 0;
+  }
+
+  .org-tdet__grid3 {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(9em, 1fr));
+    gap: var(--space-3);
+  }
+
+  .org-tdet__checks {
+    margin-top: var(--space-2);
+  }
+
+  /* Dependencies: what the task waits for, and what waits for it. */
+  .org-tdet__deps {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(13em, 1fr));
+    gap: var(--space-3);
+  }
+
+  .org-tdet__depcol {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+    min-width: 0;
+    padding: var(--space-2);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    background: var(--surface-window);
+  }
+
+  .org-tdet__depcol-head {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+  }
+
+  .org-tdet__savebar {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: var(--space-2);
+    padding: var(--space-2) var(--space-5);
+    border-top: 1px solid var(--border);
+    background: var(--surface-window);
+  }
+
+  .org-tdet__savebar[data-dirty='true'] {
+    border-top-color: var(--zone-accent);
+    box-shadow: inset 0 var(--border-w-strong) 0 var(--zone-accent);
+  }
+
+  /* Narrow side panel: the buttons go above the title instead of squeezing it. */
+  .org-tdet .org-review__info-head {
+    flex-wrap: wrap-reverse;
+    gap: var(--space-2);
+  }
+
+  .org-tdet .org-review__info-text {
+    flex: 1 1 14em;
+  }
+
+  .org-tdet .org-tdet__info-side {
+    margin-left: auto;
   }
 }

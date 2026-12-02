@@ -172,6 +172,11 @@
     --danger-soft: color-mix(in srgb, var(--st-rejected) 15%, transparent);
     --info: var(--st-review);
     --info-soft: color-mix(in srgb, var(--st-review) 15%, transparent);
+    /* Financing calendar: task done, pending, blocked by another task, no task. */
+    --cal-done: var(--st-approved);
+    --cal-pending: var(--st-rejected);
+    --cal-blocked: var(--zone-management);
+    --cal-none: var(--st-idle);
     --focus-ring: var(--zone-focus);
 
     --danger-text: var(--text-rejected);
@@ -425,12 +430,17 @@
      views never look alike. */
   [data-zone='main'],
   [data-theme='light'] [data-zone='project'],
-  [data-theme='paper'] [data-zone='project'] {
+  [data-theme='paper'] [data-zone='project'],
+  [data-theme='light'] [data-zone='cost'],
+  [data-theme='paper'] [data-zone='cost'] {
     --zone-accent: var(--zone-management);
     --zone-accent-hover: var(--zone-management-hover);
     --zone-accent-tint: var(--zone-management-tint);
   }
+  /* Cost of all projects (/costs): blue in dark, orange in light, unlike the rest of the main
+     panel. */
   [data-zone='project'],
+  [data-zone='cost'],
   [data-theme='light'] [data-zone='main'],
   [data-theme='paper'] [data-zone='main'] {
     --zone-accent: var(--zone-production);

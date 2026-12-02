@@ -35,13 +35,15 @@ from app.schemas.api import (
     StaleProjectOut,
 )
 from app.services import identity_service as ids
-from app.services import mailer
+from app.services import mail_templates, mailer
 from app.services.auth_service import (
     SESSION_COOKIE_NAME,
     clear_auth_cookies,
     clear_failed_logins,
+    failed_logins,
     hash_password,
     is_locked_out,
+    minutes_locked,
     parse_session_cookie,
     record_failed_login,
     set_auth_cookies,
@@ -55,7 +57,7 @@ from app.services.permissions import serialize_auth_payload
 global_auth_router = APIRouter(prefix="/auth", tags=["auth"])
 project_auth_router = APIRouter(prefix="/auth", tags=["auth"])
 
-_GENERIC = "Invalid credentials or account temporarily locked"
+_UNKNOWN = "There is no active account with this username"
 _ANY = "*"
 _ACCOUNT_WIDE_ATTEMPTS = 25
 
@@ -174,7 +176,13 @@ async def _login(
     username = payload.username.strip()
     if is_locked_out(_ANY, username, ip) or is_locked_out(_ANY, username, _ANY):
         verify_dummy_password(payload.password)
-        raise AppError("unauthorized", _GENERIC, status_code=401)
+        wait = max(minutes_locked(_ANY, username, ip), minutes_locked(_ANY, username, _ANY))
+        raise AppError(
+            "account_locked",
+            f"Account locked after too many failed attempts. Try again in {wait} min.",
+            status_code=401,
+            details={"minutes": wait},
+        )
     if project_uuid is not None:
         await registry.get_project(project_uuid, app_db)
 
@@ -182,6 +190,7 @@ async def _login(
         await app_db.execute(select(Account).where(Account.username == username))
     ).scalar_one_or_none()
     ok = False
+    no_access = False
     if account is None or not account.active:
         verify_dummy_password(payload.password)
     else:
@@ -189,6 +198,7 @@ async def _login(
         if ok and project_uuid is not None:
             # Not a member looks exactly like a wrong password.
             ok = await ids.can_access_project(app_db, account, project_uuid)
+            no_access = not ok
     if not ok or account is None:
         locked = record_failed_login(
             _ANY,
@@ -217,7 +227,29 @@ async def _login(
         await _audit_local(
             app_db, registry, project_uuid, "auth.login_failed", username, ip, {"locked": locked}
         )
-        raise AppError("unauthorized", _GENERIC, status_code=401)
+        # Which field is wrong is said on purpose: the sign-in page tells people what to fix.
+        if account is None or not account.active:
+            raise AppError("unknown_user", _UNKNOWN, status_code=401)
+        if no_access:
+            raise AppError("no_access", "This account cannot open that project", status_code=401)
+        if locked:
+            raise AppError(
+                "account_locked",
+                "Account locked after too many failed attempts. Try again in "
+                f"{settings.lockout_minutes} min.",
+                status_code=401,
+                details={"minutes": settings.lockout_minutes},
+            )
+        left = settings.lockout_max_attempts - failed_logins(
+            _ANY, username, ip, settings.lockout_minutes
+        )
+        raise AppError(
+            "wrong_password",
+            f"Incorrect password. {left} attempt{'s' if left != 1 else ''} left before a "
+            f"{settings.lockout_minutes}-minute lock.",
+            status_code=401,
+            details={"attempts_left": left},
+        )
 
     clear_failed_logins(_ANY, username, ip)
     clear_failed_logins(_ANY, username, _ANY)
@@ -549,13 +581,15 @@ async def forgot_password(
         await app_db.commit()
         # The link base comes from settings, never from the Host header.
         link = f"{settings.public_url.rstrip('/')}/login?reset={token}"
-        background.add_task(
-            mailer.send_quietly,
-            smtp,
-            account.email,
-            "ORGANUM password reset",
-            f"Use this link within one hour to set a new password:\n\n{link}\n\n"
+        plain, html = mail_templates.render(
+            title="Password reset",
+            text="Use the button within one hour to set a new password.\n\n"
             "If you did not ask for it, ignore this message.",
+            button="Set a new password",
+            link=link,
+        )
+        background.add_task(
+            mailer.send_quietly, smtp, account.email, "ORGANUM password reset", plain, html
         )
     return Response(status_code=204)
 

@@ -90,6 +90,41 @@
         }
       }
     },
+    "/api/v1/auth/setup": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Create Initial Account",
+        "description": "Create the first administrator only while the installation has no projects or accounts.",
+        "operationId": "create_initial_account_api_v1_auth_setup_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InitialSetupRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/auth/login": {
       "post": {
         "tags": [
@@ -17222,6 +17257,11 @@
             "type": "boolean",
             "title": "Bootstrap Allowed"
           },
+          "setup_required": {
+            "type": "boolean",
+            "title": "Setup Required",
+            "default": false
+          },
           "projects": {
             "items": {
               "$ref": "#/components/schemas/LoginProjectOption"
@@ -22042,6 +22082,35 @@
           "depth"
         ],
         "title": "IndirectEntityLinkOut"
+      },
+      "InitialSetupRequest": {
+        "properties": {
+          "username": {
+            "type": "string",
+            "title": "Username"
+          },
+          "password": {
+            "type": "string",
+            "title": "Password"
+          },
+          "display_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Display Name"
+          }
+        },
+        "type": "object",
+        "required": [
+          "username",
+          "password"
+        ],
+        "title": "InitialSetupRequest"
       },
       "InspectionDocument": {
         "properties": {

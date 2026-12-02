@@ -1,9 +1,17 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useVirtualizer } from '@tanstack/react-virtual';
-import { useMemo, useRef, useState, type ComponentProps, type MouseEvent } from 'react';
+import {
+  useMemo,
+  useRef,
+  useState,
+  type ComponentProps,
+  type DragEvent,
+  type MouseEvent,
+} from 'react';
 import {
   Badge,
   Button,
+  ConfirmDialog,
   ContextMenu,
   Icon,
   Inline,
@@ -101,6 +109,7 @@ function EntityCard({
   onAccess,
   onShare,
   createItems,
+  canModify,
 }: {
   entity: EntityOut;
   selected: boolean;
@@ -120,6 +129,7 @@ function EntityCard({
   onAccess?: () => void;
   onShare?: () => void;
   createItems: ReadonlyArray<MenuEntry>;
+  canModify: boolean;
 }) {
   const [imgErr, setImgErr] = useState(false);
   const showEntity = useInspectPopupStore((s) => s.showEntity);
@@ -130,8 +140,12 @@ function EntityCard({
       items={[
         { id: 'show', label: 'Show Entity…', onSelect: () => showEntity(entity) },
         { id: 'sep-show', label: '', separator: true },
-        { id: 'edit', label: 'Rename / Edit Tags & Type...', onSelect: onEdit },
-        { id: 'dept', label: 'Add Department...', onSelect: onAddDept },
+        ...(canModify
+          ? [
+              { id: 'edit', label: 'Rename / Edit Tags & Type...', onSelect: onEdit },
+              { id: 'dept', label: 'Add Department...', onSelect: onAddDept },
+            ]
+          : []),
         ...(onShare ? [{ id: 'share', label: 'Share for review…', onSelect: onShare }] : []),
         ...(onAccess ? [{ id: 'access', label: 'Permissions…', onSelect: onAccess }] : []),
         ...(canLink
@@ -155,8 +169,12 @@ function EntityCard({
         ...(createItems.length > 0
           ? [{ id: 'sep-create', label: '', separator: true }, ...createItems]
           : []),
-        { id: 'sep', label: '', separator: true },
-        { id: 'delete', label: 'Delete Entity...', onSelect: onDelete },
+        ...(canModify
+          ? [
+              { id: 'sep', label: '', separator: true },
+              { id: 'delete', label: 'Delete Entity...', onSelect: onDelete },
+            ]
+          : []),
       ]}
     >
       <div
@@ -167,6 +185,11 @@ function EntityCard({
         data-selected={selected ? 'true' : undefined}
         data-multi-selected={multiSelected ? 'true' : undefined}
         className="org-ecol__card"
+        draggable={canModify}
+        onDragStart={(e) => {
+          e.dataTransfer.setData('application/x-organum-entity', entity.id);
+          e.dataTransfer.effectAllowed = 'move';
+        }}
         onClick={onSelect}
         onKeyDown={(e) => {
           if (e.key === 'Enter' || e.key === ' ') {
@@ -250,6 +273,40 @@ export function EntityColumn({
   const currentFolder = useEntitiesStore((s) => s.currentFolder);
   const setCurrentFolder = useEntitiesStore((s) => s.setCurrentFolder);
   const canManageEntities = !isClientRole && hasPerm(auth?.permissions, 'entity.manage');
+  const canCreateEntities = !isClientRole && hasPerm(auth?.permissions, 'entity.create');
+  const canModifyEntities = !isClientRole && hasPerm(auth?.permissions, 'entity.modify');
+  const [moving, setMoving] = useState<{ entity: EntityOut; folder: string } | null>(null);
+  const [dropTarget, setDropTarget] = useState<string | null>(null);
+  const { data: entityOptions } = useQuery({
+    queryKey: ['entity-options', activeProjectUuid],
+    queryFn: () => v04.entityOptions(activeProjectUuid ?? ''),
+    enabled: Boolean(activeProjectUuid && canCreateEntities),
+  });
+  /** Props that make a folder (or a breadcrumb) accept an entity dropped on it. */
+  const dropOn = (folder: string) =>
+    canModifyEntities
+      ? {
+          'data-drop': dropTarget === folder ? 'true' : undefined,
+          onDragOver: (e: DragEvent) => {
+            if (!e.dataTransfer.types.includes('application/x-organum-entity')) return;
+            e.preventDefault();
+            e.dataTransfer.dropEffect = 'move';
+            setDropTarget(folder);
+          },
+          onDragLeave: () => setDropTarget((cur) => (cur === folder ? null : cur)),
+          onDrop: (e: DragEvent) => {
+            const id = e.dataTransfer.getData('application/x-organum-entity');
+            setDropTarget(null);
+            const entity = tree?.entities?.find((x) => x.id === id);
+            if (!entity) return;
+            e.preventDefault();
+            const parent = entity.rel_path.includes('/')
+              ? entity.rel_path.slice(0, entity.rel_path.lastIndexOf('/'))
+              : '';
+            if (parent !== folder) setMoving({ entity, folder });
+          },
+        }
+      : {};
 
   const [search, setSearch] = useState('');
   const [filterType, setFilterType] = useState('');
@@ -281,12 +338,12 @@ export function EntityColumn({
   }, [linksGraph]);
 
   const availableTypes = useMemo(() => {
-    const set = new Set<string>(tree?.available_types ?? []);
+    const set = new Set<string>([...(tree?.available_types ?? []), ...(entityOptions?.types ?? [])]);
     for (const e of tree?.entities ?? []) {
       if (e.entity_type) set.add(e.entity_type);
     }
     return Array.from(set).sort();
-  }, [tree]);
+  }, [tree, entityOptions]);
 
   const availableTags = useMemo(() => {
     const set = new Set<string>(tree?.available_tags ?? []);
@@ -374,7 +431,7 @@ export function EntityColumn({
 
   const activeFilterCount = (filterType ? 1 : 0) + (filterDept ? 1 : 0) + filterTags.length;
 
-  const createItems: MenuEntry[] = canManageEntities
+  const createItems: MenuEntry[] = canCreateEntities
     ? [
         { id: 'new-entity', label: 'New Entity...', onSelect: () => setCreateEntityOpen(true) },
         { id: 'new-folder', label: 'New Folder...', onSelect: () => setCreateFolderOpen(true) },
@@ -440,6 +497,17 @@ export function EntityColumn({
             onChange={setSearch}
             className="org-ecol__search"
           />
+          {canCreateEntities && (
+            <Button
+              size="sm"
+              variant="icon"
+              aria-label="New entity"
+              title={`New entity in 01_Production${currentFolder ? `/${currentFolder}` : ''}`}
+              onClick={() => setCreateEntityOpen(true)}
+            >
+              <Icon name="plus" size="sm" />
+            </Button>
+          )}
           <Popover
             trigger={
               <Button size="sm" variant={activeFilterCount > 0 ? 'primary' : 'default'}>
@@ -536,6 +604,7 @@ export function EntityColumn({
             type="button"
             className="org-ecol__crumb"
             data-active={!currentFolder ? 'true' : undefined}
+            {...dropOn('')}
             onClick={() => setCurrentFolder('')}
           >
             01_Production
@@ -549,6 +618,7 @@ export function EntityColumn({
                   type="button"
                   className="org-ecol__crumb"
                   data-active={i === breadcrumbs.length - 1 ? 'true' : undefined}
+                  {...dropOn(targetPath)}
                   onClick={() => setCurrentFolder(targetPath)}
                 >
                   {seg}
@@ -644,6 +714,7 @@ export function EntityColumn({
                         ]}
                       >
                         <FolderCard
+                          {...dropOn(item.relPath)}
                           color={folderRows.get(item.relPath)?.color}
                           onDoubleClick={() => setCurrentFolder(item.relPath)}
                           onKeyDown={(e) => {
@@ -751,6 +822,7 @@ export function EntityColumn({
                           caps.includes('share.create') ? () => setSharing(item.entity.id) : undefined
                         }
                         createItems={createItems}
+                        canModify={canModifyEntities}
                       />
                     )}
                   </VirtualCardRow>
@@ -768,6 +840,7 @@ export function EntityColumn({
         departments={departments}
         availableTypes={availableTypes}
         availableTags={availableTags}
+        presets={entityOptions?.presets}
         onCreate={async (payload) => {
           try {
             const created = await apiClient.createEntity(payload, activeProjectUuid);
@@ -843,6 +916,34 @@ export function EntityColumn({
           toast.push('info', `Moved '${deletingEntity.name}' to trash`);
         }}
       />
+
+      <ConfirmDialog
+        open={moving !== null}
+        onOpenChange={(o) => !o && setMoving(null)}
+        title="Move entity"
+        confirmLabel="Move"
+        danger={false}
+        onConfirm={async () => {
+          if (!moving) return;
+          try {
+            await apiClient.updateEntity(
+              moving.entity.id,
+              { parent_rel_path: moving.folder },
+              activeProjectUuid,
+            );
+            await refreshTree();
+            toast.push('success', `Moved '${moving.entity.name}' to 01_Production/${moving.folder}`);
+          } catch (err) {
+            toast.push('danger', err instanceof Error ? err.message : 'Move failed');
+          }
+        }}
+      >
+        <Text>
+          Move <strong>{moving?.entity.name}</strong> into{' '}
+          <strong>01_Production{moving?.folder ? `/${moving.folder}` : ''}</strong>? Its folder and
+          every file in it (departments, tasks, versions) move to the new path.
+        </Text>
+      </ConfirmDialog>
 
       <EntityLinkPickerDialog
         open={bulkLinkState !== null}

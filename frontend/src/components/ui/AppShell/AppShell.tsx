@@ -88,7 +88,7 @@ export function AppShell({
       <Topbar
         left={
           <>
-            <BrandWordmark label="ORGANUM" />
+            <BrandWordmark label="ORGANUM" symbolOnly={Boolean(brandExtra)} />
             {brandExtra}
             {panels.length > 0 && (
               <nav className="org-panelswitch" aria-label="Workspace panels">

@@ -39,6 +39,7 @@ export const SETTINGS_PANELS: ReadonlyArray<SettingsPanel> = [
       { id: 'members', label: 'Members & permissions', project: true, visible: cap('user.manage') },
       { id: 'roles', label: 'Roles', project: true, visible: perm('role.manage') },
       { id: 'capabilities', label: 'Role limits', visible: boss },
+      { id: 'floors', label: 'Minimum levels', project: true, visible: perm('role.manage') },
       { id: 'time', label: 'Team time', project: true, visible: perm('user.view') },
     ],
   },
@@ -63,6 +64,7 @@ export const SETTINGS_PANELS: ReadonlyArray<SettingsPanel> = [
         project: true,
         visible: (v) => perm('entity.manage')(v) || perm('user.view')(v),
       },
+      { id: 'entity_types', label: 'Entity types', project: true, visible: perm('entity.manage') },
       { id: 'default_tasks', label: 'Default tasks', project: true, visible: perm('entity.manage') },
       { id: 'dep_templates', label: 'Dependencies', project: true, visible: perm('entity.manage') },
       { id: 'default_departments', label: 'New projects', visible: boss },
@@ -77,15 +79,6 @@ export const SETTINGS_PANELS: ReadonlyArray<SettingsPanel> = [
       { id: 'production', label: 'Production', project: true, visible: perm('role.manage') },
       { id: 'paths', label: 'Paths', project: true, visible: boss },
       { id: 'rules', label: 'Rules', project: true, visible: perm('rules.manage') },
-    ],
-  },
-  {
-    id: 'cost_share',
-    label: 'Cost & review links',
-    group: 'Project',
-    sections: [
-      { id: 'cost', label: 'Cost', project: true, visible: cap('cost.view') },
-      { id: 'share', label: 'Review links', visible: cap('share.create') },
     ],
   },
   {
@@ -123,10 +116,20 @@ export const SETTINGS_PANELS: ReadonlyArray<SettingsPanel> = [
       { id: 'applications', label: 'Applications', visible: all },
       { id: 'detection', label: 'Detection', visible: all },
       { id: 'calendar', label: 'Calendars & Gantts', visible: boss },
-      { id: 'email', label: 'Email (SMTP)', visible: boss },
+      { id: 'email', label: 'Email', visible: boss },
     ],
   },
 ];
+
+/** Cost and Review links moved from Settings to the topbar of the project. */
+export function settingsSectionMovedTo(section: string, search: string): string | null {
+  if (section === 'cost') {
+    const tab = new URLSearchParams(search).get('tab');
+    return tab ? `/cost?tab=${encodeURIComponent(tab)}` : '/cost';
+  }
+  if (section === 'share') return '/share';
+  return null;
+}
 
 /** Section ids of the old pages. */
 const ALIASES: Readonly<Record<string, string>> = {
@@ -174,14 +177,8 @@ export function movedTo(path: string, search: string): string | null {
       const s = q.get('section') ?? 'general';
       return to(s === 'studios' ? 'project_studios' : s);
     }
-    case '/cost': {
-      const tab = q.get('tab');
-      return to('cost', tab ? { tab } : {});
-    }
     case '/super-cost':
       return '/costs';
-    case '/share':
-      return to('share');
     default:
       return null;
   }

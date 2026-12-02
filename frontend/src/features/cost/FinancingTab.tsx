@@ -1,8 +1,9 @@
-import { useQuery } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   Badge,
+  Banner,
   Button,
   ConfirmDialog,
   DatePicker,
@@ -13,18 +14,25 @@ import {
   Text,
   TextArea,
   TextField,
+  ViewSwitcher,
 } from '../../components/ui';
+import { apiClient } from '../../lib/api/client';
 import {
+  errorText,
   money,
   v04,
   type CostDate,
+  type CostRequirement,
   type CostScope,
   type CostSource,
+  type CostState,
   type CostTargets,
 } from '../../lib/api/v04';
+import { useT } from '../../lib/i18n';
 import { useEntitiesStore } from '../entities/entitiesStore';
 import { AlertIcon } from './CostControls';
 import { addMonths } from './costModel';
+import { FinancingCalendar } from './FinancingCalendar';
 import { MonthGantt, paddedMonths, type GanttBar } from './MonthGantt';
 
 export type Run = (job: () => Promise<unknown>) => Promise<boolean>;
@@ -38,7 +46,15 @@ const STATUS_LABEL: Record<string, string> = {
   IP: 'In progress',
   RDY: 'Ready',
 };
+const STATE_BADGE: Record<CostState, { tone: 'success' | 'danger' | 'warning' | 'neutral'; text: string }> =
+  {
+    done: { tone: 'success', text: 'Done' },
+    pending: { tone: 'danger', text: 'Pending' },
+    blocked: { tone: 'warning', text: 'Blocked by another task' },
+    none: { tone: 'neutral', text: 'No task' },
+  };
 const EMPTY_TARGETS: CostTargets = { departments: [], entities: [], tasks: [], users: [] };
+const NEW_ENTITY = '__new_entity__';
 
 type Draft = Omit<
   CostSource,
@@ -61,26 +77,44 @@ function DateEditor({
   value,
   targets,
   all,
+  marked,
+  disabled,
   onChange,
   onRemove,
 }: {
   value: CostDate;
   targets: CostTargets;
   all: ReadonlyArray<CostDate>;
+  marked: boolean;
+  disabled: boolean;
   onChange: (d: CostDate) => void;
   onRemove: () => void;
 }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (marked) ref.current?.scrollIntoView({ block: 'center' });
+  }, [marked]);
   const others = all.flatMap((d) => d.requirements).filter((r) => r.id);
+  // Requirements are always tasks.
+  const taskOptions = targets.tasks.map((x) => ({
+    value: x.id,
+    label: x.status ? `${x.name} (${STATUS_LABEL[x.status] ?? x.status})` : x.name,
+  }));
   return (
-    <div className="org-xbox">
+    <div ref={ref} className="org-xbox" data-marked={marked ? 'true' : undefined}>
       <div className="org-xpage__bar">
         <TextField
           aria-label="Date name"
           placeholder="What happens on this date"
+          disabled={disabled}
           value={value.label}
           onChange={(e) => onChange({ ...value, label: e.target.value })}
         />
-        <Button size="sm" onClick={onRemove}>
+        {value.state && (
+          <Badge tone={STATE_BADGE[value.state].tone}>{STATE_BADGE[value.state].text}</Badge>
+        )}
+        <span className="org-xpage__grow" />
+        <Button size="sm" disabled={disabled} onClick={onRemove}>
           Remove date
         </Button>
       </div>
@@ -89,18 +123,20 @@ function DateEditor({
         <DatePicker
           ariaLabel="Window start"
           value={value.start}
+          disabled={disabled}
           onChange={(start) => onChange({ ...value, start })}
         />
         <Text>Deadline</Text>
         <DatePicker
           ariaLabel="Deadline"
           value={value.date}
+          disabled={disabled}
           onChange={(date) => date && onChange({ ...value, date })}
         />
         <AlertIcon alert={value.alert} />
       </div>
       {value.requirements.map((r, i) => {
-        const set = (patch: Partial<typeof r>) =>
+        const set = (patch: Partial<CostRequirement>) =>
           onChange({
             ...value,
             requirements: value.requirements.map((x, n) => (n === i ? { ...x, ...patch } : x)),
@@ -108,36 +144,25 @@ function DateEditor({
         return (
           <div key={i} className="org-xpage__bar">
             <Select
-              ariaLabel="Required item"
-              value={`${r.kind}:${r.target_id}`}
-              options={[
-                ...targets.departments.map((d) => ({
-                  value: `department:${d.id}`,
-                  label: d.name,
-                  group: 'Departments',
-                })),
-                ...targets.entities.map((d) => ({
-                  value: `entity:${d.id}`,
-                  label: d.name,
-                  group: 'Products',
-                })),
-              ]}
-              onChange={(v) => {
-                const at = v.indexOf(':');
-                set({
-                  kind: v.slice(0, at) as 'department' | 'entity',
-                  target_id: v.slice(at + 1),
-                });
-              }}
+              ariaLabel="Required task"
+              disabled={disabled}
+              placeholder={
+                r.kind === 'task' ? 'Choose a task…' : `Old link: ${r.target_name ?? r.kind} (pick a task)`
+              }
+              value={r.kind === 'task' ? r.target_id : ''}
+              options={taskOptions}
+              onChange={(v) => set({ kind: 'task', target_id: v })}
             />
             <Select
               ariaLabel="Required status"
+              disabled={disabled}
               value={r.status}
               options={STATUS.map((s) => ({ value: s, label: STATUS_LABEL[s] ?? s }))}
               onChange={(status) => set({ status })}
             />
             <Select
               ariaLabel="Depends on"
+              disabled={disabled}
               value={r.depends_on ?? ''}
               options={[
                 { value: '', label: 'No dependency' },
@@ -147,11 +172,10 @@ function DateEditor({
               ]}
               onChange={(v) => set({ depends_on: v || null })}
             />
-            {r.met !== undefined && (
-              <Badge tone={r.met ? 'success' : 'warning'}>{r.met ? 'Met' : 'Not met'}</Badge>
-            )}
+            {r.state && <Badge tone={STATE_BADGE[r.state].tone}>{STATE_BADGE[r.state].text}</Badge>}
             <Button
               size="sm"
+              disabled={disabled}
               onClick={() =>
                 onChange({ ...value, requirements: value.requirements.filter((_, n) => n !== i) })
               }
@@ -163,26 +187,115 @@ function DateEditor({
       })}
       <Button
         size="sm"
-        disabled={!targets.departments.length && !targets.entities.length}
+        disabled={disabled || !targets.tasks.length}
+        title={targets.tasks.length ? undefined : 'This project has no tasks yet'}
         onClick={() => {
-          const first = targets.departments[0];
-          const ent = targets.entities[0];
+          const first = targets.tasks[0];
+          if (!first) return;
           onChange({
             ...value,
             requirements: [
               ...value.requirements,
-              {
-                kind: first ? 'department' : 'entity',
-                target_id: first?.id ?? ent?.id ?? '',
-                status: 'APP',
-                depends_on: null,
-              },
+              { kind: 'task', target_id: first.id, status: 'APP', depends_on: null },
             ],
           });
         }}
       >
-        Add requirement
+        Add required task
       </Button>
+    </div>
+  );
+}
+
+/** "Linked to": entities only, with a quick way to create a new one. */
+function EntityLinks({
+  scope,
+  targets,
+  value,
+  disabled,
+  onChange,
+}: {
+  scope: CostScope;
+  targets: CostTargets;
+  value: Draft['bindings'];
+  disabled: boolean;
+  onChange: (next: Draft['bindings']) => void;
+}) {
+  const queryClient = useQueryClient();
+  const [creating, setCreating] = useState(false);
+  const [name, setName] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const label = (id: string) => targets.entities.find((e) => e.id === id)?.name ?? '(restricted)';
+  const create = async () => {
+    try {
+      const made = await apiClient.createEntity(
+        { name: name.trim(), parent_rel_path: '' },
+        scope.project_uuid,
+      );
+      await queryClient.invalidateQueries({ queryKey: ['cost', 'targets', scope.project_uuid] });
+      onChange([...value, { kind: 'entity', id: made.id }]);
+      setCreating(false);
+      setName('');
+      setError(null);
+    } catch (e) {
+      setError(errorText(e));
+    }
+  };
+  return (
+    <div className="org-xpage">
+      <div className="org-xpage__bar">
+        {value.map((b) => (
+          <Button
+            key={b.id}
+            size="sm"
+            disabled={disabled}
+            title="Remove link"
+            onClick={() => onChange(value.filter((x) => x !== b))}
+          >
+            {label(b.id)} ×
+          </Button>
+        ))}
+        <Select
+          ariaLabel="Link an entity"
+          placeholder="Link an entity…"
+          disabled={disabled}
+          value=""
+          options={[
+            ...targets.entities
+              .filter((e) => !value.some((b) => b.id === e.id))
+              .map((e) => ({ value: e.id, label: e.name })),
+            { value: NEW_ENTITY, label: 'New entity…' },
+          ]}
+          onChange={(v) => {
+            if (v === NEW_ENTITY) setCreating(true);
+            else onChange([...value, { kind: 'entity', id: v }]);
+          }}
+        />
+      </div>
+      {creating && (
+        <div className="org-xpage__bar">
+          <TextField
+            aria-label="New entity name"
+            placeholder="Name of the new entity"
+            autoFocus
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && name.trim()) void create();
+            }}
+          />
+          <Button size="sm" variant="primary" disabled={!name.trim()} onClick={() => void create()}>
+            Create and link
+          </Button>
+          <Button size="sm" onClick={() => setCreating(false)}>
+            Cancel
+          </Button>
+          <Text size="sm" variant="muted">
+            Created in 01_Production of {scope.project_title}.
+          </Text>
+        </div>
+      )}
+      {error && <Banner severity="danger">{error}</Banner>}
     </div>
   );
 }
@@ -190,11 +303,13 @@ function DateEditor({
 function SourceDrawer({
   scope,
   source,
+  markedDate,
   run,
   onClose,
 }: {
   scope: CostScope;
   source: CostSource | null;
+  markedDate?: string | null;
   run: Run;
   onClose: () => void;
 }) {
@@ -202,7 +317,12 @@ function SourceDrawer({
     queryKey: ['cost', 'targets', scope.project_uuid, scope.studio_id],
     queryFn: () => v04.costTargets(scope.project_uuid, scope.studio_id),
   });
-  const [d, setD] = useState<Draft>(source ?? NEW);
+  const start = source ?? NEW;
+  const dropped = start.bindings.filter((b) => b.kind !== 'entity').length;
+  const [d, setD] = useState<Draft>({
+    ...start,
+    bindings: start.bindings.filter((b) => b.kind === 'entity'),
+  });
   const [confirm, setConfirm] = useState(false);
   const ro = !scope.can_write;
   const num = (key: 'expected' | 'granted' | 'incentive_base' | 'incentive_claimed', label: string) => (
@@ -216,16 +336,6 @@ function SourceDrawer({
         onChange={(v) => setD({ ...d, [key]: v })}
       />
     </>
-  );
-  const bindOptions = (
-    [
-      ['entity', targets.entities],
-      ['task', targets.tasks],
-      ['department', targets.departments],
-      ['user', targets.users],
-    ] as const
-  ).flatMap(([kind, rows]) =>
-    rows.map((r) => ({ value: `${kind}:${r.id}`, label: r.name, group: kind })),
   );
   const save = async () => {
     const body = {
@@ -307,41 +417,33 @@ function SourceDrawer({
             onChange={(e) => setD({ ...d, notes: e.target.value })}
           />
           <Text>Linked to</Text>
-          <div className="org-xpage__bar">
-            {d.bindings.map((b) => (
-              <Button
-                key={`${b.kind}${b.id}`}
-                size="sm"
-                disabled={ro}
-                title="Remove link"
-                onClick={() => setD({ ...d, bindings: d.bindings.filter((x) => x !== b) })}
-              >
-                {bindOptions.find((o) => o.value === `${b.kind}:${b.id}`)?.label ?? b.kind} ×
-              </Button>
-            ))}
-            <Select
-              ariaLabel="Add link"
-              placeholder="Add link…"
-              disabled={ro}
-              value=""
-              options={bindOptions}
-              onChange={(v) => {
-                const at = v.indexOf(':');
-                const b = { kind: v.slice(0, at), id: v.slice(at + 1) } as Draft['bindings'][number];
-                if (!d.bindings.some((x) => x.kind === b.kind && x.id === b.id)) {
-                  setD({ ...d, bindings: [...d.bindings, b] });
-                }
-              }}
-            />
-          </div>
+          <EntityLinks
+            scope={scope}
+            targets={targets}
+            value={d.bindings}
+            disabled={ro}
+            onChange={(bindings) => setD({ ...d, bindings })}
+          />
         </div>
+        {dropped > 0 && (
+          <Banner severity="info">
+            {dropped === 1 ? 'One link' : `${dropped} links`} to a task, department or person
+            will be removed when you save: Linked to only takes entities.
+          </Banner>
+        )}
         <Text variant="accent">Important dates</Text>
+        <Text size="sm" variant="muted">
+          Each date can require tasks to reach a status. On the calendar it is green when they
+          are done, red while pending, orange when blocked by another task, grey with no task.
+        </Text>
         {d.dates.map((x, i) => (
           <DateEditor
             key={x.id ?? i}
             value={x}
             targets={targets}
             all={d.dates}
+            marked={Boolean(markedDate && x.id === markedDate)}
+            disabled={ro}
             onChange={(n) => setD({ ...d, dates: d.dates.map((o, k) => (k === i ? n : o)) })}
             onRemove={() => setD({ ...d, dates: d.dates.filter((_, k) => k !== i) })}
           />
@@ -385,6 +487,13 @@ function SourceDrawer({
   );
 }
 
+/** A bar being dragged: shown at its new place until the drop. */
+interface Moving {
+  id: string;
+  kind: 'move' | 'start' | 'end';
+  months: number;
+}
+
 export function FinancingGantt({
   sources,
   canDrag,
@@ -396,44 +505,63 @@ export function FinancingGantt({
   prefix?: string;
   onMove?: (s: CostSource, dateId: string, start: string, end: string | null) => void;
 }) {
+  const [moving, setMoving] = useState<Moving | null>(null);
   const dates = sources.flatMap((s) => s.dates.flatMap((d) => [d.start ?? d.date, d.date]));
   if (!dates.length) return <Text variant="muted">No important dates yet.</Text>;
+  const shift = (bar: { id: string; start: string; end: string }) => {
+    if (!moving || moving.id !== bar.id || !moving.months) return bar;
+    const start = moving.kind === 'end' ? bar.start : addMonths(bar.start, moving.months);
+    const end = moving.kind === 'start' ? bar.end : addMonths(bar.end, moving.months);
+    return end >= start ? { ...bar, start, end } : bar;
+  };
   const rows = sources
     .filter((s) => s.dates.length)
     .map((s) => ({
       id: s.id,
       label: `${prefix}${s.name}`,
-      bars: s.dates.map(
-        (d): GanttBar => ({
+      bars: s.dates.map((d): GanttBar => {
+        const placed = shift({ id: d.id ?? '', start: d.start ?? d.date, end: d.date });
+        return {
           id: d.id ?? '',
           label: d.label || d.date,
-          start: d.start ?? d.date,
-          end: d.date,
+          start: placed.start,
+          end: placed.end,
           marker: !d.start,
           tone: s.origin,
           alert: d.alert,
           title: `${d.label} ${d.start ?? ''} → ${d.date}${d.alert ? ` (${d.alert} alert)` : ''}`,
           draggable: canDrag,
-        }),
-      ),
+        };
+      }),
     }));
   return (
     <MonthGantt
       rows={rows}
       months={paddedMonths(dates)}
       onDrag={(bar, kind, n, done) => {
-        if (!done || !n) return;
+        if (!done) {
+          // Live: the bar follows the pointer while it is dragged.
+          setMoving({ id: bar.id, kind, months: n });
+          return;
+        }
+        setMoving(null);
+        if (!n) return;
         const s = sources.find((x) => x.dates.some((d) => d.id === bar.id));
-        if (!s) return;
-        const start = kind === 'end' ? bar.start : addMonths(bar.start, n);
-        const end = kind === 'start' ? bar.end : addMonths(bar.end, n);
-        if (end >= start) onMove?.(s, bar.id, start, bar.marker ? null : end);
+        const d = s?.dates.find((x) => x.id === bar.id);
+        if (!s || !d) return;
+        const first = d.start ?? d.date;
+        const start = kind === 'end' ? first : addMonths(first, n);
+        const end = kind === 'start' ? d.date : addMonths(d.date, n);
+        if (end >= start) onMove?.(s, bar.id, start, d.start ? end : null);
       }}
     />
   );
 }
 
+const PLAN_VIEW = 'organum.financing.view';
+
 export function FinancingTab({ scope, run }: { scope: CostScope; run: Run }) {
+  const t = useT();
   const navigate = useNavigate();
   const setSelectedEntity = useEntitiesStore((s) => s.setSelectedEntity);
   const { project_uuid: p, studio_id: s } = scope;
@@ -441,14 +569,25 @@ export function FinancingTab({ scope, run }: { scope: CostScope; run: Run }) {
     queryKey: ['cost', 'financing', p, s],
     queryFn: () => v04.financing(p, s),
   });
-  const [editing, setEditing] = useState<CostSource | 'new' | null>(null);
+  const [editing, setEditing] = useState<{ source: CostSource | 'new'; date?: string } | null>(
+    null,
+  );
   const [budget, setBudget] = useState<number | null>(null);
+  const [view, setView] = useState<string>(() => {
+    try {
+      return localStorage.getItem(PLAN_VIEW) ?? 'calendar';
+    } catch {
+      return 'calendar';
+    }
+  });
   if (!data) return null;
-  const t = data.totals;
+  const totals = data.totals;
+  const move = (src: CostSource, id: string, start: string, end: string | null) =>
+    void run(() => v04.moveDate(p, s, src.id, id, { rev: src.rev, start, end }));
   return (
     <>
       <div className="org-xpage__bar">
-        <Text>Total budget</Text>
+        <Text>{t('Total budget')}</Text>
         <NumberField
           ariaLabel="Total budget"
           precision={2}
@@ -466,8 +605,12 @@ export function FinancingTab({ scope, run }: { scope: CostScope; run: Run }) {
           </Button>
         )}
         <span className="org-xpage__grow" />
-        <Button variant="primary" disabled={!scope.can_write} onClick={() => setEditing('new')}>
-          Add source
+        <Button
+          variant="primary"
+          disabled={!scope.can_write}
+          onClick={() => setEditing({ source: 'new' })}
+        >
+          {t('Add source')}
         </Button>
       </div>
       <table className="org-xmatrix">
@@ -486,7 +629,7 @@ export function FinancingTab({ scope, run }: { scope: CostScope; run: Run }) {
             return (
               <tr key={x.id}>
                 <td>
-                  <Button size="sm" onClick={() => setEditing(x)}>
+                  <Button size="sm" onClick={() => setEditing({ source: x })}>
                     {x.name}
                   </Button>
                 </td>
@@ -523,26 +666,48 @@ export function FinancingTab({ scope, run }: { scope: CostScope; run: Run }) {
         </tbody>
       </table>
       <div className="org-cost-totals">
-        <span>Expected {money(t.expected ?? 0)}</span>
-        <span>Granted {money(t.granted ?? 0)}</span>
-        <span>Difference {money(t.difference ?? 0)}</span>
+        <span>Expected {money(totals.expected ?? 0)}</span>
+        <span>Granted {money(totals.granted ?? 0)}</span>
+        <span>Difference {money(totals.difference ?? 0)}</span>
         <span>
-          Public {t.pct_public ?? 0}% / Private {t.pct_private ?? 0}%
+          Public {totals.pct_public ?? 0}% / Private {totals.pct_private ?? 0}%
         </span>
-        <span>Incentives left to claim {t.pct_incentive_left ?? 0}%</span>
+        <span>Incentives left to claim {totals.pct_incentive_left ?? 0}%</span>
       </div>
-      <Text variant="accent">Financing plan</Text>
-      <FinancingGantt
-        sources={data.sources}
-        canDrag={scope.can_drag}
-        onMove={(src, id, start, end) =>
-          void run(() => v04.moveDate(p, s, src.id, id, { rev: src.rev, start, end }))
-        }
-      />
+      <div className="org-xpage__bar">
+        <Text variant="accent">{t('Financing plan')}</Text>
+        <ViewSwitcher
+          ariaLabel="Financing plan view"
+          items={[
+            { id: 'calendar', label: t('Calendar') },
+            { id: 'gantt', label: t('Gantt') },
+          ]}
+          activeId={view}
+          onChange={(id) => {
+            setView(id);
+            try {
+              localStorage.setItem(PLAN_VIEW, id);
+            } catch {
+              /* private mode */
+            }
+          }}
+        />
+      </div>
+      {view === 'gantt' ? (
+        <FinancingGantt sources={data.sources} canDrag={scope.can_drag} onMove={move} />
+      ) : (
+        <FinancingCalendar
+          sources={data.sources}
+          canDrag={scope.can_drag}
+          onOpen={(source, date) => setEditing({ source, date })}
+          onMove={move}
+        />
+      )}
       {editing && (
         <SourceDrawer
           scope={scope}
-          source={editing === 'new' ? null : editing}
+          source={editing.source === 'new' ? null : editing.source}
+          markedDate={editing.date}
           run={run}
           onClose={() => setEditing(null)}
         />

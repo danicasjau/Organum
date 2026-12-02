@@ -17,6 +17,31 @@ ORGANUM is a dense, 2002-era professional DCC-styled product review application 
 ### Windows One-Click Launcher (`launch.bat`)
 Double-click `launch.bat` at the repository root (or run `launch.bat` in Command Prompt / PowerShell) to install missing dependencies, seed the demo project if absent, and start both the backend (`127.0.0.1:8000`) and frontend (`127.0.0.1:5173`).
 
+### Access from your Wi-Fi (`launchnetwork.bat`)
+Run `launchnetwork.bat` to open ORGANUM to the other computers, tablets and phones on your own Wi-Fi or
+local network. It prints the addresses to open, for example `http://192.168.1.2:5173`.
+
+- **What listens where:** the web page listens on `0.0.0.0` (every network address of this computer,
+  port 5173, or the next free one). The API stays on `127.0.0.1` and is only reached through the web page.
+- **Before the first start:** every active account must have a password of its own, otherwise the API
+  refuses to start on the network. The launcher names each account that still uses its initial password
+  and offers to set a new one right there (typed twice, hidden). You can also do it any time with
+  `cd backend` and `uv run python scripts/set_password.py <username>`.
+- **Firewall:** on the first start Windows may ask whether Node.js can use the network. Allow it for
+  private networks. Set the Wi-Fi to **Private** (Settings > Network & internet > Wi-Fi > your network).
+  If devices still cannot connect, allow the port in an administrator PowerShell:
+
+  ```powershell
+  New-NetFirewallRule -DisplayName "ORGANUM web" -Direction Inbound -Protocol TCP -LocalPort 5173 -Action Allow -Profile Private
+  ```
+
+- **What changes on the network:** launching programs from scene files and browsing server folders are
+  turned off for everyone, including this computer. Use `launch.bat` for that work. Sign-in lockouts and
+  the audit log see the address of each device.
+- **Security:** there is no HTTPS, so passwords travel unencrypted over the Wi-Fi. Only use it on a
+  network you trust, never on a public one. To stop, close the two server windows.
+- To choose the port, set it first: `set WEB_PORT=8080` then `launchnetwork.bat`.
+
 ### First Run (empty checkout)
 With no `data/` folder and no known projects, the app opens on **Create Project** (folder picker, name,
 starter departments) before any sign-in, then asks you to sign in as the seeded `admin` and change its

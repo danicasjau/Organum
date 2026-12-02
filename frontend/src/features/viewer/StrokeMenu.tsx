@@ -19,6 +19,9 @@ export function StrokeMenu({ enabled, children }: { enabled: boolean; children: 
       className="org-viewer-viewport-main"
       onPointerDownCapture={(e) => {
         down.current = e.button === 2 ? { x: e.clientX, y: e.clientY } : null;
+        // The canvas captures the pointer, so the popup never hears this click: close it here.
+        // (Clicks in the popup reach this handler through the portal: those are not in the viewer.)
+        if (e.button !== 2 && at && e.currentTarget.contains(e.target as Node)) setAt(null);
       }}
       onContextMenu={(e) => {
         const from = down.current;

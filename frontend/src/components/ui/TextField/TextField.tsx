@@ -1,4 +1,11 @@
-import { useEffect, useRef, useState, type InputHTMLAttributes, type TextareaHTMLAttributes } from 'react';
+import {
+  useEffect,
+  useRef,
+  useState,
+  type InputHTMLAttributes,
+  type Ref,
+  type TextareaHTMLAttributes,
+} from 'react';
 import { cn } from '../_internal/cn';
 import { Icon } from '../Icon/Icon';
 import './TextField.css';
@@ -7,6 +14,8 @@ export interface TextFieldProps extends Omit<InputHTMLAttributes<HTMLInputElemen
   error?: boolean | string;
   dirty?: boolean;
   forceState?: 'hover' | 'pressed' | 'focus';
+  /** The input element (React 19 passes it as a prop). */
+  ref?: Ref<HTMLInputElement>;
 }
 
 export function TextField({
@@ -67,6 +76,7 @@ export function PasswordField({
     <div
       data-ui="password-field"
       data-error={error ? 'true' : undefined}
+      data-error-text={typeof error === 'string' ? error : undefined}
       data-dirty={dirty ? 'true' : undefined}
       data-disabled={disabled ? 'true' : undefined}
       className={cn('org-field-wrap', className)}
@@ -80,7 +90,9 @@ export function PasswordField({
       <button
         type="button"
         className="org-field__icon-btn"
-        aria-label={visible ? 'Hide password' : 'Show password'}
+        aria-label={visible ? 'Hide the characters' : 'Show the characters'}
+        aria-pressed={visible}
+        title={visible ? 'Hide password' : 'Show password'}
         disabled={disabled}
         onClick={() => setVisible((v) => !v)}
       >

@@ -11,10 +11,14 @@ export default defineConfig({
       '/api': {
         target: apiTarget,
         changeOrigin: true,
+        // Real address of the browser for sign-in lockouts and audit (uvicorn trusts 127.0.0.1).
+        xfwd: true,
       },
       '/healthz': {
         target: apiTarget,
         changeOrigin: true,
+        // Real address of the browser for sign-in lockouts and audit (uvicorn trusts 127.0.0.1).
+        xfwd: true,
       },
     },
   },
@@ -24,10 +28,14 @@ export default defineConfig({
       '/api': {
         target: apiTarget,
         changeOrigin: true,
+        // Real address of the browser for sign-in lockouts and audit (uvicorn trusts 127.0.0.1).
+        xfwd: true,
       },
       '/healthz': {
         target: apiTarget,
         changeOrigin: true,
+        // Real address of the browser for sign-in lockouts and audit (uvicorn trusts 127.0.0.1).
+        xfwd: true,
       },
     },
   },

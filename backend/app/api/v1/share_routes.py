@@ -37,7 +37,7 @@ from app.models.identity import Account, AccountSession, AppSetting
 from app.models.project_db import Entity, FileEntry, Task
 from app.models.social import ShareComment, ShareGuest, ShareItem, ShareLink
 from app.services import identity_service as ids
-from app.services import mailer, notify
+from app.services import mail_templates, mailer, notify
 from app.services.artifact_service import get_or_create_artifact
 from app.services.auth_service import (
     clear_failed_logins,
@@ -255,12 +255,16 @@ async def _invite(
     url = f"{cfg.public_url.rstrip('/')}/review/{await token_for(db, link.id)}"
     until = clamp_expiry(link.created_at, link.expires_at).strftime("%Y-%m-%d %H:%M UTC")
     # The password travels separately, never in the same email as the link.
-    body = (
-        f"You have been invited to review '{link.title}'.\n\n{url}\n\n"
-        f"The link works until {until}. The sender will give you the password."
+    body, html = mail_templates.render(
+        title=f"Review: {link.title}",
+        text=f"You have been invited to review '{link.title}'.\n\n"
+        f"The link works until {until}. The sender will give you the password.",
+        button="Open the review",
+        link=url,
+        footer="You get this email because someone shared a review with you.",
     )
     for e in clean:
-        bg.add_task(mailer.send_quietly, smtp, e, f"Review: {link.title}", body)
+        bg.add_task(mailer.send_quietly, smtp, e, f"Review: {link.title}", body, html)
     return True
 
 
@@ -681,6 +685,7 @@ async def sweep(db: AsyncSession, cfg: Settings, now: datetime | None = None) ->
         if smtp is not None:
             text = f"The review '{link.title}' stops working on {until:%Y-%m-%d %H:%M} UTC."
             to = [*link.invited, *([creator.email] if creator and creator.email else [])]
+            plain, html = mail_templates.render(title=f"Expires soon: {link.title}", text=text)
             for e in dict.fromkeys(to):
-                await mailer.send_quietly(smtp, e, f"Expires soon: {link.title}", text)
+                await mailer.send_quietly(smtp, e, f"Expires soon: {link.title}", plain, html)
     await db.commit()

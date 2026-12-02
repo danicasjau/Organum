@@ -80,6 +80,24 @@
     user-select: none;
   }
 
+  .org-wordmark[data-symbol-only='true'] {
+    padding-right: 0;
+  }
+
+  .org-wordmark[data-symbol-only='true']::before {
+    width: var(--space-4);
+    height: var(--space-4);
+  }
+
+  /* Inside a project: symbol, then the project name, as far left as they go. */
+  .org-shell[data-zone='project'] .org-topbar {
+    padding-left: var(--space-3);
+  }
+
+  .org-shell[data-zone='project'] .org-topbar__left {
+    gap: var(--space-2);
+  }
+
   .org-wordmark::before {
     content: '';
     width: var(--space-2);

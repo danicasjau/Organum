@@ -11,7 +11,6 @@ import {
   Icon,
   MenuButton,
   SearchField,
-  SegmentedControl,
   Spinner,
   Text,
   useToast,
@@ -19,12 +18,13 @@ import {
 } from '../../components/ui';
 import { useCssVarRef } from '../../components/ui/_internal/useCssVar';
 import { cssColor, errorText, roleLabel, v04, type ProjectCard } from '../../lib/api/v04';
+import { useT } from '../../lib/i18n';
 import { useAuthStore } from '../auth/authStore';
 import { MainShell } from '../main/MainShell';
 import { NewProjectDialog } from './NewProjectDialog';
 import { filterCards, type ProjectFilter } from './projectFilter';
 import { useMarked, useProjectMarks } from './projectMarks';
-import { activateProject, useProjectCards, useProjectMode, type ProjectMode } from './projectMode';
+import { activateProject, useProjectCards } from './projectMode';
 import { ColorDot } from './ShellExtras';
 import './project.css';
 
@@ -68,6 +68,7 @@ function Card({
   onArchive,
   onSettings,
 }: CardProps) {
+  const t = useT();
   const ref = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const [drop, setDrop] = useState(false);
@@ -94,17 +95,21 @@ function Card({
   };
 
   const menu: MenuEntry[] = [
-    { id: 'open', label: 'Open', onSelect: onOpen },
-    { id: 'star', label: starred ? 'Remove star' : 'Star', onSelect: onStar },
-    { id: 'hide', label: hidden ? 'Show again' : 'Hide', onSelect: onHide },
+    { id: 'open', label: t('Open'), onSelect: onOpen },
+    { id: 'star', label: t(starred ? 'Remove star' : 'Star'), onSelect: onStar },
+    { id: 'hide', label: t(hidden ? 'Show again' : 'Hide'), onSelect: onHide },
     ...(canCover
-      ? [{ id: 'cover', label: 'Cover image…', onSelect: () => input.current?.click() }]
+      ? [{ id: 'cover', label: t('Cover image…'), onSelect: () => input.current?.click() }]
       : []),
     ...(isSuper
       ? [
           { id: 'sep', label: '', separator: true },
-          { id: 'settings', label: 'Project settings', onSelect: onSettings },
-          { id: 'archive', label: archived ? 'Restore from archive' : 'Archive…', onSelect: onArchive },
+          { id: 'settings', label: t('Project settings'), onSelect: onSettings },
+          {
+            id: 'archive',
+            label: t(archived ? 'Restore from archive' : 'Archive…'),
+            onSelect: onArchive,
+          },
         ]
       : []),
   ];
@@ -140,13 +145,14 @@ function Card({
           {cover ? <img src={cover} alt="" /> : initials(card.title)}
           {layout === 'grid' && (
             <span className="org-xcard__info">
-              <span className="org-xcard__desc">{card.description || 'No description yet.'}</span>
+              <span className="org-xcard__desc">
+                {card.description || t('No description yet.')}
+              </span>
               <Studios card={card} />
               <span>
-                {roleLabel(card.my_role)}
-                {card.is_member ? ' · member' : ' · not a member'}
+                {roleLabel(card.my_role)} · {t(card.is_member ? 'member' : 'not a member')}
               </span>
-              <span>{archived ? 'Archived (read-only)' : 'Active'}</span>
+              <span>{t(archived ? 'Archived (read-only)' : 'Active')}</span>
               {card.path && <span className="org-xcard__path">{card.path}</span>}
             </span>
           )}
@@ -165,7 +171,7 @@ function Card({
           variant="icon"
           pressed={starred}
           aria-label={`Star ${card.title}`}
-          title={starred ? 'Remove star' : 'Star'}
+          title={t(starred ? 'Remove star' : 'Star')}
           onClick={onStar}
         >
           <Icon name={starred ? 'star-filled' : 'star'} size="sm" />
@@ -205,13 +211,15 @@ export function ProjectsPage({
   theme: ThemeMode;
   onToggleTheme: () => void;
 }) {
+  const t = useT();
   const navigate = useNavigate();
   const toast = useToast();
   const queryClient = useQueryClient();
   const isSuper = useAuthStore((s) => s.auth?.is_super ?? false);
   const account = useAuthStore((s) => s.auth?.account_id ?? '');
-  const hasProject = useAuthStore((s) => Boolean(s.auth?.project_uuid));
-  const layout = useGui((s) => s.projectsLayout);
+  const saved = useGui((s) => s.projectsLayout);
+  // Grid or list is a choice of project administrators; everyone else sees the grid.
+  const layout = isSuper ? saved : 'grid';
   const starred = useMarked(account, 'starred');
   const hidden = useMarked(account, 'hidden');
   const toggle = useProjectMarks((s) => s.toggle);
@@ -244,58 +252,61 @@ export function ProjectsPage({
     }
   };
 
-  const several = (mode: ProjectMode) => {
-    useProjectMode.getState().setMode(mode);
-    navigate('/tasks');
-  };
   const filters: [ProjectFilter, string][] = [
-    ['active', 'All active'],
-    ['mine', 'My projects'],
-    ['starred', 'Starred'],
-    ['archived', 'Archived'],
-    ['hidden', hiddenCount ? `Hidden (${hiddenCount})` : 'Hidden'],
+    ['active', t('All active')],
+    ['mine', t('My projects')],
+    ['starred', t('Starred')],
+    ['archived', t('Archived')],
+    ['hidden', hiddenCount ? `${t('Hidden')} (${hiddenCount})` : t('Hidden')],
+  ];
+  const showMenu: MenuEntry[] = [
+    { id: 'h-show', label: t('Show'), heading: true },
+    ...filters.map(([id, label]) => ({
+      id,
+      label,
+      radio: true,
+      checked: filter === id,
+      onSelect: () => setFilter(id),
+    })),
+    ...(isSuper
+      ? [
+          { id: 'sep', label: '', separator: true },
+          { id: 'h-layout', label: t('Layout'), heading: true },
+          ...(['grid', 'list'] as const).map((value) => ({
+            id: value,
+            label: t(value === 'grid' ? 'Grid' : 'List'),
+            radio: true,
+            checked: layout === value,
+            onSelect: () => useGui.getState().set({ projectsLayout: value }),
+          })),
+        ]
+      : []),
   ];
   return (
     <MainShell theme={theme} onToggleTheme={onToggleTheme} statusText="Projects">
       <div className="org-xpage">
         <div className="org-xpage__bar">
-          <div className="org-xpage__bar" role="group" aria-label="Filter projects">
-            {filters.map(([id, label]) => (
-              <Button key={id} size="sm" pressed={filter === id} onClick={() => setFilter(id)}>
-                {label}
-              </Button>
-            ))}
-          </div>
-          <SearchField value={query} onChange={setQuery} placeholder="Find a project" ariaLabel="Find a project" />
-          <span className="org-xpage__grow" />
-          <Button size="sm" disabled={!hasProject} onClick={() => several('mine')}>
-            Tasks of all my projects
-          </Button>
-          {isSuper && (
-            <Button size="sm" disabled={!hasProject} onClick={() => several('all')}>
-              Tasks of all active projects
-            </Button>
-          )}
-          <SegmentedControl
-            size="sm"
-            ariaLabel="Projects layout"
-            value={layout}
-            onChange={(projectsLayout) => useGui.getState().set({ projectsLayout })}
-            options={[
-              { value: 'grid', label: 'Grid' },
-              { value: 'list', label: 'List' },
-            ]}
+          <SearchField
+            value={query}
+            onChange={setQuery}
+            placeholder={t('Find a project')}
+            ariaLabel={t('Find a project')}
           />
+          <Badge tone="neutral">{filters.find(([id]) => id === filter)?.[1]}</Badge>
+          <MenuButton label={t('Projects to show')} title={t('Projects to show')} items={showMenu} />
+          <span className="org-xpage__grow" />
           {isSuper && (
             <Button size="sm" variant="primary" onClick={() => setCreating(true)}>
-              <Icon name="plus" size="sm" /> New project
+              <Icon name="plus" size="sm" /> {t('New project')}
             </Button>
           )}
         </div>
         {error && <Banner severity="danger">{errorText(error)}</Banner>}
         {isLoading && <Spinner label="Loading projects" />}
         {!isLoading && !error && cards.length === 0 && (
-          <Text variant="muted">{text ? 'No project matches the search.' : EMPTY_TEXT[filter]}</Text>
+          <Text variant="muted">
+            {text ? t('No project matches the search.') : EMPTY_TEXT[filter]}
+          </Text>
         )}
         <div className="org-xcards" data-layout={layout}>
           {cards.map((c) => (

@@ -51,6 +51,8 @@ ALL_PERMISSION_KEYS: tuple[str, ...] = (
     "product.publish",
     "scenefile.launch",
     "entity.manage",
+    "entity.create",
+    "entity.modify",
     "entity.link",
     "user.view",
     "user.manage",
@@ -89,6 +91,8 @@ WRITE_PERMISSION_KEYS: frozenset[str] = frozenset(
         "task.share_client",
         "product.publish",
         "entity.manage",
+        "entity.create",
+        "entity.modify",
         "entity.link",
         "user.manage",
         "role.manage",
@@ -186,6 +190,11 @@ def _build_default_role_matrix() -> dict[str, dict[str, str]]:
     client_perms = {k: "none" for k in ALL_PERMISSION_KEYS}
     for k in ("task.view", "task.comment", "media.view", "product.view", "task.approve.client"):
         client_perms[k] = "shared"
+
+    # Leads and above create and modify entities (each project also sets a minimum power).
+    for perms in (supervisor_perms, lead_perms):
+        perms["entity.create"] = "all"
+        perms["entity.modify"] = "all"
 
     # CR04 §4: Calendar for every internal role; data stays scoped by task.view. Never clients.
     for perms in (director_perms, supervisor_perms, lead_perms, artist_perms, external_perms):

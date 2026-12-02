@@ -37,6 +37,7 @@ import { useProjectStore } from '../project/projectStore';
 import { ShareDialog } from '../share/ShareDialog';
 import { useFullScreen } from './useFullScreen';
 import { InspectPopups } from './InspectPopups';
+import { TaskDetail } from '../tasks/TaskDetail';
 import { InspectorPanel } from './InspectorPanel';
 import { LayerStrip, hasLayerStripContent } from './LayerStrip';
 import { ViewerToolStrip } from './ViewerToolStrip';
@@ -210,6 +211,8 @@ export function ViewerPage({
   const setSelectedDept = useEntitiesStore((s) => s.setSelectedDept);
   const setSelectedTask = useEntitiesStore((s) => s.setSelectedTask);
   const selectedEntityTaskId = useEntitiesStore((s) => s.selectedTaskId);
+  const taskPanelOpen = useEntitiesStore((s) => s.taskPanelOpen);
+  const setTaskPanelOpen = useEntitiesStore((s) => s.setTaskPanelOpen);
 
   useEffect(() => {
     if (selectedFile || !tree || !activeProjectUuid) return;
@@ -298,7 +301,13 @@ export function ViewerPage({
   const viewerState =
     (currentFileId ? byFile[currentFileId] : undefined) ?? DEFAULT_FILE_VIEWER_STATE;
 
+  // Opening a task shows the side panel even when it was hidden.
+  useEffect(() => {
+    if (taskPanelOpen && rightCollapsed) setRightCollapsed(false);
+  }, [taskPanelOpen, rightCollapsed]);
+
   const handleSelectFile = (f: FileSummaryOut) => {
+    setTaskPanelOpen(false);
     if (activeProjectUuid) {
       setSelectedFileState({ projectUuid: activeProjectUuid, file: f });
     }
@@ -853,6 +862,26 @@ export function ViewerPage({
           <>
             <SplitHandle />
             <SplitPane id="inspector" defaultSize="18%" minSize="260px">
+              {taskPanelOpen && visibleEntityTaskId ? (
+                <TaskDetail
+                  key={visibleEntityTaskId}
+                  taskId={visibleEntityTaskId}
+                  dock
+                  onClose={() => setTaskPanelOpen(false)}
+                  onSelectTask={(id) => {
+                    for (const ent of tree?.entities ?? []) {
+                      for (const dept of ent.departments ?? []) {
+                        if ((dept.tasks ?? []).some((t) => t.id === id)) {
+                          setSelectedEntity(ent.id);
+                          setSelectedDept(dept.id);
+                          setSelectedTask(id);
+                          return;
+                        }
+                      }
+                    }
+                  }}
+                />
+              ) : (
               <InspectorPanel
                 file={selectedFile}
                 inspection={inspection ?? null}
@@ -865,6 +894,7 @@ export function ViewerPage({
                 noteDraft={noteDraft}
                 onNoteDraftChange={setNoteDraft}
               />
+              )}
             </SplitPane>
           </>
         )}

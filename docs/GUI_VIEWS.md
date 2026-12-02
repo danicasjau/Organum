@@ -45,3 +45,10 @@ tool strip draws on a PDF. Messages typed in the panel are anchored to the open 
 `uv run python scripts/make_demo_costs.py` adds studios, money sources and costs to the project named
 "ORGANUM Demo" only, marked "Placeholder demo data". It refuses if that project has costs of its own.
 `--remove` deletes the placeholder costs and sources (the two studios stay).
+
+For any project, `uv run python scripts/make_placeholder_economics.py` (in `backend`) fills every
+active project, or the ones named with `--project`, with money sources, justification dates, costs, a
+change on one cost and a saved version, marked "Placeholder economics". Amounts differ per project but
+repeat on every run; `--budget` sets the total, `--dry-run` only reports. Projects with costs of their
+own are skipped. `--remove` deletes the rows, sets the budgets back to zero and removes the placeholder
+studios it added.

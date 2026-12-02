@@ -1,9 +1,24 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRef, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import type { ThemeMode } from '../../app/App';
-import { Avatar, Badge, Banner, Button, ConfirmDialog, Text, TextField, useToast } from '../../components/ui';
+import {
+  Avatar,
+  Badge,
+  Banner,
+  Button,
+  ConfirmDialog,
+  SideNav,
+  Text,
+  TextField,
+  useToast,
+} from '../../components/ui';
 import { useCssVarRef } from '../../components/ui/_internal/useCssVar';
 import { cssColor, errorText, roleLabel, v04, type StudioOut } from '../../lib/api/v04';
+import { useT } from '../../lib/i18n';
+import { useAuthStore } from '../auth/authStore';
+import { SettingsSectionBody } from '../settings/SettingsSectionBody';
+import { visibleSections } from '../settings/settingsSections';
 import { ColorField } from '../project/ColorField';
 import { useProjectCards } from '../project/projectMode';
 import { initials } from '../project/ProjectsPage';
@@ -206,10 +221,55 @@ export function StudiosContent() {
   );
 }
 
+/** Settings that belong to the whole studio rather than to one project. */
+const STUDIO_SETTINGS = [
+  'accounts',
+  'capabilities',
+  'default_departments',
+  'calendar',
+  'email',
+  'audit_all',
+] as const;
+
+/** Main panel > Studios: the studios, with the studio-wide settings in the side bar. */
 export function StudiosPage({ theme, onToggleTheme }: { theme: ThemeMode; onToggleTheme: () => void }) {
+  const t = useT();
+  const auth = useAuthStore((s) => s.auth);
+  const [params, setParams] = useSearchParams();
+  const shown = visibleSections({
+    isSuper: auth?.is_super ?? false,
+    isAdmin: auth?.user.role_name === 'admin',
+    isClient: false,
+    capabilities: auth?.capabilities ?? [],
+    permissions: auth?.permissions ?? {},
+  }).filter((s) => (STUDIO_SETTINGS as ReadonlyArray<string>).includes(s.id));
+  const requested = params.get('section') ?? 'studios';
+  const section = shown.some((s) => s.id === requested) ? requested : 'studios';
+  const label = shown.find((s) => s.id === section)?.label ?? 'Studios';
   return (
-    <MainShell theme={theme} onToggleTheme={onToggleTheme} statusText="Studios">
-      <StudiosContent />
+    <MainShell theme={theme} onToggleTheme={onToggleTheme} statusText={t('Studios')}>
+      <div className="org-sidenav-shell org-settings">
+        <div className="org-setnav">
+          <SideNav<string>
+            ariaLabel={t('Studio settings')}
+            activeId={section}
+            onSelect={(id) => setParams(id === 'studios' ? {} : { section: id }, { replace: true })}
+            groups={[
+              { title: t('Studios'), items: [{ id: 'studios', label: t('Studios') }] },
+              {
+                title: t('Studio settings'),
+                items: shown.map((s) => ({ id: s.id, label: t(s.label) })),
+              },
+            ]}
+          />
+        </div>
+        <section className="org-setpanel" aria-label={t(label)}>
+          <header className="org-setpanel__head">
+            <h1 className="org-setpanel__title">{t(label)}</h1>
+          </header>
+          {section === 'studios' ? <StudiosContent /> : <SettingsSectionBody section={section} />}
+        </section>
+      </div>
     </MainShell>
   );
 }

@@ -12,6 +12,7 @@ from app.core.settings import Settings
 from app.main import create_app
 from app.services.auth_service import reset_lockouts
 from tests.conftest import (
+    TEST_ADMIN_PASSWORD,
     attach_csrf_hook,
     login_client,
     make_entity_product_dir,
@@ -228,7 +229,7 @@ async def test_auth_policy_lockout_csrf_origin_session_rotation(
             },
         )
         assert r_locked.status_code == 401
-        assert "Invalid credentials" in r_locked.json()["error"]["message"]
+        assert r_locked.json()["error"]["code"] == "account_locked"
     reset_lockouts()
 
     # 6. Audit log has login/failure/password change events
@@ -529,3 +530,31 @@ async def test_role_and_capacity_matrix_editing(
     assert upd_rp.json()["permissions"]["task.view"] == "all"
     assert (await admin_client.delete(f"{base}/roles/{new_role['id']}")).status_code == 204
     _ = uuid.uuid4()
+
+
+async def test_sign_in_says_what_is_wrong(test_app: tuple[object, AsyncClient, str, Path]) -> None:
+    app, _admin, _proj, _ = test_app
+    reset_lockouts()
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:  # type: ignore[arg-type]
+
+        async def login(username: str, password: str) -> dict[str, Any]:
+            r = await c.post(
+                "/api/v1/auth/login", json={"username": username, "password": password}
+            )
+            assert r.status_code == 401
+            return dict(r.json()["error"])
+
+        assert (await login("nobody_here", "Whatever12345"))["code"] == "unknown_user"
+        first = await login("admin", "WrongPassword1")
+        assert first["code"] == "wrong_password"
+        assert first["details"] == {"attempts_left": 4}
+        assert "4 attempts left" in first["message"]
+        for _ in range(3):
+            await login("admin", "WrongPassword1")
+        locked = await login("admin", "WrongPassword1")
+        assert locked["code"] == "account_locked"
+        assert locked["details"]["minutes"] == 15
+        # Locked: even the right password is refused, and says so.
+        again = await login("admin", TEST_ADMIN_PASSWORD)
+        assert again["code"] == "account_locked"
+    reset_lockouts()

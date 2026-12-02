@@ -30,6 +30,7 @@ from app.models.cost import (
 )
 from app.models.identity import Account, AppAudit, ProjectStudio, Studio
 from app.models.project_db import Department, Entity, Task
+from app.models.tasks import TaskDependency
 from app.services import cost_math as cm
 from app.services import identity_service as ids
 
@@ -153,32 +154,78 @@ async def get_scope(db: AsyncSession, project_uuid: str, studio_id: UUID) -> Cos
 
 async def requirement_states(
     db: AsyncSession, registry: ProjectRegistry, project_uuid: str, reqs: list[CostRequirement]
-) -> tuple[dict[UUID, bool], dict[str, str]]:
-    """Met = every task of the linked department or entity reached the required status."""
+) -> tuple[dict[UUID, bool], dict[str, str], dict[UUID, str]]:
+    """Met = the task (or every task of the linked department or entity) reached the status.
+
+    The state of each requirement is `done`, `pending` or `blocked` (its task waits for an
+    upstream task that is not approved yet).
+    """
     if not reqs:
-        return {}, {}
+        return {}, {}, {}
     try:
         ctx = await registry.get_project(project_uuid, db)
     except AppError:
-        return {r.id: False for r in reqs}, {}
+        return {r.id: False for r in reqs}, {}, {r.id: "pending" for r in reqs}
     by_entity: dict[str, list[str]] = defaultdict(list)
     by_dept: dict[str, list[str]] = defaultdict(list)
+    by_task: dict[str, list[str]] = {}
     names: dict[str, str] = {}
+    blocked: set[str] = set()
     async with ctx.session_factory() as pdb:
-        for eid, did, status in (
-            await pdb.execute(select(Task.entity_id, Task.department_id, Task.status))
+        entity_names = {str(i): n for i, n in (await pdb.execute(select(Entity.id, Entity.name)))}
+        status_of: dict[str, str] = {}
+        for tid, eid, did, status, code, tname in (
+            await pdb.execute(
+                select(
+                    Task.id,
+                    Task.entity_id,
+                    Task.department_id,
+                    Task.status,
+                    Task.task_code,
+                    Task.task_name,
+                )
+            )
         ).all():
             by_entity[str(eid)].append(status)
             by_dept[str(did)].append(status)
-        for model in (Entity, Department):
-            for rid, name in (await pdb.execute(select(model.id, model.name))).all():
-                names[str(rid)] = name
+            by_task[str(tid)] = [status]
+            status_of[str(tid)] = status
+            names[str(tid)] = f"{code} · {entity_names.get(str(eid), '?')} {tname or ''}".strip()
+        for tid, up in (
+            await pdb.execute(select(TaskDependency.task_id, TaskDependency.upstream_task_id))
+        ).all():
+            if status_of.get(str(up)) not in (None, "APP"):
+                blocked.add(str(tid))
+        names.update(entity_names)
+        for rid, name in (await pdb.execute(select(Department.id, Department.name))).all():
+            names[str(rid)] = name
+    tables = {"entity": by_entity, "department": by_dept, "task": by_task}
     out: dict[UUID, bool] = {}
     for r in reqs:
-        states = (by_entity if r.kind == "entity" else by_dept).get(r.target_id, [])
+        states = tables.get(r.kind, by_dept).get(r.target_id, [])
         # Approved work satisfies any weaker requirement.
         out[r.id] = bool(states) and all(s in (r.status, "APP") for s in states)
-    return out, names
+    by_id = {r.id: r for r in reqs}
+    state: dict[UUID, str] = {}
+    for r in reqs:
+        if out[r.id]:
+            state[r.id] = "done"
+        elif (r.kind == "task" and r.target_id in blocked) or (
+            r.depends_on in by_id and not out[r.depends_on]
+        ):
+            state[r.id] = "blocked"
+        else:
+            state[r.id] = "pending"
+    return out, names, state
+
+
+def date_state(states: list[str]) -> str:
+    """Colour of a date on the financing calendar."""
+    if not states:
+        return "none"
+    if all(s == "done" for s in states):
+        return "done"
+    return "blocked" if "blocked" in states else "pending"
 
 
 # --- serialization -----------------------------------------------------------------------------
@@ -309,7 +356,7 @@ async def financing_out(
         .scalars()
         .all()
     )
-    met, names = await requirement_states(db, registry, scope.project_uuid, reqs)
+    met, names, rstate = await requirement_states(db, registry, scope.project_uuid, reqs)
     known = {str(k): v for k, v in met.items()}
     out = []
     for s in sources:
@@ -340,6 +387,7 @@ async def financing_out(
                     "date": d.date.isoformat(),
                     "alert": alert,
                     "satisfied": all(met[r.id] for r in mine),
+                    "state": date_state([rstate[r.id] for r in mine]),
                     "requirements": [
                         {
                             "id": str(r.id),
@@ -349,6 +397,7 @@ async def financing_out(
                             "status": r.status,
                             "depends_on": str(r.depends_on) if r.depends_on else None,
                             "met": met[r.id],
+                            "state": rstate[r.id],
                         }
                         for r in mine
                     ],
@@ -563,12 +612,14 @@ async def conflicts(
     task_dates: dict[str, tuple[str, date | None, date | None]] = {}
     entity_finish: dict[str, date] = {}
     dept_finish: dict[str, date] = {}
+    task_finish: dict[str, date] = {}
     try:
         ctx = await registry.get_project(scope.project_uuid, db)
         async with ctx.session_factory() as pdb:
             for t in (await pdb.execute(select(Task))).scalars():
                 task_dates[str(t.id)] = (t.task_code, t.ideal_start_date, t.ideal_finish_date)
                 if t.ideal_finish_date and t.status != "APP":
+                    task_finish[str(t.id)] = t.ideal_finish_date
                     for key, table in (
                         (str(t.entity_id), entity_finish),
                         (str(t.department_id), dept_finish),
@@ -598,7 +649,7 @@ async def conflicts(
             for r in d["requirements"]:
                 if r["met"]:
                     continue
-                table = entity_finish if r["kind"] == "entity" else dept_finish
+                table = {"entity": entity_finish, "task": task_finish}.get(r["kind"], dept_finish)
                 finish = table.get(r["target_id"])
                 what = f"{r['target_name']} for '{d['label'] or s['name']}'"
                 if when < today:

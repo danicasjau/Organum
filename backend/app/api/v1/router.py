@@ -23,6 +23,7 @@ from app.api.v1.notification_routes import router as notification_router
 from app.api.v1.people_routes import router as people_router
 from app.api.v1.products_api import router as products_router
 from app.api.v1.project_entities import router as project_entities_router
+from app.api.v1.project_options_routes import router as project_options_router
 from app.api.v1.rules_routes import router as rules_router
 from app.api.v1.scenefiles import router as scenefiles_router
 from app.api.v1.schedule_routes import router as schedule_router
@@ -61,5 +62,6 @@ project_router.include_router(files_router)
 project_router.include_router(docnote_router)
 project_router.include_router(artifacts_router)
 project_router.include_router(annotations_router)
+project_router.include_router(project_options_router)
 
 api_router.include_router(project_router)

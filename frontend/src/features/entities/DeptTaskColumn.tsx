@@ -12,6 +12,7 @@ import {
   Stack,
   StatusChip,
   Text,
+  TextField,
   useToast,
   type MenuEntry,
 } from '../../components/ui';
@@ -26,9 +27,13 @@ import { DepartmentTag } from '../departments/DepartmentTag';
 import { useProjectStore } from '../project/projectStore';
 import { TaskUnreadDot } from '../reviews/TaskUnreadDot';
 import { ConfirmTrashDialog, PromptNameDialog } from './EntityDialogs';
-import { useInspectPopupStore } from '../viewer/inspectPopupStore';
+import { useEntitiesStore } from './entitiesStore';
+import { hasPerm, useAuthStore } from '../auth/authStore';
 import { downloadUrl } from '../../lib/download';
 import './DeptTaskColumn.css';
+
+/** Choice in the department list that opens the department settings instead. */
+const NEW_DEPT = '__new__';
 
 export function DeptTaskColumn({
   entity,
@@ -49,7 +54,6 @@ export function DeptTaskColumn({
   const toast = useToast();
   const activeProjectUuid = useProjectStore((s) => s.activeProjectUuid);
   const openSettings = useProjectStore((s) => s.openSettings);
-  const showTask = useInspectPopupStore((s) => s.showTask);
 
   const [collapsedDepts, setCollapsedDepts] = useState<Record<string, boolean>>({});
   const [newTaskForEd, setNewTaskForEd] = useState<EntityDepartmentOut | null>(null);
@@ -59,6 +63,8 @@ export function DeptTaskColumn({
     task: TaskOut;
   } | null>(null);
   const [pickDeptId, setPickDeptId] = useState('');
+  const [quickName, setQuickName] = useState('');
+  const canManageCatalog = hasPerm(useAuthStore((s) => s.auth?.permissions), 'entity.manage');
 
   const refreshTree = async () => {
     await queryClient.invalidateQueries({ queryKey: ['entities', activeProjectUuid] });
@@ -82,6 +88,29 @@ export function DeptTaskColumn({
   const attachedIds = new Set((entity.departments ?? []).map((d) => d.department_id));
   const availableToAdd = catalogDepartments.filter((d) => d.is_active && !attachedIds.has(d.id));
 
+  const quickAdd = async () => {
+    const name = quickName.trim();
+    if (!name) return;
+    try {
+      const existing = catalogDepartments.find((d) => d.name.toLowerCase() === name.toLowerCase());
+      const dept = existing ?? (await apiClient.createDepartment(name, activeProjectUuid));
+      // The same name may belong to an archived department: bring it back instead of a copy.
+      if (existing && !existing.is_active) {
+        await apiClient.updateDepartment(existing.id, { is_active: true }, activeProjectUuid);
+      }
+      await apiClient.addEntityDepartment(entity.id, dept.id, activeProjectUuid);
+      await Promise.all([
+        refreshTree(),
+        queryClient.invalidateQueries({ queryKey: ['departments', activeProjectUuid] }),
+      ]);
+      setQuickName('');
+      onAddDeptDialogOpenChange(false);
+      toast.push('success', `Added ${dept.name} to ${entity.name}`);
+    } catch (err) {
+      toast.push('danger', err instanceof Error ? err.message : 'Failed');
+    }
+  };
+
   const openAddDept = () => {
     setPickDeptId(availableToAdd[0]?.id ?? '');
     onAddDeptDialogOpenChange(true);
@@ -91,7 +120,6 @@ export function DeptTaskColumn({
     {
       id: 'add-dept',
       label: 'Add Department...',
-      disabled: availableToAdd.length === 0,
       onSelect: openAddDept,
     },
     {
@@ -193,11 +221,6 @@ export function DeptTaskColumn({
                         key={task.id}
                         items={[
                           {
-                            id: 'show',
-                            label: 'Show Task…',
-                            onSelect: () => showTask(task.id),
-                          },
-                          {
                             id: 'download',
                             label: 'Download product (.zip)',
                             disabled: !task.product || (task.product.versions ?? []).length === 0,
@@ -235,7 +258,10 @@ export function DeptTaskColumn({
                           data-task-id={task.id}
                           data-selected={selected ? 'true' : undefined}
                           className="org-dtcol__task-row"
-                          onClick={() => onSelectTask(ed.id, task.id)}
+                          onClick={() => {
+                            onSelectTask(ed.id, task.id);
+                            useEntitiesStore.getState().setTaskPanelOpen(true);
+                          }}
                         >
                           <Icon name="layers" size="sm" />
                           <span className="org-dtcol__label">{task.name}</span>
@@ -285,7 +311,7 @@ export function DeptTaskColumn({
             <Button onClick={() => onAddDeptDialogOpenChange(false)}>Cancel</Button>
             <Button
               variant="primary"
-              disabled={!pickDeptId}
+              disabled={!pickDeptId || pickDeptId === NEW_DEPT}
               onClick={async () => {
                 if (!pickDeptId) return;
                 try {
@@ -304,23 +330,50 @@ export function DeptTaskColumn({
         }
       >
         <Stack gap="2">
-          {availableToAdd.length === 0 ? (
-            <Inline gap="2">
+          <Select
+            ariaLabel="Department from catalog"
+            value={pickDeptId}
+            placeholder={
+              availableToAdd.length === 0 ? 'All departments are attached' : 'Choose a department'
+            }
+            onChange={(id) => {
+              if (id === NEW_DEPT) {
+                onAddDeptDialogOpenChange(false);
+                openSettings('departments');
+                return;
+              }
+              setPickDeptId(id);
+            }}
+            options={[
+              ...availableToAdd.map((d) => ({ value: d.id, label: d.name })),
+              ...(canManageCatalog
+                ? [{ value: NEW_DEPT, label: 'New department… (opens Settings)' }]
+                : []),
+            ]}
+          />
+          {canManageCatalog && (
+            <form
+              className="org-dtcol__quick"
+              onSubmit={(e) => {
+                e.preventDefault();
+                void quickAdd();
+              }}
+            >
               <Text size="sm" variant="muted">
-                All active departments are already attached.
+                Or create one now and add it to {entity.name}
               </Text>
-              <Button size="sm" onClick={() => openSettings('departments')}>
-                Edit Catalog
-              </Button>
-            </Inline>
-          ) : (
-            <Select
-              ariaLabel="Department from catalog"
-              value={pickDeptId || availableToAdd[0]!.id}
-              onChange={setPickDeptId}
-              options={availableToAdd.map((d) => ({ value: d.id, label: d.name }))}
-              filterable={false}
-            />
+              <Inline gap="1">
+                <TextField
+                  aria-label="Quick department name"
+                  placeholder="Department name"
+                  value={quickName}
+                  onChange={(e) => setQuickName(e.target.value)}
+                />
+                <Button size="sm" type="submit" disabled={!quickName.trim()}>
+                  Create &amp; add
+                </Button>
+              </Inline>
+            </form>
           )}
         </Stack>
       </Dialog>

@@ -53,7 +53,8 @@ _MAX_SPAN_MONTHS = 600
 
 class RequirementIn(BaseModel):
     id: UUID | None = None
-    kind: Literal["department", "entity"]
+    # New requirements are tasks; departments and entities are kept for older rows.
+    kind: Literal["task", "department", "entity"]
     target_id: str = Field(max_length=36)
     status: str = Field(default="APP", max_length=32)
     depends_on: UUID | None = None
@@ -74,7 +75,9 @@ class DateIn(BaseModel):
 
 
 class BindingIn(BaseModel):
-    kind: Literal["entity", "task", "department", "user"]
+    """ "Linked to" is always an entity."""
+
+    kind: Literal["entity"]
     id: str = Field(max_length=64)
 
 
@@ -199,7 +202,20 @@ async def binding_targets(
                 select(Entity.id, Entity.name, Entity.rel_path).where(Entity.archived_at.is_(None))
             )
         ).all()
-        tasks = (await pdb.execute(select(Task.id, Task.task_code, Task.entity_id))).all()
+        tasks = (
+            await pdb.execute(
+                select(
+                    Task.id,
+                    Task.task_code,
+                    Task.entity_id,
+                    Task.task_name,
+                    Task.status,
+                    Task.ideal_start_date,
+                    Task.ideal_finish_date,
+                )
+            )
+        ).all()
+    names = {i: n for i, n, _p in ents}
     people = await db.execute(select(Account.id, Account.display_name).where(Account.active))
     from app.api.v1.directory_routes import list_members
 
@@ -207,7 +223,17 @@ async def binding_targets(
     return {
         "departments": [{"id": str(i), "name": n} for i, n in depts],
         "entities": [{"id": str(i), "name": p} for i, _n, p in ents if i not in hidden],
-        "tasks": [{"id": str(i), "name": c} for i, c, e in tasks if e not in hidden],
+        "tasks": [
+            {
+                "id": str(i),
+                "name": f"{c} · {names.get(e, '?')}{f' {n}' if n else ''}",
+                "status": st,
+                "start": s.isoformat() if s else None,
+                "finish": f.isoformat() if f else None,
+            }
+            for i, c, e, n, st, s, f in tasks
+            if e not in hidden
+        ],
         "users": [{"id": str(i), "name": n} for i, n in people.all() if str(i) in members],
     }
 

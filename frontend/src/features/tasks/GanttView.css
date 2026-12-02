@@ -760,3 +760,44 @@
     display: none;
   }
 }
+
+@layer components {
+  /* Changes not published yet (draft, or while dragging): the bar takes the colour of changes;
+     a resize splits off the added days in a second colour; the published place is outlined. */
+  .org-gantt__bar[data-change='moved'] {
+    background: var(--series-4);
+    color: var(--text-on-fill);
+  }
+
+  .org-gantt__bar[data-change='resized'] {
+    background: var(--series-2);
+    color: var(--text-on-fill);
+  }
+
+  .org-gantt__added {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: var(--gantt-ext-x, 0px);
+    width: var(--gantt-ext-w, 0px);
+    background: repeating-linear-gradient(
+      135deg,
+      var(--series-3) 0 var(--space-2),
+      color-mix(in srgb, var(--series-3) 70%, var(--text)) var(--space-2) var(--space-3)
+    );
+    pointer-events: none;
+  }
+
+  .org-gantt__published {
+    position: absolute;
+    left: var(--gantt-bar-x, 0px);
+    width: var(--gantt-bar-w, var(--gantt-day-w));
+    top: 50%;
+    height: var(--gantt-bar-h);
+    transform: translateY(-50%);
+    border: var(--border-w-strong) dashed var(--text-dim);
+    border-radius: var(--radius-1);
+    background: color-mix(in srgb, var(--text-dim) 12%, transparent);
+    pointer-events: none;
+  }
+}

@@ -12,6 +12,11 @@ export interface MenuEntry {
   shortcut?: string;
   disabled?: boolean;
   separator?: boolean;
+  /** A title over the next entries (not clickable). */
+  heading?: boolean;
+  /** Shown as a choice with a tick (menuitemradio when `radio` is set). */
+  checked?: boolean;
+  radio?: boolean;
   onSelect?: () => void;
 }
 
@@ -62,31 +67,68 @@ export function MenuBar({
   );
 }
 
+function MenuEntries({ items }: { items: ReadonlyArray<MenuEntry> }) {
+  return items.map((item) => {
+    if (item.separator) return <DropdownMenu.Separator key={item.id} className="org-menu__sep" />;
+    if (item.heading) {
+      return (
+        <DropdownMenu.Label key={item.id} className="org-menu__heading">
+          {item.label}
+        </DropdownMenu.Label>
+      );
+    }
+    if (item.checked !== undefined) {
+      return (
+        <DropdownMenu.CheckboxItem
+          key={item.id}
+          role={item.radio ? 'menuitemradio' : 'menuitemcheckbox'}
+          checked={item.checked}
+          disabled={item.disabled}
+          className="org-menu__item org-menu__item--check"
+          onSelect={item.onSelect}
+        >
+          <span className="org-menu__tick" aria-hidden="true">
+            <DropdownMenu.ItemIndicator>
+              <Icon name="check" size="sm" />
+            </DropdownMenu.ItemIndicator>
+          </span>
+          <span className="org-menu__grow">{item.label}</span>
+        </DropdownMenu.CheckboxItem>
+      );
+    }
+    return (
+      <DropdownMenu.Item
+        key={item.id}
+        disabled={item.disabled}
+        className="org-menu__item"
+        onSelect={item.onSelect}
+      >
+        <span>{item.label}</span>
+      </DropdownMenu.Item>
+    );
+  });
+}
+
 /** Three-dot button that opens a menu. */
-export function MenuButton({ label, items }: { label: string; items: ReadonlyArray<MenuEntry> }) {
+export function MenuButton({
+  label,
+  items,
+  title = 'Options',
+}: {
+  label: string;
+  items: ReadonlyArray<MenuEntry>;
+  title?: string;
+}) {
   return (
     <DropdownMenu.Root>
       <DropdownMenu.Trigger asChild>
-        <Button size="sm" variant="icon" aria-label={label} title="Options">
+        <Button size="sm" variant="icon" aria-label={label} title={title}>
           <Icon name="more" size="sm" />
         </Button>
       </DropdownMenu.Trigger>
       <DropdownMenu.Portal>
         <DropdownMenu.Content align="end" sideOffset={2} className="org-menu__content">
-          {items.map((item) =>
-            item.separator ? (
-              <DropdownMenu.Separator key={item.id} className="org-menu__sep" />
-            ) : (
-              <DropdownMenu.Item
-                key={item.id}
-                disabled={item.disabled}
-                className="org-menu__item"
-                onSelect={item.onSelect}
-              >
-                <span>{item.label}</span>
-              </DropdownMenu.Item>
-            ),
-          )}
+          <MenuEntries items={items} />
         </DropdownMenu.Content>
       </DropdownMenu.Portal>
     </DropdownMenu.Root>

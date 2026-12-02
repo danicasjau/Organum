@@ -116,7 +116,8 @@ test('real app: entity "Add Department" dialog list sits above the dialog', asyn
   const combo = dialog.getByRole('combobox', { name: 'Department from catalog' });
   test.skip((await combo.count()) === 0, 'demo entity already has every department');
   await combo.click();
-  const last = page.getByRole('listbox').getByRole('option').last();
+  // The last choice, "New department…", leaves for Settings: take the last department.
+  const last = page.getByRole('listbox').getByRole('option').filter({ hasNotText: 'New department' }).last();
   await assertOnTop(last);
   const label = (await last.textContent())?.trim() ?? '';
   await last.click();
