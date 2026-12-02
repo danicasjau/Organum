@@ -291,23 +291,3 @@ async def verify_startup_security(
         raise RuntimeError(
             "Refusing non-loopback bind while an account still uses the initial password"
         )
-
-
-async def sync_initial_admin_password(settings: Settings, app_db: AsyncSession) -> None:
-    """Apply the configured initial password while the seeded admin has not changed it."""
-    password = settings.initial_admin_password
-    if len(password) < 10:
-        return
-    account = (
-        await app_db.execute(
-            select(Account).where(
-                Account.username == settings.default_user_username,
-                Account.role == "admin",
-                Account.active.is_(True),
-                Account.has_initial_password.is_(True),
-            )
-        )
-    ).scalar_one_or_none()
-    if account is not None and not verify_password(account.password_hash, password):
-        account.password_hash = hash_password(password)
-        await app_db.commit()

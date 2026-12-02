@@ -18,9 +18,9 @@ from app.services.confo_service import (
     parse_cell,
     read_csv,
 )
-from tests.conftest import attach_csrf_hook, login_client
+from tests.conftest import attach_csrf_hook, login_client, strong_password
 
-STRONG_PW = "ConfoPass1234!"
+STRONG_PW = strong_password()
 
 
 def _col(col_type: str, **kw: Any) -> ConfoColumn:

@@ -203,8 +203,7 @@ def _build_default_role_matrix() -> dict[str, dict[str, str]]:
     return {
         "admin": admin_perms,
         "executive_producer": {
-            k: ("none" if k in {"role.manage", "admin.db"} else "all")
-            for k in ALL_PERMISSION_KEYS
+            k: ("none" if k in {"role.manage", "admin.db"} else "all") for k in ALL_PERMISSION_KEYS
         },
         "writer": dict(artist_perms),
         "producer": producer_perms,
@@ -525,11 +524,7 @@ async def can(
     task: Task | None = None,
 ) -> tuple[bool, str | None]:
     """Central two-layer permission resolver (§3.2). Returns (allowed, via)."""
-    if (
-        auth.project_status == "archived"
-        and perm in WRITE_PERMISSION_KEYS
-        and not auth.is_super
-    ):
+    if auth.project_status == "archived" and perm in WRITE_PERMISSION_KEYS and not auth.is_super:
         return False, None
     if auth.role.name == "admin":
         return True, "role:admin"

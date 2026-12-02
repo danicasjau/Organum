@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { PASSWORD } from './credentials';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { loginAs, selectDemoFile, selectTask } from './helpers';
@@ -16,7 +17,7 @@ test.describe('Phase 2 /viewer Vertical Slice', () => {
       if (msg.type() === 'error') errors.push(msg.text());
     });
 
-    await loginAs(page, 'qa_admin', 'DemoPass123!', { targetPath: '/viewer' });
+    await loginAs(page, 'qa_admin', PASSWORD, { targetPath: '/viewer' });
     await expect(page.getByText('ORGANUM', { exact: true })).toBeVisible();
     await selectTask(page, 'beauty');
     const prodTree = page.getByRole('tree', { name: 'Task product versions' });

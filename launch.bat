@@ -1,19 +1,21 @@
 @echo off
+rem Starts ORGANUM on this computer only (127.0.0.1).
+rem First run: the browser asks you to create the administrator and choose its password.
 setlocal EnableExtensions
 
 set "ROOT=%~dp0"
 if "%ROOT:~-1%"=="\" set "ROOT=%ROOT:~0,-1%"
-
-set "ORGANUM_INITIAL_ADMIN_PASSWORD=adminadmin"
 
 where uv >nul 2>nul
 if errorlevel 1 (
   echo [ORGANUM] Error: 'uv' was not found on PATH.
   echo Install uv from https://docs.astral.sh/uv/ and retry.
   pause
-  exit /b 1b
+  exit /b 1
 )
 
+where npm >nul 2>nul
+if errorlevel 1 for /f "tokens=*" %%i in ('fnm env --shell cmd 2^>nul') do call %%i
 where npm >nul 2>nul
 if errorlevel 1 (
   echo [ORGANUM] Error: 'npm' was not found on PATH.
@@ -48,32 +50,13 @@ if not exist "%ROOT%\frontend\node_modules" (
   popd
 )
 
-if not exist "%ROOT%\data\demo_project\00_Pipeline\project.json" (
-  if not defined ORGANUM_INITIAL_ADMIN_PASSWORD (
-    echo [ORGANUM] First run: set ORGANUM_INITIAL_ADMIN_PASSWORD ^(at least 10 characters^) and start again.
-    pause
-    exit /b 1
-  )
-  echo [ORGANUM] Generating demo project...
-  pushd "%ROOT%\backend"
-  call uv run python scripts/make_demo_data.py
-  if errorlevel 1 (
-    popd
-    echo [ORGANUM] Demo project generation failed.
-    pause
-    exit /b 1
-  )
-  popd
-)
-
 echo [ORGANUM] Starting backend and frontend servers...
-start "ORGANUM Backend (127.0.0.1:8000)" cmd /k "cd /d ""%ROOT%\backend"" && uv run uvicorn app.main:app --reload --host 127.0.0.1 --port 8000"
-start "ORGANUM Frontend (127.0.0.1:5173)" cmd /k "cd /d ""%ROOT%\frontend"" && npm run dev"
+start "ORGANUM Backend (127.0.0.1:8000)" cmd /k "cd /d ""%ROOT%\backend"" && uv run uvicorn app.main:app --host 127.0.0.1 --port 8000"
+start "ORGANUM Frontend (127.0.0.1:5173)" cmd /k "cd /d ""%ROOT%\frontend"" && npm run dev -- --host 127.0.0.1"
 
 echo.
-echo   ORGANUM Frontend : http://127.0.0.1:5173
-echo   ORGANUM Backend  : http://127.0.0.1:8000/docs
+echo   ORGANUM          : http://127.0.0.1:5173
+echo   API documentation: http://127.0.0.1:8000/docs
 echo.
 endlocal
 exit /b 0
-

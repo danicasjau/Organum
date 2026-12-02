@@ -18,9 +18,9 @@ from app.services.schedule_service import (
     overlay,
     summarize,
 )
-from tests.conftest import attach_csrf_hook, login_client
+from tests.conftest import attach_csrf_hook, login_client, strong_password
 
-PW = "SchedPass1234!"
+PW = strong_password()
 
 
 def _live() -> dict[str, Any]:

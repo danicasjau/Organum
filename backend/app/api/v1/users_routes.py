@@ -227,8 +227,15 @@ async def create_user(
     app_db.add(account)
     await app_db.flush()
     app_db.add(ProjectMember(project_uuid=ctx.uuid, account_id=account.id, extra_permissions={}))
-    await ids.audit(app_db, auth.account.id, "user.created", "user", account.id,
-                    {"username": uname, "role": target_role.name}, ctx.uuid)
+    await ids.audit(
+        app_db,
+        auth.account.id,
+        "user.created",
+        "user",
+        account.id,
+        {"username": uname, "role": target_role.name},
+        ctx.uuid,
+    )
     await app_db.commit()
     user = User(
         username=uname,
@@ -304,8 +311,10 @@ async def update_user(
     account = await ids.account_for_local(app_db, user)
 
     fields = payload.model_fields_set
-    if not is_self and account is not None and not can_edit_account(
-        auth.account.power, account.power
+    if (
+        not is_self
+        and account is not None
+        and not can_edit_account(auth.account.power, account.power)
     ):
         raise AppError(
             "forbidden", "You cannot edit someone with equal or higher power", status_code=403
@@ -401,9 +410,13 @@ async def update_user(
             action = "user.activated" if payload.is_active else "user.deactivated"
         user.is_active = payload.is_active
         if account is not None and account.active != payload.is_active:
-            if not auth.is_super and await app_db.scalar(
-                select(func.count()).where(ProjectMember.account_id == account.id)
-            ) != 1:
+            if (
+                not auth.is_super
+                and await app_db.scalar(
+                    select(func.count()).where(ProjectMember.account_id == account.id)
+                )
+                != 1
+            ):
                 raise AppError(
                     "forbidden",
                     "This person works on other projects: remove them from this one instead",
@@ -417,8 +430,15 @@ async def update_user(
         if fields & {"full_name", "email"}:
             account.display_name = user.full_name
             account.email = user.email
-        await ids.audit(app_db, auth.account.id, action, "user", account.id,
-                        {"fields": sorted(fields)}, ctx.uuid)
+        await ids.audit(
+            app_db,
+            auth.account.id,
+            action,
+            "user",
+            account.id,
+            {"fields": sorted(fields)},
+            ctx.uuid,
+        )
         await app_db.commit()
     await write_audit(
         db,

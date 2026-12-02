@@ -7,18 +7,24 @@ from typing import Any
 import pytest
 from httpx import ASGITransport, AsyncClient
 from PIL import Image
+from sqlalchemy import select
 
 from app.core.settings import Settings
 from app.main import create_app
+from app.models.identity import Account
 from app.services.auth_service import reset_lockouts
 from tests.conftest import (
     TEST_ADMIN_PASSWORD,
     attach_csrf_hook,
     login_client,
     make_entity_product_dir,
+    strong_password,
 )
 
-STRONG_PW = "Str0ngPass!2026"
+STRONG_PW = strong_password()
+
+NEW_PW = strong_password()
+WRONG_PW = strong_password()
 
 
 async def _new_authed_client(
@@ -32,18 +38,10 @@ async def _new_authed_client(
 
 
 @pytest.mark.asyncio
-async def test_first_run_does_not_seed_an_account_from_environment(tmp_path: Path) -> None:
+async def test_first_run_admin_sets_own_password_before_any_project(tmp_path: Path) -> None:
     reset_lockouts()
-    app_db = tmp_path / "app.db"
     proj_root = tmp_path / "proj_sec"
-
-    cfg = Settings(
-        app_db_url=f"sqlite+aiosqlite:///{app_db.as_posix()}",
-        demo_project_path=tmp_path / "absent",
-        auto_scan_on_startup=False,
-        bind_host="0.0.0.0",
-        initial_admin_password="EnvironmentPassword123!",
-    )
+    cfg = Settings(app_db_url=f"sqlite+aiosqlite:///{(tmp_path / 'app.db').as_posix()}")
     app = create_app(cfg)
     async with (
         app.router.lifespan_context(app),
@@ -51,73 +49,54 @@ async def test_first_run_does_not_seed_an_account_from_environment(tmp_path: Pat
     ):
         attach_csrf_hook(client)
         boot = (await client.get("/api/v1/auth/bootstrap")).json()
-        assert boot["setup_required"] is True
+        assert boot == {"bootstrap_allowed": True, "setup_required": True}
         denied = await client.post(
             "/api/v1/projects", json={"path": str(proj_root), "name": "SecProj"}
         )
         assert denied.status_code == 403
-        setup = await client.post(
-            "/api/v1/auth/setup",
-            json={"username": "admin", "password": STRONG_PW},
+        assert denied.json()["error"]["code"] == "setup_required"
+        weak = await client.post(
+            "/api/v1/auth/setup", json={"username": "admin", "password": "short"}
         )
-        assert setup.status_code == 204, setup.text
+        assert weak.status_code == 400
+        setup = await client.post(
+            "/api/v1/auth/setup", json={"username": "admin", "password": STRONG_PW}
+        )
+        assert setup.status_code == 201, setup.text
+        assert setup.json()["user"]["role_name"] == "admin"
+
+        # Someone else, without the administrator's session, cannot take the first project.
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as anon:
+            r = await anon.post("/api/v1/projects", json={"path": str(proj_root), "name": "X"})
+            assert r.status_code == 401
+            r = await anon.post("/api/v1/projects/open", json={"path": str(proj_root)})
+            assert r.status_code == 401
+            assert (await anon.get("/api/v1/fs/browse")).status_code == 401
+            again = await anon.post(
+                "/api/v1/auth/setup", json={"username": "evil", "password": STRONG_PW}
+            )
+            assert again.status_code == 409
+
         created = await client.post(
             "/api/v1/projects", json={"path": str(proj_root), "name": "SecProj"}
         )
         assert created.status_code == 201, created.text
         project_uuid = str(created.json()["uuid"])
+
+        async with app.state.app_session_factory() as db:
+            stored = (await db.execute(select(Account.password_hash))).scalar_one()
+        assert stored.startswith("$argon2id$")
+        assert STRONG_PW not in stored
+
+    # The password survives a restart and nothing replaces it.
+    app = create_app(cfg)
+    async with (
+        app.router.lifespan_context(app),
+        AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client,
+    ):
+        attach_csrf_hook(client)
         me = await login_client(client, project_uuid, "admin", STRONG_PW)
         assert me["user"]["must_change_password"] is False
-
-
-@pytest.mark.asyncio
-async def test_user_chosen_initial_password_is_not_overwritten_on_restart(
-    tmp_path: Path,
-) -> None:
-    reset_lockouts()
-    app_db = tmp_path / "app.db"
-    project_path = tmp_path / "initial-admin-project"
-    original_cfg = Settings(
-        app_db_url=f"sqlite+aiosqlite:///{app_db.as_posix()}",
-        demo_project_path=tmp_path / "absent",
-        auto_scan_on_startup=False,
-        initial_admin_password="OriginalInitialPass1!",
-    )
-    original_app = create_app(original_cfg)
-    async with (
-        original_app.router.lifespan_context(original_app),
-        AsyncClient(transport=ASGITransport(app=original_app), base_url="http://test") as client,
-    ):
-        setup = await client.post(
-            "/api/v1/auth/setup",
-            json={"username": "admin", "password": "OriginalInitialPass1!"},
-        )
-        assert setup.status_code == 204, setup.text
-        response = await client.post(
-            "/api/v1/projects", json={"path": str(project_path), "name": "Initial Admin"}
-        )
-        assert response.status_code == 201, response.text
-        project_uuid = str(response.json()["uuid"])
-
-    updated_cfg = original_cfg.model_copy(update={"initial_admin_password": "adminadmin"})
-    updated_app = create_app(updated_cfg)
-    async with (
-        updated_app.router.lifespan_context(updated_app),
-        AsyncClient(transport=ASGITransport(app=updated_app), base_url="http://test") as client,
-    ):
-        attach_csrf_hook(client)
-        await login_client(client, project_uuid, "admin", "OriginalInitialPass1!")
-
-    restarted_cfg = updated_cfg.model_copy(
-        update={"initial_admin_password": "ASecondInitialPass2!"}
-    )
-    restarted_app = create_app(restarted_cfg)
-    async with (
-        restarted_app.router.lifespan_context(restarted_app),
-        AsyncClient(transport=ASGITransport(app=restarted_app), base_url="http://test") as client,
-    ):
-        attach_csrf_hook(client)
-        await login_client(client, project_uuid, "admin", "OriginalInitialPass1!")
 
 
 @pytest.mark.asyncio
@@ -177,7 +156,7 @@ async def test_auth_policy_lockout_csrf_origin_session_rotation(
 
         ch = await mc.post(
             f"/api/v1/projects/{proj_uuid}/auth/change-password",
-            json={"current_password": STRONG_PW, "new_password": "BrandNewPassword#99"},
+            json={"current_password": STRONG_PW, "new_password": NEW_PW},
         )
         assert ch.status_code == 200
         assert ch.json()["user"]["must_change_password"] is False
@@ -195,7 +174,7 @@ async def test_auth_policy_lockout_csrf_origin_session_rotation(
 
     # 4. CSRF & Origin enforcement
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as no_csrf:  # type: ignore[arg-type]
-        await login_client(no_csrf, proj_uuid, "tester_must_change", "BrandNewPassword#99")
+        await login_client(no_csrf, proj_uuid, "tester_must_change", NEW_PW)
         # Mutating call WITHOUT X-CSRF-Token -> 403
         bad_csrf = await no_csrf.post(f"/api/v1/projects/{proj_uuid}/reconcile")
         assert bad_csrf.status_code == 403
@@ -216,7 +195,7 @@ async def test_auth_policy_lockout_csrf_origin_session_rotation(
                 json={
                     "project_uuid": proj_uuid,
                     "username": "tester_must_change",
-                    "password": "WrongPassword123",
+                    "password": WRONG_PW,
                 },
             )
             assert r.status_code == 401
@@ -225,7 +204,7 @@ async def test_auth_policy_lockout_csrf_origin_session_rotation(
             json={
                 "project_uuid": proj_uuid,
                 "username": "tester_must_change",
-                "password": "BrandNewPassword#99",
+                "password": NEW_PW,
             },
         )
         assert r_locked.status_code == 401
@@ -545,13 +524,13 @@ async def test_sign_in_says_what_is_wrong(test_app: tuple[object, AsyncClient, s
             return dict(r.json()["error"])
 
         assert (await login("nobody_here", "Whatever12345"))["code"] == "unknown_user"
-        first = await login("admin", "WrongPassword1")
+        first = await login("admin", WRONG_PW)
         assert first["code"] == "wrong_password"
         assert first["details"] == {"attempts_left": 4}
         assert "4 attempts left" in first["message"]
         for _ in range(3):
-            await login("admin", "WrongPassword1")
-        locked = await login("admin", "WrongPassword1")
+            await login("admin", WRONG_PW)
+        locked = await login("admin", WRONG_PW)
         assert locked["code"] == "account_locked"
         assert locked["details"]["minutes"] == 15
         # Locked: even the right password is refused, and says so.

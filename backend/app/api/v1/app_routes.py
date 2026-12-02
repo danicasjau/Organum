@@ -19,8 +19,8 @@ from app.core.security import (
     check_origin,
     get_account_auth,
     get_current_auth,
-    get_optional_auth,
     require_admin_global,
+    resolve_account,
 )
 from app.core.settings import Settings
 from app.models.app_db import KnownProject, Launcher, UiPref
@@ -41,6 +41,7 @@ from app.services.identity_service import (
     accessible_projects,
     default_departments,
     ensure_local_user,
+    is_super,
 )
 from app.services.launcher_service import autodetect_launchers, is_loopback_client
 from app.services.permissions import AuthContext
@@ -81,11 +82,9 @@ async def create_new_project(
     app_db: Annotated[AsyncSession, Depends(get_app_db)],
     registry: Annotated[ProjectRegistry, Depends(get_project_registry)],
     settings: Annotated[Settings, Depends(get_settings_dep)],
-    auth: Annotated[AuthContext | None, Depends(get_optional_auth)] = None,
 ) -> KnownProjectOut:
-    check_origin(request, settings)
+    account = await _require_admin(request, app_db, settings, "create projects")
     first_project = not await _has_valid_projects(app_db)
-    await _require_admin_unless_bootstrapping(app_db, auth, "create projects")
     ctx = await registry.create_project(
         app_db,
         path=Path(payload.path),
@@ -96,52 +95,46 @@ async def create_new_project(
         else (await default_departments(app_db) or payload.starter_departments),
     )
     if first_project:
-        await _attach_initial_admin(app_db, ctx.uuid, ctx)
+        await _attach_member(app_db, account, ctx)
     known = await app_db.get(KnownProject, ctx.uuid)
     assert known is not None
     return _to_known_out(known)
 
 
-async def _require_admin_unless_bootstrapping(
-    app_db: AsyncSession, auth: AuthContext | None, action: str
-) -> None:
-    """Allow first-project setup only after the initial administrator has been created."""
-    if not await _has_valid_projects(app_db):
-        has_accounts = (await app_db.execute(select(Account.id).limit(1))).first() is not None
-        if not has_accounts:
-            raise AppError(
-                "setup_required",
-                "Create the initial administrator before setting up a project",
-                status_code=403,
-            )
-        return
-    if auth is None:
-        raise AppError("unauthorized", f"Authentication required to {action}", status_code=401)
-    if not auth.is_super:
-        raise AppError("forbidden", f"Only administrators can {action}", status_code=403)
+async def _require_admin(
+    request: Request,
+    app_db: AsyncSession,
+    settings: Settings,
+    action: str,
+    *,
+    admin_only: bool = False,
+) -> Account:
+    """Project create/open and folder browsing always need a signed-in administrator.
 
-
-async def _attach_initial_admin(
-    app_db: AsyncSession, project_uuid: str, ctx: ProjectContext
-) -> None:
-    account = (
-        await app_db.execute(
-            select(Account).where(Account.role == "admin").order_by(Account.created_at).limit(1)
-        )
-    ).scalar_one_or_none()
-    if account is None:
+    Before the first account exists the answer is ``setup_required``: the first
+    administrator is created through ``/auth/setup`` with a password the user chooses.
+    """
+    check_origin(request, settings)
+    if (await app_db.execute(select(Account.id).limit(1))).first() is None:
         raise AppError(
             "setup_required",
-            "The initial administrator account could not be found",
-            status_code=409,
+            "Create the initial administrator before setting up a project",
+            status_code=403,
         )
-    member = await app_db.get(ProjectMember, (project_uuid, account.id))
+    resolved = await resolve_account(request, app_db, settings)
+    if resolved is None:
+        raise AppError("unauthorized", f"Sign in as an administrator to {action}", status_code=401)
+    account = resolved[0]
+    if not (account.role == "admin" if admin_only else is_super(account.role)):
+        raise AppError("forbidden", f"Only administrators can {action}", status_code=403)
+    return account
+
+
+async def _attach_member(app_db: AsyncSession, account: Account, ctx: ProjectContext) -> None:
+    """Make the administrator who set up the first project a member of it."""
+    member = await app_db.get(ProjectMember, (ctx.uuid, account.id))
     if member is None:
-        member = ProjectMember(
-            project_uuid=project_uuid,
-            account_id=account.id,
-            extra_permissions={},
-        )
+        member = ProjectMember(project_uuid=ctx.uuid, account_id=account.id, extra_permissions={})
         app_db.add(member)
     async with ctx.session_factory() as project_db:
         await ensure_local_user(project_db, account, member)
@@ -156,15 +149,12 @@ async def open_existing_project(
     app_db: Annotated[AsyncSession, Depends(get_app_db)],
     registry: Annotated[ProjectRegistry, Depends(get_project_registry)],
     settings: Annotated[Settings, Depends(get_settings_dep)],
-    auth: Annotated[AuthContext | None, Depends(get_optional_auth)] = None,
 ) -> KnownProjectOut:
-    check_origin(request, settings)
+    account = await _require_admin(request, app_db, settings, "open projects")
     first_project = not await _has_valid_projects(app_db)
-    # First run with only stale entries: "locate" an existing project folder anonymously.
-    await _require_admin_unless_bootstrapping(app_db, auth, "open projects")
     ctx, _ = await registry.open_project(app_db, Path(payload.path))
     if first_project:
-        await _attach_initial_admin(app_db, ctx.uuid, ctx)
+        await _attach_member(app_db, account, ctx)
     known = await app_db.get(KnownProject, ctx.uuid)
     assert known is not None
     return _to_known_out(known)
@@ -226,16 +216,9 @@ async def browse_server_folders(
     request: Request,
     app_db: Annotated[AsyncSession, Depends(get_app_db)],
     settings: Annotated[Settings, Depends(get_settings_dep)],
-    auth: Annotated[AuthContext | None, Depends(get_optional_auth)] = None,
     path: str = Query(default=""),
 ) -> FsBrowseResponse:
-    if await _has_valid_projects(app_db):
-        if auth is None:
-            raise AppError("unauthorized", "Authentication required", status_code=401)
-        if auth.role.name != "admin":
-            raise AppError(
-                "forbidden", "Only administrators can browse server folders", status_code=403
-            )
+    await _require_admin(request, app_db, settings, "browse server folders", admin_only=True)
     client_host = request.client.host if request.client else None
     if not is_loopback_client(settings.bind_host) or not is_loopback_client(client_host):
         raise AppError(
@@ -243,7 +226,7 @@ async def browse_server_folders(
             "Server filesystem browser is only available on loopback bindings",
             status_code=403,
         )
-    return await asyncio.to_thread(_browse_sync, path, settings.demo_project_path.parent)
+    return await asyncio.to_thread(_browse_sync, path, settings.projects_root)
 
 
 @router.get("/launchers", response_model=list[LauncherOut])
@@ -277,10 +260,9 @@ async def save_launchers(
     auth: Annotated[AuthContext, Depends(get_current_auth)],
     app_db: Annotated[AsyncSession, Depends(get_app_db)],
 ) -> list[LauncherOut]:
-    if auth.role.name != "admin" and not auth.has_any_scope("scenefile.launch"):
-        raise AppError(
-            "forbidden", "Insufficient permissions to configure launchers", status_code=403
-        )
+    # Launchers are shared by everyone and name programs this computer runs: Admin and EP only.
+    if not auth.is_super:
+        raise AppError("forbidden", "Only administrators can configure launchers", status_code=403)
     await app_db.execute(delete(Launcher))
     created: list[Launcher] = []
     for item in payload.launchers:
@@ -337,9 +319,13 @@ async def list_ui_prefs(
 async def put_ui_pref(
     key: str,
     payload: UiPrefPutRequest,
-    _auth: Annotated[AuthContext, Depends(get_current_auth)],
+    auth: Annotated[AuthContext, Depends(get_current_auth)],
     app_db: Annotated[AsyncSession, Depends(get_app_db)],
 ) -> UiPrefOut:
+    # Shared preferences are for administrators; others only write their own review marks.
+    own = key.startswith("reviews.seen.") and key.endswith(f".{auth.user.id}")
+    if not auth.is_super and not own:
+        raise AppError("forbidden", "Only administrators can change this setting", status_code=403)
     existing = await app_db.get(UiPref, key)
     if existing is None:
         existing = UiPref(key=key, value_json=payload.value_json)

@@ -1,21 +1,35 @@
 /* global fetch, localStorage */
 /**
- * Captures of the documentation (src/features/docs/captures), taken from the demo project.
+ * Captures of the documentation (src/features/docs/captures), taken from the end-to-end fixture.
  *   DOCS_URL=http://127.0.0.1:5173 npm run docs:captures [name...]
- * Point it at a server with demo data only: what is on screen is published with the application.
+ * Point it at a server with fixture data only: what is on screen is published with the application.
+ * Signs in with DOCS_USER / DOCS_PASSWORD, or else with frontend/.e2e-root/data/e2e-credentials.json
+ * (written by backend/tests/fixtures/e2e_project.py). No password is stored in this file.
  */
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from '@playwright/test';
 
+const HERE = path.dirname(fileURLToPath(import.meta.url));
 const BASE = process.env.DOCS_URL ?? 'http://127.0.0.1:5173';
-const USER = process.env.DOCS_USER ?? 'qa_admin';
-const PASSWORD = process.env.DOCS_PASSWORD ?? 'DemoPass123!';
-const OUT = path.resolve(
-  path.dirname(fileURLToPath(import.meta.url)),
-  '../src/features/docs/captures',
-);
+const CREDENTIALS = path.resolve(HERE, '../.e2e-root/data/e2e-credentials.json');
+
+function credentials() {
+  if (process.env.DOCS_USER && process.env.DOCS_PASSWORD) {
+    return { user: process.env.DOCS_USER, password: process.env.DOCS_PASSWORD };
+  }
+  if (!fs.existsSync(CREDENTIALS)) {
+    throw new Error(
+      `Set DOCS_USER and DOCS_PASSWORD, or build the fixture first (npm run test:e2e): ${CREDENTIALS}`,
+    );
+  }
+  const saved = JSON.parse(fs.readFileSync(CREDENTIALS, 'utf8'));
+  return { user: process.env.DOCS_USER ?? saved.admin, password: saved.password };
+}
+
+const { user: USER, password: PASSWORD } = credentials();
+const OUT = path.resolve(HERE, '../src/features/docs/captures');
 const only = process.argv.slice(2);
 
 const view = (name) => async (page) => {

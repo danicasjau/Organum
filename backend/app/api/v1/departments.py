@@ -14,6 +14,7 @@ from sqlalchemy.orm import selectinload
 
 from app.core.deps import get_db, get_project_context
 from app.core.errors import ConflictError, NotFoundError
+from app.core.project_defaults import project_defaults
 from app.core.project_registry import ProjectContext
 from app.core.security import get_project_auth, require
 from app.models.project_db import Department, DepartmentDefaultTask, EntityDepartment, Task
@@ -31,7 +32,11 @@ from app.services.entity_service import (
     resolve_production_rel,
     stop_watches_under,
 )
-from app.services.naming import check_case_insensitive_collision, sanitize_folder_name
+from app.services.naming import (
+    check_case_insensitive_collision,
+    department_short_code,
+    sanitize_folder_name,
+)
 from app.services.permissions import AuthContext, visible_task_ids
 
 router = APIRouter(prefix="/departments", tags=["departments"])
@@ -110,9 +115,8 @@ async def create_department(
 
     all_depts = (await db.execute(select(Department))).scalars().all()
     next_order = max((d.sort_order for d in all_depts), default=-1) + 1
-    raw_sc = (payload.short_code or "".join(c for c in display.upper() if c.isalnum()))[:4]
-    short_code = (raw_sc[:3] if len(raw_sc) >= 3 else (raw_sc + "XXX")[:3]) or "DPT"
-    palette_tokens = [f"--series-{i}" for i in range(1, 8)]
+    short_code = department_short_code(payload.short_code or display)
+    palette_tokens = project_defaults().department_colors
     color = (payload.color or "").strip() or palette_tokens[next_order % len(palette_tokens)]
     dept = Department(
         name=display,

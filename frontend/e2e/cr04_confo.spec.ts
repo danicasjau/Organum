@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, test, type Page } from '@playwright/test';
+import { PASSWORD } from './credentials';
 import { loginAs, logoutViaMenu } from './helpers';
 
 const SCREENSHOTS_DIR = path.resolve(
@@ -61,7 +62,7 @@ test.describe('CR04 §3 Confo', () => {
   test('columns, typed editing, errors, undo, paste, import, export, saved view', async ({
     page,
   }) => {
-    await loginAs(page, 'qa_admin', 'DemoPass123!', { targetPath: '/tasks' });
+    await loginAs(page, 'qa_admin', PASSWORD, { targetPath: '/tasks' });
     await cleanup(page);
     try {
       await page.getByRole('complementary', { name: 'Task views' }).getByRole('button', { name: /^Confo/ }).click();
@@ -209,7 +210,7 @@ test.describe('CR04 §3 Confo', () => {
   });
 
   test('artist sees a read-only Confo, client has no Confo', async ({ page }) => {
-    await loginAs(page, 'art_sam', 'DemoPass123!', { targetPath: '/tasks' });
+    await loginAs(page, 'art_sam', PASSWORD, { targetPath: '/tasks' });
     await page.getByRole('complementary', { name: 'Task views' }).getByRole('button', { name: /^Confo/ }).click();
     const view = page.locator('[data-ui="confo-view"]');
     await expect(view.getByText('Read-only')).toBeVisible();
@@ -217,7 +218,7 @@ test.describe('CR04 §3 Confo', () => {
     await expect(view.getByRole('button', { name: 'Manage columns' })).toHaveCount(0);
     await logoutViaMenu(page);
 
-    await loginAs(page, 'cli_jordan', 'DemoPass123!', { targetPath: '/tasks' });
+    await loginAs(page, 'cli_jordan', PASSWORD, { targetPath: '/tasks' });
     await expect(page.getByRole('complementary', { name: 'Task views' }).getByRole('button', { name: /^Grid/ })).toBeVisible();
     await expect(page.getByRole('complementary', { name: 'Task views' }).getByRole('button', { name: /^Confo/ })).toHaveCount(0);
     const res = await api(page, 'GET', '/confo');

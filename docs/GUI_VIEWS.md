@@ -32,23 +32,12 @@ does not depend on the skin. `npm run check:contrast` checks every theme.
 ## Documentation panel
 
 Text in `features/docs/docsContent.ts`, captures in `features/docs/captures`. To take the captures again
-from a server with demo data only: `DOCS_URL=http://127.0.0.1:5173 npm run docs:captures [name...]`.
+from a server with the end-to-end fixture only (`npm run test:e2e` builds it in `frontend/.e2e-root`):
+`DOCS_URL=http://127.0.0.1:5173 npm run docs:captures [name...]`. It signs in with `DOCS_USER` and
+`DOCS_PASSWORD`, or with the fixture's generated `e2e-credentials.json`; no password is stored in the script.
 
 ## Documents
 
 PDF and spreadsheet notes are listed in the annotations panel, next to the viewer, and are no longer
 copied into the task thread (people are still notified). Pages are at the bottom. The pencil of the
 tool strip draws on a PDF. Messages typed in the panel are anchored to the open page or the picked cell.
-
-## Placeholder costs
-
-`uv run python scripts/make_demo_costs.py` adds studios, money sources and costs to the project named
-"ORGANUM Demo" only, marked "Placeholder demo data". It refuses if that project has costs of its own.
-`--remove` deletes the placeholder costs and sources (the two studios stay).
-
-For any project, `uv run python scripts/make_placeholder_economics.py` (in `backend`) fills every
-active project, or the ones named with `--project`, with money sources, justification dates, costs, a
-change on one cost and a saved version, marked "Placeholder economics". Amounts differ per project but
-repeat on every run; `--budget` sets the total, `--dry-run` only reports. Projects with costs of their
-own are skipped. `--remove` deletes the rows, sets the budgets back to zero and removes the placeholder
-studios it added.

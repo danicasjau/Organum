@@ -1,10 +1,11 @@
 import { expect, test, type Page } from '@playwright/test';
+import { PASSWORD } from './credentials';
 
 /** New entity, moving entities, department choices, the task side panel and project rules. */
 async function login(page: Page, user: string) {
   await page.goto('/login');
   await page.getByLabel('Username').fill(user);
-  await page.getByLabel('Password').fill('DemoPass123!');
+  await page.getByLabel('Password').fill(PASSWORD);
   await page.getByRole('button', { name: 'Sign In' }).click();
   await expect(page).toHaveURL(/\/projects/);
   await page.locator('.org-xcard__open').first().click();

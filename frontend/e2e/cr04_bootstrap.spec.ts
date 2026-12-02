@@ -1,14 +1,14 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, test, type Page } from '@playwright/test';
-import { EMPTY_ROOT } from './bootstrapRoot';
+import { PASSWORD } from './credentials';
+import { EMPTY_ROOT } from './env';
 
 // Runs only through playwright.bootstrap.config.ts (fresh, empty data root).
 const SCREENSHOTS_DIR = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
   '../../docs/screenshots',
 );
-const NEW_PASSWORD = 'FreshPass1234!';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -20,7 +20,7 @@ async function signIn(page: Page, password: string): Promise<void> {
   await expect(page.locator('[data-ui="main-shell"], [data-ui="app-shell"]')).toBeVisible({ timeout: 15000 });
 }
 
-test('fresh empty root: create an administrator, then continue without a login screen', async ({ page }) => {
+test('fresh empty root: the administrator chooses a password, is signed in, creates a project', async ({ page }) => {
   await page.goto('/');
   await expect(page).toHaveURL(/\/login/);
   const setup = page.locator('[data-ui="initial-account-setup"]');
@@ -28,26 +28,26 @@ test('fresh empty root: create an administrator, then continue without a login s
   await expect(page.getByRole('button', { name: 'Sign In' })).toHaveCount(0);
   await page.getByLabel('Username').fill('admin');
   await page.getByLabel('Full name').fill('First Administrator');
-  await page.getByLabel('Password (at least 10 characters)').fill(NEW_PASSWORD);
-  await page.getByLabel('Confirm password').fill(NEW_PASSWORD);
+  await page.getByLabel('Password (at least 10 characters)').fill(PASSWORD);
+  await page.getByLabel('Confirm password').fill(PASSWORD);
   await page.getByRole('button', { name: 'Create Administrator' }).click();
 
-  const form = page.locator('[data-ui="bootstrap-create-project"]');
-  await expect(form).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Sign In' })).toHaveCount(0);
+  // Setup signs the administrator in and opens the Projects window: no project exists yet.
+  await expect(page).toHaveURL(/\/projects/);
+  await expect(page.locator('[data-ui="main-shell"], [data-ui="app-shell"]')).toBeVisible();
   await page.screenshot({ path: path.join(SCREENSHOTS_DIR, 'cr04-bootstrap-dark.png') });
 
-  await form.getByPlaceholder('My Show').fill('Fresh Show');
-  await form.getByPlaceholder(/MyShow/).fill(path.join(EMPTY_ROOT, 'FreshShow'));
-  await form.getByRole('button', { name: 'Create Project' }).click();
-
-  await expect(page.locator('[data-ui="main-shell"], [data-ui="app-shell"]')).toBeVisible();
+  await page.getByRole('button', { name: 'New project' }).click();
+  await page.getByLabel('Project name').fill('Fresh Show');
+  await page.getByLabel('Project folder').fill(path.join(EMPTY_ROOT, 'FreshShow'));
+  await page.getByRole('button', { name: 'Create project' }).click();
+  await expect(page.locator('.org-xcard', { hasText: 'Fresh Show' })).toBeVisible();
 });
 
 test('settings > departments: inline add, rename, code, drag reorder, delete + restore', async ({
   page,
 }) => {
-  await signIn(page, NEW_PASSWORD);
+  await signIn(page, PASSWORD);
   await page.goto('/settings?section=departments');
   const editor = page.locator('[data-ui="departments-settings"]');
   await expect(editor).toBeVisible();
@@ -166,7 +166,7 @@ function isoPlus(base: Date, days: number): string {
 }
 
 test('gantt: draft edits, collision push, selection, milestones, versions', async ({ page }) => {
-  await signIn(page, NEW_PASSWORD);
+  await signIn(page, PASSWORD);
   const depts = (await api(page, 'GET', '/departments')).body as { id: string; name: string }[];
   const mod = depts.find((d) => d.name === 'Modeling')!;
   for (const name of ['gA', 'gB', 'gC', 'gD']) {

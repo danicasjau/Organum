@@ -1,6 +1,7 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, test } from '@playwright/test';
+import { PASSWORD } from './credentials';
 import { loginAs } from './helpers';
 
 const SCREENSHOTS_DIR = path.resolve(
@@ -10,7 +11,7 @@ const SCREENSHOTS_DIR = path.resolve(
 
 test.describe('CR04 phase A admin polish', () => {
   test('roles: search, group, role column, differences-only and clear', async ({ page }) => {
-    await loginAs(page, 'qa_admin', 'DemoPass123!', { targetPath: '/users?section=roles' });
+    await loginAs(page, 'qa_admin', PASSWORD, { targetPath: '/users?section=roles' });
     const matrix = page.getByRole('table', { name: 'Role permissions matrix' });
     await expect(matrix).toBeVisible({ timeout: 10000 });
     const rowCount = () => matrix.locator('tbody tr').count();
@@ -55,7 +56,7 @@ test.describe('CR04 phase A admin polish', () => {
   test('rules: add, delete, reorder conditions and actions with inline validation', async ({
     page,
   }) => {
-    await loginAs(page, 'qa_admin', 'DemoPass123!', { targetPath: '/users?section=rules' });
+    await loginAs(page, 'qa_admin', PASSWORD, { targetPath: '/users?section=rules' });
     const rules = page.locator('[data-ui="admin-rules"]');
     await expect(rules).toBeVisible({ timeout: 10000 });
     await rules.getByRole('button', { name: '+ New Rule' }).click();

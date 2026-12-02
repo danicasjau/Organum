@@ -1,0 +1,24 @@
+{
+  "$comment": "Everything a new project starts with. Admins can override starter_departments in Studios > New projects; this file is the fallback.",
+  "starter_departments": [
+    "Modeling",
+    "Rigging",
+    "Animation",
+    "FX",
+    "Lighting",
+    "Lookdev",
+    "Compositing"
+  ],
+  "department_default_tasks": [
+    "main"
+  ],
+  "department_colors": [
+    "--series-1",
+    "--series-2",
+    "--series-3",
+    "--series-4",
+    "--series-5",
+    "--series-6",
+    "--series-7"
+  ]
+}

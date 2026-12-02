@@ -1,12 +1,15 @@
 import { expect, test, type Page } from '@playwright/test';
+import { PASSWORD } from './credentials';
+import { newPassword } from './env';
+
+const GUEST_PASSWORD = newPassword();
 
 /** v04: login, projects, Cost Control, share and notifications on the demo project. */
-const PW = 'DemoPass123!';
 
 async function login(page: Page, user: string) {
   await page.goto('/login');
   await page.getByLabel('Username').fill(user);
-  await page.getByLabel('Password').fill(PW);
+  await page.getByLabel('Password').fill(PASSWORD);
   await page.getByRole('button', { name: 'Sign In' }).click();
   await expect(page).toHaveURL(/\/projects/);
 }
@@ -162,7 +165,7 @@ test('review link: guest flow, then revoked', async ({ page, browser }) => {
   await page.getByRole('button', { name: 'New review link' }).click();
   const dialog = page.getByRole('dialog');
   await dialog.getByLabel('Title').fill('E2E review');
-  await dialog.getByLabel('Guest password').fill('guestpass');
+  await dialog.getByLabel('Guest password').fill(GUEST_PASSWORD);
   await dialog.getByPlaceholder('Find files to add').fill('png');
   await dialog.locator('button.org-xlist__row').first().click();
   await dialog.getByRole('button', { name: 'Create link' }).click();
@@ -172,7 +175,7 @@ test('review link: guest flow, then revoked', async ({ page, browser }) => {
   const ctx = await browser.newContext();
   const guest = await ctx.newPage();
   await guest.goto(`http://127.0.0.1:14173${path}`);
-  await guest.getByRole('textbox', { name: /Password/ }).fill('guestpass');
+  await guest.getByRole('textbox', { name: /Password/ }).fill(GUEST_PASSWORD);
   await guest.getByLabel('Your name').fill('Gina Guest');
   await guest.getByLabel('Your email').fill('gina@example.com');
   await guest.getByRole('button', { name: 'Open review' }).click();

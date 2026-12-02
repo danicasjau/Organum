@@ -17,6 +17,12 @@ _CONTROL_RE = re.compile(r"[\x00-\x1f\x7f<>:\"|?*]")
 _WS_RE = re.compile(r"\s+")
 
 
+def department_short_code(name: str) -> str:
+    """Three letters for a department: its first letters, padded with X, or DPT."""
+    letters = "".join(c for c in name.upper() if c.isalnum())
+    return (letters + "XXX")[:3] if letters else "DPT"
+
+
 def sanitize_folder_name(raw: str) -> str:
     """Sanitize a user-supplied name into a portable, cross-platform folder name."""
     if "/" in raw or "\\" in raw:

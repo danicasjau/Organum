@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { PASSWORD } from './credentials';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -21,7 +22,7 @@ test.describe('Phase 6A Foundation — Projects, Settings, Departments & PanelSw
     const tempProjectDir = fs.mkdtempSync(path.join(os.tmpdir(), 'organum-e2e-proj-'));
 
     try {
-      await loginAs(page, 'qa_admin', 'DemoPass123!', { targetPath: '/entities' });
+      await loginAs(page, 'qa_admin', PASSWORD, { targetPath: '/entities' });
       await expect(page).toHaveURL(/\/entities/);
       await expect(page.getByText('ORGANUM', { exact: true })).toBeVisible();
       await expect(page.getByRole('button', { name: 'ENTITIES', exact: true })).toBeVisible();

@@ -1,6 +1,7 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, test, type Locator, type Page } from '@playwright/test';
+import { PASSWORD } from './credentials';
 import { loginAs } from './helpers';
 
 const SCREENSHOTS_DIR = path.resolve(
@@ -21,7 +22,7 @@ test.describe('CR04 phase C — studios, working hours, activation periods', () 
   test('companies master list + side panel: search, departments, comments, periods, links', async ({
     page,
   }) => {
-    await loginAs(page, 'qa_admin', 'DemoPass123!', { targetPath: '/users?section=companies' });
+    await loginAs(page, 'qa_admin', PASSWORD, { targetPath: '/users?section=companies' });
     const section = page.locator('[data-ui="companies-section"]');
     await expect(section).toBeVisible();
     const tree = section.getByRole('navigation', { name: 'Studios, clients and groups' });
@@ -77,7 +78,7 @@ test.describe('CR04 phase C — studios, working hours, activation periods', () 
   test('user editor: per-day working hours derive capacity; activation periods; /me edit', async ({
     page,
   }) => {
-    await loginAs(page, 'qa_admin', 'DemoPass123!', { targetPath: '/users' });
+    await loginAs(page, 'qa_admin', PASSWORD, { targetPath: '/users' });
     await page.getByRole('button', { name: /Sam Rivera/ }).click();
     await page.getByRole('button', { name: 'Activation periods' }).click();
     const hours = page.locator('[data-ui="work-hours-editor"]');

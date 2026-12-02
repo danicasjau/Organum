@@ -161,4 +161,3 @@ def compute_workload_grid(
         )
 
     return WorkloadResult(days=all_days, rows=rows, unscheduled_task_ids=unscheduled_ids)
-

@@ -4624,10 +4624,11 @@ export interface components {
         BootstrapInfoOut: {
             /** Bootstrap Allowed */
             bootstrap_allowed: boolean;
-            /** Projects */
-            projects?: components["schemas"]["LoginProjectOption"][];
-            /** Stale Projects */
-            stale_projects?: components["schemas"]["StaleProjectOut"][];
+            /**
+             * Setup Required
+             * @default false
+             */
+            setup_required: boolean;
         };
         /** BudgetIn */
         BudgetIn: {
@@ -6653,13 +6654,6 @@ export interface components {
              */
             invite: string[];
         };
-        /** LoginProjectOption */
-        LoginProjectOption: {
-            /** Uuid */
-            uuid: string;
-            /** Name */
-            name: string;
-        };
         /** LoginRequest */
         LoginRequest: {
             /** Project Uuid */
@@ -7688,18 +7682,6 @@ export interface components {
              * @default []
              */
             dates: components["schemas"]["DateIn"][];
-        };
-        /**
-         * StaleProjectOut
-         * @description A known project whose folder is missing or no longer holds a project.
-         */
-        StaleProjectOut: {
-            /** Uuid */
-            uuid: string;
-            /** Name */
-            name: string;
-            /** Path */
-            path: string;
         };
         /** StudioIn */
         StudioIn: {

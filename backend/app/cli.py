@@ -56,8 +56,7 @@ def main() -> None:
     elif args.command == "serve":
         uvicorn.run("app.main:app", host=args.host, port=args.port, reload=args.reload)
     elif args.command == "export-openapi":
-        settings = get_settings().model_copy(update={"auto_scan_on_startup": False})
-        application = create_app(settings)
+        application = create_app(get_settings())
         schema = application.openapi()
         args.out.write_text(json.dumps(schema, indent=2), encoding="utf-8")
         print(f"Wrote OpenAPI schema to {args.out}")

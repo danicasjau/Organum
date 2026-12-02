@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { PASSWORD } from './credentials';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -23,7 +24,7 @@ test.describe('Phase 7E — Admin Console Rules Engine, Raw DB Viewer, Templates
     });
 
     // 1. Admin (qa_admin) opens /admin -> default Roles & Permissions stays active
-    await loginAs(page, 'qa_admin', 'DemoPass123!', { targetPath: '/admin' });
+    await loginAs(page, 'qa_admin', PASSWORD, { targetPath: '/admin' });
     await expect(page.getByRole('table', { name: 'Role permissions matrix' })).toBeVisible({
       timeout: 10000,
     });
@@ -120,7 +121,7 @@ test.describe('Phase 7E — Admin Console Rules Engine, Raw DB Viewer, Templates
 
     // 7. Producer (prod_maya): can open /admin -> Rules, CANNOT see Roles or Database
     await logoutViaMenu(page);
-    await loginAs(page, 'prod_maya', 'DemoPass123!', { targetPath: '/admin' });
+    await loginAs(page, 'prod_maya', PASSWORD, { targetPath: '/admin' });
     await expect(page.locator('[data-ui="admin-rules"]')).toBeVisible({ timeout: 10000 });
     await expect(page.getByRole('button', { name: 'Database', exact: true })).toHaveCount(0);
     await expect(

@@ -19,9 +19,10 @@ async def test_roles_expose_seeded_defaults_and_differences(
     artist = roles["artist"]
     assert artist["default_permissions"] is not None
     assert set(artist["default_permissions"]) == set(ALL_PERMISSION_KEYS)
-    assert artist["default_permissions"]["task.view"] == DEFAULT_ROLE_PERMISSIONS["artist"][
-        "task.view"
-    ]
+    assert (
+        artist["default_permissions"]["task.view"]
+        == DEFAULT_ROLE_PERMISSIONS["artist"]["task.view"]
+    )
     # Freshly seeded project: live permissions equal the defaults.
     assert artist["permissions"] == artist["default_permissions"]
 

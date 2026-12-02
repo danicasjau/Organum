@@ -487,7 +487,7 @@
     <div class="sec-head">
       <span class="eyebrow">Get started</span>
       <h2>Running in a couple of minutes.</h2>
-      <p class="lead">On Windows, one double-click installs what's missing, creates a demo project and starts everything.</p>
+      <p class="lead">On Windows, one double-click installs what's missing and starts everything. The first visit asks you to create the administrator.</p>
     </div>
     <div class="two" style="align-items:start">
       <div class="panel">
@@ -495,13 +495,12 @@
 <pre class="term"><span class="c">:: needs uv and Node.js 22+ on PATH</span>
 <span class="p">&gt;</span> launch.bat
 
-  ORGANUM Frontend : http://127.0.0.1:5173
-  ORGANUM Backend  : http://127.0.0.1:8000/docs</pre>
+  ORGANUM          : http://127.0.0.1:5173
+  API documentation: http://127.0.0.1:8000/docs</pre>
         <div class="panel-title" style="border-top:1px solid var(--border-dark)">Manual / other systems</div>
 <pre class="term"><span class="c"># backend</span>
 <span class="p">$</span> cd backend
 <span class="p">$</span> uv sync --python 3.12 --all-extras
-<span class="p">$</span> uv run python scripts/make_demo_data.py
 <span class="p">$</span> uv run uvicorn app.main:app --port 8000
 
 <span class="c"># frontend</span>
@@ -511,20 +510,12 @@
       </div>
       <div>
         <div class="panel" style="margin-bottom:20px">
-          <div class="panel-title">Demo accounts — project “ORGANUM Demo”</div>
-          <table class="grid-table">
-            <thead><tr><th>User</th><th>Role</th></tr></thead>
-            <tbody>
-              <tr><td class="mono">prod_maya</td><td>Production</td></tr>
-              <tr><td class="mono">dir_alex</td><td>Director</td></tr>
-              <tr><td class="mono">sup_elena</td><td>Supervisor</td></tr>
-              <tr><td class="mono">lead_marco</td><td>Lead</td></tr>
-              <tr><td class="mono">art_sam</td><td>Artist</td></tr>
-              <tr><td class="mono">ext_li</td><td>External (Outsource FX Co)</td></tr>
-              <tr><td class="mono">cli_jordan</td><td>Client (Client Studio)</td></tr>
-            </tbody>
-          </table>
-          <p class="muted" style="padding:12px 14px 0;font-size:14px">Demo password: <code>DemoPass123!</code>. The <code>admin</code> account must change its password on first login.</p>
+          <div class="panel-title">First run</div>
+          <ol class="muted" style="padding:12px 14px 0 32px;font-size:14px;margin:0">
+            <li>Open ORGANUM: it asks for the first administrator. Choose the username and the password yourself; no default account or password exists.</li>
+            <li>You are signed in and land on Projects. Use <b>New project</b> to create an empty project in a folder you choose.</li>
+            <li>Add people from Users. Each person sets their own password from the welcome email, or with a temporary one they must change.</li>
+          </ol>
         </div>
         <div class="panel accent"><div class="panel-body">
           <p style="margin:0;font-size:15px" class="muted"><b style="color:var(--text)">Good to know:</b> keep the active project on a local SSD rather than a network share — the project database doesn't like network file locking. Copy the folder to the network for archiving.</p>

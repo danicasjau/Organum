@@ -21,9 +21,12 @@ from app.models.project_db import Entity
 from app.models.visibility import FolderSetting
 from app.services.auth_service import hash_password, reset_lockouts
 from app.services.resolver import ROLE_POWER
-from tests.conftest import attach_csrf_hook, make_entity_product_dir
+from tests.conftest import attach_csrf_hook, make_entity_product_dir, strong_password
 
-PW = "Str0ngPass!2026"
+PW = strong_password()
+
+TEMP_PW = strong_password()
+WRONG_PW = strong_password()
 
 
 async def add_account(
@@ -81,7 +84,7 @@ async def test_login_needs_no_project_and_members_only_see_theirs(
     # One session works across projects for those who have them.
     r = await boss.put("/api/v1/auth/active-project", json={"project_uuid": p2})
     assert r.json()["project_uuid"] == p2
-    assert (await boss.get("/api/v1/auth/bootstrap")).json()["projects"] == []
+    assert "projects" not in (await boss.get("/api/v1/auth/bootstrap")).json()
 
 
 async def test_power_rules_and_role_overrides(
@@ -109,10 +112,10 @@ async def test_power_rules_and_role_overrides(
     # A temporary password always has to be changed.
     r = await prod.post(
         f"{base}/users/{users['art']['id']}/reset-password",
-        json={"new_password": "TempPassw0rd!", "must_change_password": False},
+        json={"new_password": TEMP_PW, "must_change_password": False},
     )
     assert r.status_code == 200
-    art = await client_for(app, "art", "TempPassw0rd!")
+    art = await client_for(app, "art", TEMP_PW)
     assert (await art.get(f"{base}/entities")).status_code == 403
 
 
@@ -236,7 +239,7 @@ async def test_lockout_follows_the_account_across_addresses(
     for i in range(25):
         t = ASGITransport(app=app, client=(f"10.0.0.{i + 1}", 1))
         async with AsyncClient(transport=t, base_url="http://test") as c:
-            await c.post("/api/v1/auth/login", json={"username": "victim", "password": "wrong"})
+            await c.post("/api/v1/auth/login", json={"username": "victim", "password": WRONG_PW})
     t = ASGITransport(app=app, client=("10.9.9.9", 1))
     async with AsyncClient(transport=t, base_url="http://test") as c:
         r = await c.post("/api/v1/auth/login", json={"username": "victim", "password": PW})
@@ -247,8 +250,6 @@ async def test_lockout_follows_the_account_across_addresses(
 async def test_project_creation_requires_first_run_account_setup(tmp_path: Path) -> None:
     cfg = Settings(
         app_db_url=f"sqlite+aiosqlite:///{(tmp_path / 'app.db').as_posix()}",
-        demo_project_path=tmp_path / "none",
-        initial_admin_password="",
     )
     app = create_app(cfg)
     async with (

@@ -1,4 +1,6 @@
 import { expect, test } from '@playwright/test';
+import { PASSWORD } from './credentials';
+import { E2E_PROJECT } from './env';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -6,7 +8,7 @@ import { loginAs, selectTask } from './helpers';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const SCREENSHOTS_DIR = path.resolve(__dirname, '../../docs/screenshots');
-const DEMO_PROD_DIR = path.resolve(__dirname, '../../data/demo_project/01_Production');
+const DEMO_PROD_DIR = path.join(E2E_PROJECT, '01_Production');
 
 test.describe('Phase 6B Entities Browser, Scenefiles, Publishing & Entity Tab', () => {
   test('navigates 3-column Entities dock, toggles Browse/Review & Ctrl+E, creates entity, manages entity data & publishes version', async ({
@@ -18,7 +20,7 @@ test.describe('Phase 6B Entities Browser, Scenefiles, Publishing & Entity Tab', 
       if (msg.type() === 'error') errors.push(msg.text());
     });
 
-    await loginAs(page, 'qa_admin', 'DemoPass123!', { targetPath: '/entities' });
+    await loginAs(page, 'qa_admin', PASSWORD, { targetPath: '/entities' });
     await expect(page.getByRole('option', { name: /hero_robot/ })).toBeVisible({ timeout: 10000 });
     await expect(page.getByRole('tree', { name: 'Entity departments and tasks' })).toBeVisible();
     await expect(page.getByRole('tree', { name: 'Task product versions' })).toBeVisible();

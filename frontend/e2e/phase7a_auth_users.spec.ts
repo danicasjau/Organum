@@ -1,9 +1,14 @@
 import { expect, test } from '@playwright/test';
+import { PASSWORD } from './credentials';
+import { newPassword } from './env';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import zlib from 'node:zlib';
 import { ensureHeroRobotSelected, loginAs, logoutViaMenu } from './helpers';
+
+const TEMP_PASSWORD = newPassword();
+const NEW_PASSWORD = newPassword();
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const SCREENSHOTS_DIR = path.resolve(__dirname, '../../docs/screenshots/phase7a');
@@ -121,7 +126,7 @@ test.describe('Phase 7A — Auth, RBAC, Capacities, Client Isolation & Admin Con
     await page.getByRole('button', { name: 'Toggle theme' }).click();
 
     // 2. Sign in as qa_admin and check Users directory, Companies, Departments + create temp user
-    await loginAs(page, 'qa_admin', 'DemoPass123!', { targetPath: '/users' });
+    await loginAs(page, 'qa_admin', PASSWORD, { targetPath: '/users' });
     await expect(page.getByRole('button', { name: 'USERS', exact: true })).toBeVisible();
     await expect(page.getByRole('listbox', { name: 'Users directory' })).toBeVisible();
     await expect(page.getByText('prod_maya')).toBeVisible();
@@ -150,25 +155,25 @@ test.describe('Phase 7A — Auth, RBAC, Capacities, Client Isolation & Admin Con
     const createDialog = page.getByRole('dialog');
     await createDialog.getByLabel('Username').fill('tmp_artist');
     await createDialog.getByLabel('Full Name').fill('Temp Artist');
-    await createDialog.getByLabel('Temporary Password (min 10 chars)').fill('TempPass999!');
+    await createDialog.getByLabel('Temporary Password (min 10 chars)').fill(TEMP_PASSWORD);
     await createDialog.getByRole('button', { name: 'Create User' }).click();
     await expect(page.getByText('Created user @tmp_artist.')).toBeVisible({ timeout: 5000 });
 
     // Log out and sign in as tmp_artist -> verify forced password change modal
     await logoutViaMenu(page);
     await page.getByLabel('Username').fill('tmp_artist');
-    await page.getByLabel('Password').fill('TempPass999!');
+    await page.getByLabel('Password').fill(TEMP_PASSWORD);
     await page.getByRole('button', { name: 'Sign In' }).click();
     await expect(page.getByText('Password Change Required')).toBeVisible({ timeout: 10000 });
-    await page.getByLabel('New Password', { exact: true }).fill('UpdatedPass999!');
-    await page.getByLabel('Confirm New Password', { exact: true }).fill('UpdatedPass999!');
+    await page.getByLabel('New Password', { exact: true }).fill(NEW_PASSWORD);
+    await page.getByLabel('Confirm New Password', { exact: true }).fill(NEW_PASSWORD);
     await page.getByRole('button', { name: 'Set Password' }).click();
     await expect(page.getByText('Password Change Required')).toHaveCount(0, { timeout: 10000 });
     await expect(page).toHaveURL(/\/entities/);
 
     // 3. Log in as qa_admin -> test /me and /admin (Roles + Capacities + Audit Log)
     await logoutViaMenu(page);
-    await loginAs(page, 'qa_admin', 'DemoPass123!', { targetPath: '/me' });
+    await loginAs(page, 'qa_admin', PASSWORD, { targetPath: '/me' });
     await expect(page.getByText('User Identity & Profile')).toBeVisible();
     await expect(page.getByText('8h / day')).toBeVisible();
     const meDark = path.join(SCREENSHOTS_DIR, 'phase7a-me-dark.png');
@@ -195,7 +200,7 @@ test.describe('Phase 7A — Auth, RBAC, Capacities, Client Isolation & Admin Con
 
     // 4. Sign in as dir_alex -> read-only /users, no Admin Console, SUP badge on Lighting/beauty
     await logoutViaMenu(page);
-    await loginAs(page, 'dir_alex', 'DemoPass123!', { targetPath: '/entities' });
+    await loginAs(page, 'dir_alex', PASSWORD, { targetPath: '/entities' });
     await expect(page.getByRole('button', { name: 'USERS', exact: true })).toBeVisible();
     await page.getByRole('button', { name: 'User menu' }).click();
     await expect(page.getByRole('menuitem', { name: 'Admin Console' })).toHaveCount(0);
@@ -207,7 +212,7 @@ test.describe('Phase 7A — Auth, RBAC, Capacities, Client Isolation & Admin Con
 
     // 5. Sign in as art_sam -> no USERS tab, DO badge on Modeling/main
     await logoutViaMenu(page);
-    await loginAs(page, 'art_sam', 'DemoPass123!', { targetPath: '/entities' });
+    await loginAs(page, 'art_sam', PASSWORD, { targetPath: '/entities' });
     await expect(page.getByRole('button', { name: 'USERS', exact: true })).toHaveCount(0);
     await ensureHeroRobotSelected(page);
     const mainRow = page
@@ -217,7 +222,7 @@ test.describe('Phase 7A — Auth, RBAC, Capacities, Client Isolation & Admin Con
 
     // 6. Sign in as cli_jordan -> only shared Lighting/beauty visible, no Scenefiles, no USERS
     await logoutViaMenu(page);
-    await loginAs(page, 'cli_jordan', 'DemoPass123!', { targetPath: '/entities' });
+    await loginAs(page, 'cli_jordan', PASSWORD, { targetPath: '/entities' });
     await expect(page.getByRole('button', { name: 'USERS', exact: true })).toHaveCount(0);
     await expect(page.getByText('Scenefiles', { exact: true })).toHaveCount(0);
     await ensureHeroRobotSelected(page);

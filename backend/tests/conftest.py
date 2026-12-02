@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import os
+import secrets
 import uuid
 from collections.abc import AsyncIterator
 from pathlib import Path
@@ -15,9 +16,17 @@ from app.core.settings import Settings
 from app.main import create_app
 from app.services.auth_service import CSRF_COOKIE_NAME, reset_lockouts
 
-TEST_ADMIN_PASSWORD = "TestAdminPass123!"
 os.environ["ORGANUM_PERIODIC_SECONDS"] = "0"
-os.environ["ORGANUM_INITIAL_ADMIN_PASSWORD"] = "InitialTestPass1!"
+
+
+def strong_password() -> str:
+    """A new random password for each test run: no password is written in the tests."""
+    return f"Pw-{secrets.token_urlsafe(18)}"
+
+
+# pytest loads this file as `conftest` and tests import it as `tests.conftest`: both copies
+# must agree, so the run's password lives in the environment of the test process only.
+TEST_ADMIN_PASSWORD = os.environ.setdefault("ORGANUM_TEST_ADMIN_PASSWORD", strong_password())
 
 
 def attach_csrf_hook(client: AsyncClient) -> None:
@@ -42,7 +51,7 @@ async def create_first_admin(client: AsyncClient) -> None:
             "password": TEST_ADMIN_PASSWORD,
         },
     )
-    assert resp.status_code == 204, resp.text
+    assert resp.status_code == 201, resp.text
 
 
 async def login_client(
@@ -59,28 +68,9 @@ async def login_client(
     return dict(resp.json())
 
 
-async def authenticate_project_admin(
-    client: AsyncClient,
-    project_uuid: str,
-    initial_password: str = "InitialTestPass1!",
-    new_password: str = TEST_ADMIN_PASSWORD,
-) -> None:
-    """Log into a newly created project as admin and satisfy initial password change."""
-    # Accounts are global: a later project reuses the admin whose password was already changed.
-    probe = await client.post(
-        "/api/v1/auth/login", json={"username": "admin", "password": new_password}
-    )
-    if probe.status_code == 200:
-        return
-    await login_client(client, project_uuid, "admin", initial_password)
-    ch_resp = await client.post(
-        f"/api/v1/projects/{project_uuid}/auth/change-password",
-        json={
-            "current_password": initial_password,
-            "new_password": new_password,
-        },
-    )
-    assert ch_resp.status_code == 200, ch_resp.text
+async def authenticate_project_admin(client: AsyncClient, project_uuid: str) -> None:
+    """Sign in to the project as the administrator created by first-run setup."""
+    await login_client(client, project_uuid, "admin", TEST_ADMIN_PASSWORD)
 
 
 def make_entity_product_dir(
@@ -151,7 +141,7 @@ async def test_app(tmp_path: Path) -> AsyncIterator[tuple[object, AsyncClient, s
                 "password": TEST_ADMIN_PASSWORD,
             },
         )
-        assert setup.status_code == 204, setup.text
+        assert setup.status_code == 201, setup.text
         resp = await client.post(
             "/api/v1/projects",
             json={"path": str(proj_root), "name": "Test Project"},

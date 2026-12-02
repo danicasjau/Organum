@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { PASSWORD } from './credentials';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -19,7 +20,7 @@ test.describe('Phase 7C — Tasks Panel Core, Matrix, Kanban, Review Queue, Link
     });
 
     // 1. Producer (prod_maya) on /tasks: Grid, Matrix, Kanban, Review Queue + TaskDetail dock
-    await loginAs(page, 'prod_maya', 'DemoPass123!', { targetPath: '/tasks' });
+    await loginAs(page, 'prod_maya', PASSWORD, { targetPath: '/tasks' });
     await expect(page.getByRole('button', { name: 'TASKS', exact: true })).toBeVisible();
     await expect(page.getByRole('table', { name: 'Tasks table' })).toBeVisible({ timeout: 10000 });
 
@@ -120,7 +121,7 @@ test.describe('Phase 7C — Tasks Panel Core, Matrix, Kanban, Review Queue, Link
 
     // 6. Artist (art_sam) -> /me > My Tasks Focus Inbox
     await logoutViaMenu(page);
-    await loginAs(page, 'art_sam', 'DemoPass123!', { targetPath: '/me' });
+    await loginAs(page, 'art_sam', PASSWORD, { targetPath: '/me' });
     // CR04 §13: /me shows Profile, My Tasks and Preview side by side (no tab switch).
     const inbox = page.locator('[data-ui="my-tasks-inbox"]');
     await expect(inbox).toBeVisible({ timeout: 10000 });
@@ -133,7 +134,7 @@ test.describe('Phase 7C — Tasks Panel Core, Matrix, Kanban, Review Queue, Link
 
     // 7. Director (dir_alex) -> can approve Modeling/main (role), but edit fields remain read-only
     await logoutViaMenu(page);
-    await loginAs(page, 'dir_alex', 'DemoPass123!', { targetPath: '/tasks' });
+    await loginAs(page, 'dir_alex', PASSWORD, { targetPath: '/tasks' });
     const dirGrid = page.getByRole('table', { name: 'Tasks table' });
     await dirGrid.getByRole('row', { name: /hero_robot_MOD_main/i }).click();
     const dirDock = page.locator('[data-ui="task-detail-dock"]');
@@ -143,7 +144,7 @@ test.describe('Phase 7C — Tasks Panel Core, Matrix, Kanban, Review Queue, Link
 
     // 8. Client (cli_jordan) -> ONLY reduced Grid & Review Queue, zero internal leaks
     await logoutViaMenu(page);
-    await loginAs(page, 'cli_jordan', 'DemoPass123!', { targetPath: '/tasks' });
+    await loginAs(page, 'cli_jordan', PASSWORD, { targetPath: '/tasks' });
     await expect(page.getByRole('complementary', { name: 'Task views' }).getByRole('button', { name: /^Grid/ })).toBeVisible();
     await expect(page.getByRole('complementary', { name: 'Task views' }).getByRole('button', { name: /^Review Queue/ })).toBeVisible();
     await expect(page.getByRole('complementary', { name: 'Task views' }).getByRole('button', { name: /^Matrix/ })).toHaveCount(0);

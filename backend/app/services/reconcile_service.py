@@ -22,7 +22,7 @@ from app.models.project_db import (
     ProductVersion,
     Task,
 )
-from app.services.naming import sanitize_folder_name
+from app.services.naming import department_short_code, sanitize_folder_name
 from app.services.udim_service import collect_version_files
 from app.services.visibility import unfiltered
 
@@ -96,8 +96,7 @@ async def _ensure_department(db: AsyncSession, folder_name: str) -> Department:
     if dept is not None:
         return dept
     clean = sanitize_folder_name(folder_name)
-    raw = "".join(c for c in clean.upper() if c.isalnum())
-    short_code = (raw[:3] if len(raw) >= 3 else (raw + "XXX")[:3]) or "DPT"
+    short_code = department_short_code(clean)
     dept = Department(
         name=clean,
         folder_name=clean,

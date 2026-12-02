@@ -7,9 +7,11 @@ from typing import Any
 
 from app.models.identity import Account
 from app.services import mail_templates
-from tests.conftest import make_entity_product_dir
+from tests.conftest import make_entity_product_dir, strong_password
 from tests.test_v04_cost_api import cost  # noqa: F401  (fixture)
 from tests.test_v04_identity import add_account, client_for
+
+TEMP_PW = strong_password()
 
 
 async def test_financing_dates_follow_tasks_and_links_are_entities(cost: Any) -> None:  # noqa: F811
@@ -113,7 +115,7 @@ async def test_mail_rules_welcome_and_language(cost: Any, monkeypatch: Any) -> N
             "username": "newbie",
             "display_name": "New Bie",
             "email": "newbie@example.com",
-            "password": "Temporary-Pass-123!",
+            "password": TEMP_PW,
             "role": "artist",
             "project_uuids": [cost.p1],
         },
@@ -122,7 +124,7 @@ async def test_mail_rules_welcome_and_language(cost: Any, monkeypatch: Any) -> N
     assert r.json()["welcome_sent"] is True
     to, subject, body, html = sent[-1]
     assert to == "newbie@example.com" and subject == "Hello New Bie"
-    assert "your user is newbie" in body and "Temporary-Pass" not in body
+    assert "your user is newbie" in body and TEMP_PW not in body
     assert html and "&lt;b&gt;bold&lt;/b&gt;" in html and "/login?reset=" in html
 
     rendered = mail_templates.render(title="T", text="a\n\nb", link="https://x/y", button="Go")

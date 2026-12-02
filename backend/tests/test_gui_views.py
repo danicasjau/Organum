@@ -1,4 +1,4 @@
-"""Poster covers, studio logos and the placeholder cost script."""
+"""Poster covers, studio logos and the cost fixture of the end-to-end tests."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ from typing import Any
 from httpx import AsyncClient
 from PIL import Image
 
-from scripts import make_demo_costs as demo
+from tests.fixtures import e2e_costs as demo
 from tests.test_v04_identity import add_account, client_for
 
 
@@ -54,7 +54,7 @@ async def test_studio_logo_is_super_only_and_removed_with_the_studio(
     assert list(folder.iterdir()) == []
 
 
-async def test_demo_costs_are_idempotent_and_never_touch_real_costs(
+async def test_fixture_costs_are_idempotent_and_never_touch_real_costs(
     test_app: tuple[Any, AsyncClient, str, Path],
 ) -> None:
     app, admin, p1, _ = test_app

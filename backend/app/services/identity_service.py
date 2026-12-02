@@ -339,24 +339,3 @@ async def adopt_projects(app_db: AsyncSession, projects: list[tuple[str, AsyncSe
                     )
                 )
     await app_db.flush()
-
-
-async def seed_accounts(app_db: AsyncSession, project_uuid: str, db: AsyncSession) -> None:
-    """Demo/seed scripts only: trust the roles written by the script, including Admin."""
-    for user, role in (await db.execute(select(User, Role.name).join(Role))).all():
-        if user.password_hash == UNUSABLE_PASSWORD or await account_for_local(app_db, user):
-            continue
-        account = Account(
-            username=user.username,
-            password_hash=user.password_hash,
-            display_name=user.full_name,
-            email=user.email,
-            role=role,
-            power=ROLE_POWER.get(role, 30),
-        )
-        app_db.add(account)
-        await app_db.flush()
-        app_db.add(
-            ProjectMember(project_uuid=project_uuid, account_id=account.id, extra_permissions={})
-        )
-    await app_db.flush()

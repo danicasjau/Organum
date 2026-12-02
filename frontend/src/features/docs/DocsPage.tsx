@@ -8,7 +8,7 @@ import '../project/project.css';
 import { CHAPTERS, chaptersFor, searchChapters, type DocChapter } from './docsContent';
 import './docs.css';
 
-/** Captures of the demo project, made by `npm run docs:captures`. */
+/** Captures of the end-to-end fixture project, made by `npm run docs:captures`. */
 const CAPTURES = import.meta.glob<string>('./captures/*.jpg', {
   eager: true,
   query: '?url',

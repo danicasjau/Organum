@@ -18,7 +18,6 @@ import { useProjectStore } from '../project/projectStore';
 import { FolderBrowserDialog } from './FolderBrowserDialog';
 import './SettingsDialog.css';
 
-const DEFAULT_STARTER_CSV = 'Modeling, Rigging, Animation, FX, Lighting, Lookdev, Compositing';
 
 function sanitizePreview(raw: string): string {
   return raw
@@ -48,7 +47,7 @@ export function SettingsContent({
   const [createPath, setCreatePath] = useState('');
   const [createName, setCreateName] = useState('');
   const [useStarters, setUseStarters] = useState(true);
-  const [startersText, setStartersText] = useState(DEFAULT_STARTER_CSV);
+  const [startersText, setStartersText] = useState('');
   const [openPath, setOpenPath] = useState('');
   const [browserTarget, setBrowserTarget] = useState<'create' | 'open' | null>(null);
 
@@ -217,6 +216,7 @@ export function SettingsContent({
                 {useStarters && (
                   <TextField
                     aria-label="Starter departments list"
+                    placeholder="Empty: the default departments of Settings"
                     value={startersText}
                     onChange={(e) => setStartersText(e.target.value)}
                   />

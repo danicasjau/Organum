@@ -5,12 +5,10 @@ import logging
 import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
-from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
-from sqlalchemy import select
 
 from app.api.v1.health import router as health_router
 from app.api.v1.router import api_router
@@ -22,8 +20,15 @@ from app.db.app_migrations import upgrade_app_db
 from app.db.session import create_engine_and_sessionmaker, ensure_sqlite_parent_dir
 from app.formats.registry import build_default_registry
 from app.jobs.inprocess import InProcessRunner
-from app.models.app_db import KnownProject
-from app.services.auth_service import sync_initial_admin_password, verify_startup_security
+from app.services.auth_service import verify_startup_security
+
+# Sent with every API answer; a route may set a stricter value of its own (shared files do).
+SECURITY_HEADERS = {
+    "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "SAMEORIGIN",
+    "Referrer-Policy": "same-origin",
+    "Cross-Origin-Opener-Policy": "same-origin",
+}
 
 
 async def _periodic(cfg: Settings, sessions: Any, registry: ProjectRegistry) -> None:
@@ -58,22 +63,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         ensure_sqlite_parent_dir(cfg.app_db_url)
         await asyncio.to_thread(upgrade_app_db, cfg.app_db_url)
 
-        if cfg.auto_scan_on_startup:
-            demo_meta = cfg.demo_project_path / "00_Pipeline" / "project.json"
-            async with app_session_factory() as app_db:
-                existing_rows = (await app_db.execute(select(KnownProject))).scalars().all()
-                has_valid = any(
-                    (Path(row.path) / "00_Pipeline" / "project.json").is_file()
-                    for row in existing_rows
-                )
-                if not has_valid and demo_meta.is_file():
-                    await project_registry.open_project(app_db, cfg.demo_project_path)
-
         async with app_session_factory() as adopt_db:
             await project_registry.adopt_all(adopt_db)
 
         async with app_session_factory() as sec_db:
-            await sync_initial_admin_password(cfg, sec_db)
             await verify_startup_security(cfg, sec_db)
         periodic = (
             asyncio.create_task(_periodic(cfg, app_session_factory, project_registry))
@@ -118,6 +111,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         try:
             response = await call_next(request)
             response.headers["X-Request-ID"] = req_id
+            for name, value in SECURITY_HEADERS.items():
+                response.headers.setdefault(name, value)
             return response
         finally:
             request_id_var.reset(token)

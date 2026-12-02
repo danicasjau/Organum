@@ -1,4 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
+import { PASSWORD } from './credentials';
+import { newPassword } from './env';
 
 /** Main panel, project view, combined settings, executive pages and the document viewer. */
 const shot = (name: string) => ({ path: `../docs/screenshots/gui-${name}.png` });
@@ -6,7 +8,7 @@ const shot = (name: string) => ({ path: `../docs/screenshots/gui-${name}.png` })
 async function login(page: Page, user: string) {
   await page.goto('/login');
   await page.getByLabel('Username').fill(user);
-  await page.getByLabel('Password').fill('DemoPass123!');
+  await page.getByLabel('Password').fill(PASSWORD);
   await page.getByRole('button', { name: 'Sign In' }).click();
   await expect(page).toHaveURL(/\/projects/);
 }
@@ -460,14 +462,14 @@ test('sign in: says which field is wrong, and shows the password on demand', asy
   const user = page.getByLabel('Username');
   const pass = page.getByLabel('Password');
   await user.fill('no_such_person');
-  await pass.fill('Whatever12345');
+  await pass.fill(newPassword());
   await page.getByRole('button', { name: 'Sign In' }).click();
   await expect(page.getByText('No account with this username')).toBeVisible();
   await expect(user).toHaveAttribute('aria-invalid', 'true');
   await page.screenshot({ path: '../docs/screenshots/gui-login-unknown-dark.png' });
 
   await user.fill('art_sam');
-  await pass.fill('WrongPassword1');
+  await pass.fill(newPassword());
   await page.getByRole('button', { name: 'Sign In' }).click();
   await expect(page.getByText(/Incorrect password\. \d+ attempts? left/)).toBeVisible();
   await expect(page.getByText('The password is not correct for this account.')).toBeVisible();
@@ -475,7 +477,7 @@ test('sign in: says which field is wrong, and shows the password on demand', asy
   await expect(pass).toBeFocused();
   await page.screenshot({ path: '../docs/screenshots/gui-login-password-dark.png' });
 
-  await pass.fill('DemoPass123!');
+  await pass.fill(PASSWORD);
   await expect(pass).toHaveAttribute('type', 'password');
   await page.getByRole('button', { name: 'Show the characters' }).click();
   await expect(pass).toHaveAttribute('type', 'text');

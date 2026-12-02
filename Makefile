@@ -1,4 +1,4 @@
-.PHONY: install dev dev-backend dev-frontend migrate scan seed openapi lint test check-contrast screenshots clean
+.PHONY: install dev dev-backend dev-frontend migrate scan openapi lint test check-contrast screenshots clean
 
 PYTHON ?= uv run --directory backend python
 NPM ?= npm --prefix frontend
@@ -18,9 +18,6 @@ dev:
 
 migrate:
 	cd backend && uv run alembic upgrade head
-
-seed:
-	cd backend && uv run python scripts/make_demo_data.py
 
 scan:
 	cd backend && uv run python -m app.cli scan

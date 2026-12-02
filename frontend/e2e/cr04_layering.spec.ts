@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
+import { PASSWORD } from './credentials';
 import { loginAs } from './helpers';
 
 /**
@@ -104,7 +105,7 @@ for (const scope of ['dialog', 'dock'] as const) {
 }
 
 test('real app: entity "Add Department" dialog list sits above the dialog', async ({ page }) => {
-  await loginAs(page, 'qa_admin', 'DemoPass123!', { targetPath: '/entities' });
+  await loginAs(page, 'qa_admin', PASSWORD, { targetPath: '/entities' });
   const entity = page.getByRole('option', { name: /hero_robot/ });
   await expect(entity).toBeVisible({ timeout: 10000 });
   await entity.click({ button: 'right' });

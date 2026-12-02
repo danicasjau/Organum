@@ -1,6 +1,7 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, test } from '@playwright/test';
+import { PASSWORD } from './credentials';
 import { loginAs } from './helpers';
 
 const SCREENSHOTS_DIR = path.resolve(
@@ -12,7 +13,7 @@ test.describe('CR04 §13 /me three-column page', () => {
   test('profile, my tasks and preview in one window; selection, persistence, stacking', async ({
     page,
   }) => {
-    await loginAs(page, 'art_sam', 'DemoPass123!', { targetPath: '/me' });
+    await loginAs(page, 'art_sam', PASSWORD, { targetPath: '/me' });
     const root = page.locator('[data-ui="my-user-page"]');
     await expect(root).toHaveAttribute('data-layout', 'columns');
     await expect(page.getByRole('tab', { name: 'Profile' })).toHaveCount(0);

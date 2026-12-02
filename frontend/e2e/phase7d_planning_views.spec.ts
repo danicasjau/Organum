@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { PASSWORD } from './credentials';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -23,7 +24,7 @@ test.describe('Phase 7D — Gantt, Workload Heatmap & Dual-Mode Dependency/Entit
     });
 
     // 1. Producer (prod_maya) -> /tasks
-    await loginAs(page, 'prod_maya', 'DemoPass123!', { targetPath: '/tasks' });
+    await loginAs(page, 'prod_maya', PASSWORD, { targetPath: '/tasks' });
     await expect(page.getByRole('complementary', { name: 'Task views' }).getByRole('button', { name: /^Gantt/ })).toBeVisible({ timeout: 10000 });
     await expect(page.getByRole('complementary', { name: 'Task views' }).getByRole('button', { name: /^Workload/ })).toBeVisible();
     await expect(page.getByRole('tab', { name: 'Graph' })).toBeVisible();
@@ -135,7 +136,7 @@ test.describe('Phase 7D — Gantt, Workload Heatmap & Dual-Mode Dependency/Entit
 
     // 2. Director (dir_alex): all planning views visible, zero 403s, task bars without supervisor cap are read-only
     await logoutViaMenu(page);
-    await loginAs(page, 'dir_alex', 'DemoPass123!', { targetPath: '/tasks' });
+    await loginAs(page, 'dir_alex', PASSWORD, { targetPath: '/tasks' });
     await page.getByRole('complementary', { name: 'Task views' }).getByRole('button', { name: /^Gantt/ }).click();
     await expect(page.locator('[data-ui="gantt-view"]')).toBeVisible();
     const dirModBar = page
@@ -152,7 +153,7 @@ test.describe('Phase 7D — Gantt, Workload Heatmap & Dual-Mode Dependency/Entit
 
     // 3. Client (cli_jordan): Gantt, Workload, Graph excluded completely, zero 403s
     await logoutViaMenu(page);
-    await loginAs(page, 'cli_jordan', 'DemoPass123!', { targetPath: '/tasks' });
+    await loginAs(page, 'cli_jordan', PASSWORD, { targetPath: '/tasks' });
     await expect(page.getByRole('complementary', { name: 'Task views' }).getByRole('button', { name: /^Grid/ })).toBeVisible({ timeout: 10000 });
     await expect(page.getByRole('complementary', { name: 'Task views' }).getByRole('button', { name: /^Gantt/ })).toHaveCount(0);
     await expect(page.getByRole('complementary', { name: 'Task views' }).getByRole('button', { name: /^Workload/ })).toHaveCount(0);

@@ -13,7 +13,13 @@ COPY alembic_app ./alembic_app
 COPY app ./app
 COPY scripts ./scripts
 
+# Never run the API as root.
+RUN useradd --create-home --uid 10001 organum && mkdir -p /app/data && chown -R organum /app/data
+USER organum
+
+# The startup checks must know the API listens on every interface.
+ENV ORGANUM_BIND_HOST=0.0.0.0
 EXPOSE 8000
 
-CMD ["uv", "run", "uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
+CMD [".venv/bin/uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
 

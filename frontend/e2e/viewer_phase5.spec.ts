@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { PASSWORD } from './credentials';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { loginAs, selectDemoFile } from './helpers';
@@ -16,7 +17,7 @@ test.describe('Phase 5 Formats, Scopes, PDF, DataGrid & Charts', () => {
       if (msg.type() === 'error') errors.push(msg.text());
     });
 
-    await loginAs(page, 'qa_admin', 'DemoPass123!', { targetPath: '/viewer' });
+    await loginAs(page, 'qa_admin', PASSWORD, { targetPath: '/viewer' });
 
     // 1. Open env_light.hdr -> verify float decode + Inspector RGB/Luma Histogram Scope
     await selectDemoFile(page, 'textures', /env_light\.hdr/);

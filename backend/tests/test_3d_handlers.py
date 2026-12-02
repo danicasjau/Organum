@@ -5,8 +5,8 @@ from pathlib import Path
 import pytest
 from httpx import AsyncClient
 
-from scripts.make_demo_data import _write_gltf, _write_obj_and_mtl, _write_usda
 from tests.conftest import make_entity_product_dir, reconcile_files_map
+from tests.fixtures.media import write_gltf, write_obj_and_mtl, write_usda
 
 
 @pytest.mark.asyncio
@@ -16,9 +16,9 @@ async def test_3d_handlers_inspect_and_derive_glb(
     _, client, project_uuid, prod_root = test_app
     model_dir = make_entity_product_dir(prod_root, "hero", "Modeling", "main", "v0001")
 
-    _write_obj_and_mtl(model_dir)
-    _write_gltf(model_dir)
-    _write_usda(model_dir)
+    write_obj_and_mtl(model_dir)
+    write_gltf(model_dir)
+    write_usda(model_dir)
 
     by_name = await reconcile_files_map(client, project_uuid)
     base = f"/api/v1/projects/{project_uuid}"

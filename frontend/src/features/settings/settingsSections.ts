@@ -113,8 +113,8 @@ export const SETTINGS_PANELS: ReadonlyArray<SettingsPanel> = [
     label: 'Programs & system',
     group: 'Application',
     sections: [
-      { id: 'applications', label: 'Applications', visible: all },
-      { id: 'detection', label: 'Detection', visible: all },
+      { id: 'applications', label: 'Applications', visible: boss },
+      { id: 'detection', label: 'Detection', visible: boss },
       { id: 'calendar', label: 'Calendars & Gantts', visible: boss },
       { id: 'email', label: 'Email', visible: boss },
     ],

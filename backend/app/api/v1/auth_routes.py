@@ -30,9 +30,7 @@ from app.schemas.api import (
     BootstrapInfoOut,
     ChangePasswordRequest,
     InitialSetupRequest,
-    LoginProjectOption,
     LoginRequest,
-    StaleProjectOut,
 )
 from app.services import identity_service as ids
 from app.services import mail_templates, mailer
@@ -357,44 +355,34 @@ async def _change_password(
     return await _me(app_db, registry, account, sess, project_uuid)
 
 
+async def _has_valid_projects(app_db: AsyncSession) -> bool:
+    rows = (await app_db.execute(select(KnownProject.path))).scalars().all()
+    return any((Path(p) / "00_Pipeline" / "project.json").is_file() for p in rows)
+
+
 @global_auth_router.get("/bootstrap", response_model=BootstrapInfoOut)
 async def auth_bootstrap_info(
     app_db: Annotated[AsyncSession, Depends(get_app_db)],
 ) -> BootstrapInfoOut:
-    """Return whether initial unauthenticated project creation is permitted.
-
-    Project names are not listed: they would be visible to anyone before signing in.
-    """
-    rows = (
-        (await app_db.execute(select(KnownProject).order_by(KnownProject.last_opened.desc())))
-        .scalars()
-        .all()
-    )
-    stale: list[StaleProjectOut] = []
-    valid: list[LoginProjectOption] = []
-    for r in rows:
-        if (Path(r.path) / "00_Pipeline" / "project.json").is_file():
-            valid.append(LoginProjectOption(uuid=r.uuid, name=r.name))
-        else:
-            stale.append(StaleProjectOut(uuid=r.uuid, name=r.name, path=r.path))
-    allowed = not valid
+    """``setup_required`` while no administrator exists; ``bootstrap_allowed`` while no project."""
+    allowed = not await _has_valid_projects(app_db)
     has_accounts = (await app_db.execute(select(Account.id).limit(1))).first() is not None
-    return BootstrapInfoOut(
-        bootstrap_allowed=allowed,
-        setup_required=allowed and not has_accounts,
-        projects=[],
-        stale_projects=stale if allowed else [],
-    )
+    return BootstrapInfoOut(bootstrap_allowed=allowed, setup_required=not has_accounts)
 
 
-@global_auth_router.post("/setup", status_code=204)
+@global_auth_router.post("/setup", response_model=AuthMeOut, status_code=201)
 async def create_initial_account(
     payload: InitialSetupRequest,
     request: Request,
+    response: Response,
     app_db: Annotated[AsyncSession, Depends(get_app_db)],
+    registry: Annotated[ProjectRegistry, Depends(get_project_registry)],
     settings: Annotated[Settings, Depends(get_settings_dep)],
-) -> Response:
-    """Create the first administrator only while the installation has no projects or accounts."""
+) -> AuthMeOut:
+    """Create the first administrator, with the password the user typed, and sign them in.
+
+    Only possible once: while the installation has no account and no project.
+    """
     check_origin(request, settings)
     username = payload.username.strip()
     if len(username) < 2 or len(username) > 64 or " " in username:
@@ -407,34 +395,44 @@ async def create_initial_account(
     validate_password(payload.password, username)
 
     has_accounts = (await app_db.execute(select(Account.id).limit(1))).first() is not None
-    known_projects = (await app_db.execute(select(KnownProject))).scalars().all()
-    has_projects = any(
-        (Path(project.path) / "00_Pipeline" / "project.json").is_file()
-        for project in known_projects
-    )
     setup_marker = await app_db.get(AppSetting, "initial_setup_complete")
-    if has_accounts or has_projects or setup_marker is not None:
+    if has_accounts or setup_marker is not None or await _has_valid_projects(app_db):
         raise AppError("setup_complete", "Initial account setup is no longer available", 409)
 
-    app_db.add(AppSetting(key="initial_setup_complete", value=True))
-    app_db.add(
-        Account(
-            username=username,
-            password_hash=hash_password(payload.password),
-            display_name=display_name,
-            role="admin",
-            power=100,
-            active=True,
-        )
+    account = Account(
+        username=username,
+        password_hash=hash_password(payload.password),
+        display_name=display_name,
+        role="admin",
+        power=100,
+        active=True,
+        must_change_password=False,
+        has_initial_password=False,
     )
+    app_db.add(AppSetting(key="initial_setup_complete", value=True))
+    app_db.add(account)
     try:
-        await app_db.commit()
+        await app_db.flush()
     except IntegrityError as exc:
         await app_db.rollback()
         raise AppError(
             "setup_complete", "Initial account setup is no longer available", 409
         ) from exc
-    return Response(status_code=204)
+    ip = client_ip_from_request(request)
+    account.last_login = datetime.now(UTC)
+    sess, raw = await ids.create_session(
+        app_db,
+        account,
+        project_uuid=None,
+        ip=ip,
+        user_agent=request.headers.get("user-agent"),
+        remember=False,
+        settings=settings,
+    )
+    await ids.audit(app_db, account.id, "auth.initial_setup", "user", account.id, {"ip": ip})
+    await app_db.commit()
+    set_auth_cookies(response, raw_token=raw, csrf_token=sess.csrf_token, settings=settings)
+    return await _me(app_db, registry, account, sess, None)
 
 
 @global_auth_router.post("/login", response_model=AuthMeOut)

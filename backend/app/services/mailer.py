@@ -69,9 +69,7 @@ def _send(cfg: SmtpConfig, to: str, subject: str, body: str, html: str | None = 
         server.send_message(msg)
 
 
-async def send(
-    cfg: SmtpConfig, to: str, subject: str, body: str, html: str | None = None
-) -> None:
+async def send(cfg: SmtpConfig, to: str, subject: str, body: str, html: str | None = None) -> None:
     try:
         await asyncio.to_thread(_send, cfg, to, subject, body, html)
     except (OSError, smtplib.SMTPException) as exc:

@@ -23,9 +23,15 @@ from app.services.rules_engine import (
     validate_actions_json,
     validate_conditions_json,
 )
-from tests.conftest import TEST_ADMIN_PASSWORD, attach_csrf_hook, create_first_admin, login_client
+from tests.conftest import (
+    TEST_ADMIN_PASSWORD,
+    attach_csrf_hook,
+    create_first_admin,
+    login_client,
+    strong_password,
+)
 
-USER_PW = "Phase7ePass!2026"
+USER_PW = strong_password()
 
 
 async def _setup_phase7e_project(
@@ -36,8 +42,6 @@ async def _setup_phase7e_project(
     proj_root = tmp_path / "proj_7e"
     cfg = Settings(
         app_db_url=f"sqlite+aiosqlite:///{app_db.as_posix()}",
-        demo_project_path=tmp_path / "absent",
-        auto_scan_on_startup=False,
     )
     app = create_app(cfg)
     lifespan_cm = app.router.lifespan_context(app)  # type: ignore[attr-defined]

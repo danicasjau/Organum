@@ -20,8 +20,11 @@ from app.models.social import ShareLink
 from app.models.visibility import FolderSetting
 from app.services import mailer, notify
 from app.services.auth_service import reset_lockouts
-from tests.conftest import make_entity_product_dir
+from tests.conftest import make_entity_product_dir, strong_password
 from tests.test_v04_identity import add_account, client_for
+
+GUEST_PW = strong_password()
+SMTP_PW = strong_password()
 
 
 @pytest.fixture
@@ -172,7 +175,7 @@ async def share(e: Any, client: AsyncClient | None = None, **kw: Any) -> Any:
     body = {
         "project_uuid": e.p1,
         "title": "Review",
-        "password": "guestpass",
+        "password": GUEST_PW,
         "items": [
             {"file_id": e.files["still.png"], "related": [1], "comment": "first"},
             {"file_id": e.files["script.pdf"]},
@@ -182,7 +185,7 @@ async def share(e: Any, client: AsyncClient | None = None, **kw: Any) -> Any:
     return await (client or e.prod).post("/api/v1/share/links", json=body)
 
 
-async def guest(e: Any, url: str, password: str = "guestpass") -> tuple[AsyncClient, str, int]:
+async def guest(e: Any, url: str, password: str = GUEST_PW) -> tuple[AsyncClient, str, int]:
     token = url.rsplit("/", 1)[1]
     c = AsyncClient(transport=ASGITransport(app=e.app), base_url="http://test")
     r = await c.post(
@@ -284,15 +287,15 @@ async def test_link_never_shows_more_than_its_creator(env: Any) -> None:
 async def test_sweep_warns_once_then_expires(env: Any, monkeypatch: pytest.MonkeyPatch) -> None:
     sent: list[tuple[str, str]] = []
 
-    async def fake(_cfg: Any, to: str, subject: str, _body: str) -> None:
+    async def fake(_cfg: Any, to: str, subject: str, _body: str, _html: str | None = None) -> None:
         sent.append((to, subject))
 
     monkeypatch.setattr(mailer, "send_quietly", fake)
     r = await env.admin.put(
         "/api/v1/directory/settings/smtp",
-        json={"host": "mail.test", "sender": "o@test.com", "password": "s3cret"},
+        json={"host": "mail.test", "sender": "o@test.com", "password": SMTP_PW},
     )
-    assert "s3cret" not in r.text and r.json()["smtp"]["has_password"]
+    assert SMTP_PW not in r.text and r.json()["smtp"]["has_password"]
     link = (await share(env, invite=["gina@example.com"])).json()
     assert link["emails_sent"] and sent == [("gina@example.com", "Review: Review")]
     assert (await share(env, invite=["a@b.c\nBcc: x@y.z"])).status_code == 400

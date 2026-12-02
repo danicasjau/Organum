@@ -7,6 +7,8 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field
 
+from app.core.project_defaults import project_defaults
+
 
 class HealthResponse(BaseModel):
     status: str
@@ -32,15 +34,7 @@ class ProjectCreateRequest(BaseModel):
     path: str
     name: str
     starter_departments: list[str] = Field(
-        default_factory=lambda: [
-            "Modeling",
-            "Rigging",
-            "Animation",
-            "FX",
-            "Lighting",
-            "Lookdev",
-            "Compositing",
-        ]
+        default_factory=lambda: list(project_defaults().starter_departments)
     )
 
 
@@ -493,24 +487,11 @@ class ArtifactOut(BaseModel):
 # --- CR03 Phase 7A: Auth, Users, Roles, Capacities, Companies, Shares, Client Allowlist ---
 
 
-class LoginProjectOption(BaseModel):
-    uuid: str
-    name: str
-
-
-class StaleProjectOut(BaseModel):
-    """A known project whose folder is missing or no longer holds a project."""
-
-    uuid: str
-    name: str
-    path: str
-
-
 class BootstrapInfoOut(BaseModel):
+    """Public first-run state. Never lists projects: anyone can read it before signing in."""
+
     bootstrap_allowed: bool
     setup_required: bool = False
-    projects: list[LoginProjectOption] = Field(default_factory=list)
-    stale_projects: list[StaleProjectOut] = Field(default_factory=list)
 
 
 class InitialSetupRequest(BaseModel):
@@ -1846,9 +1827,9 @@ class ExportColumnIn(BaseModel):
     key: str = Field(min_length=1, max_length=128)
     header: str = Field(max_length=256)
     group: str | None = Field(default=None, max_length=128)
-    kind: Literal[
-        "text", "number", "integer", "date", "status", "priority", "boolean", "color"
-    ] = "text"
+    kind: Literal["text", "number", "integer", "date", "status", "priority", "boolean", "color"] = (
+        "text"
+    )
     width: int | None = Field(default=None, ge=4, le=120)
 
 

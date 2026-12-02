@@ -19,9 +19,9 @@ from app.services.availability import (
     parse_hhmm,
     validate_intervals,
 )
-from tests.conftest import attach_csrf_hook, login_client
+from tests.conftest import attach_csrf_hook, login_client, strong_password
 
-PW = "PeoplePass1234!"
+PW = strong_password()
 D = date.fromisoformat
 
 

@@ -17,6 +17,7 @@ from sqlalchemy.ext.asyncio import (
 )
 
 from app.core.errors import AppError, ConflictError, NotFoundError
+from app.core.project_defaults import project_defaults
 from app.core.settings import Settings
 from app.db.migrations import upgrade_project_db
 from app.db.session import create_engine_and_sessionmaker
@@ -29,19 +30,10 @@ from app.models.project_db import (
 )
 from app.models.user import User
 from app.services.identity_service import adopt_projects, project_info
+from app.services.naming import department_short_code
 from app.services.permissions import seed_project_auth, sync_user_project_index
 from app.services.reconcile_service import ReconcileReport, reconcile_project
 from app.storage.local import LocalStorage
-
-DEFAULT_STARTER_DEPARTMENTS: list[str] = [
-    "Modeling",
-    "Rigging",
-    "Animation",
-    "FX",
-    "Lighting",
-    "Lookdev",
-    "Compositing",
-]
 
 
 @dataclass
@@ -126,9 +118,7 @@ class ProjectRegistry:
         if project_json_path.exists():
             raise ConflictError(f"A project already exists at '{resolved}'")
         if resolved.exists() and not resolved.is_dir():
-            raise AppError(
-                "invalid_path", f"'{resolved}' is a file, not a folder", status_code=400
-            )
+            raise AppError("invalid_path", f"'{resolved}' is a file, not a folder", status_code=400)
 
         try:
             for d in (
@@ -177,18 +167,16 @@ class ProjectRegistry:
         ctx = self._build_context(proj_uuid, clean_name, resolved)
         async with ctx.session_factory() as session:
             session.add(ProjectMeta(uuid=proj_uuid, name=clean_name, schema_version=3))
+            defaults = project_defaults()
             depts = starter_departments or []
-            palette_tokens = [f"--series-{i}" for i in range(1, 8)]
+            palette_tokens = defaults.department_colors
             used_codes: set[str] = set()
             for idx, dept_name in enumerate(depts):
                 clean_d = dept_name.strip()
                 if not clean_d:
                     continue
                 folder = clean_d.replace(" ", "_")
-                raw_code = "".join(ch for ch in clean_d.upper() if ch.isalnum())
-                base_code = (
-                    raw_code[:3] if len(raw_code) >= 3 else (raw_code + "XXX")[:3]
-                ) or "DPT"
+                base_code = department_short_code(clean_d)
                 short_code = base_code
                 c_idx = 1
                 while short_code in used_codes:
@@ -205,14 +193,15 @@ class ProjectRegistry:
                 )
                 session.add(dept)
                 await session.flush()
-                session.add(
-                    DepartmentDefaultTask(
-                        department_id=dept.id,
-                        name="main",
-                        folder_name="main",
-                        sort_order=0,
+                for order, task_name in enumerate(defaults.department_default_tasks):
+                    session.add(
+                        DepartmentDefaultTask(
+                            department_id=dept.id,
+                            name=task_name,
+                            folder_name=task_name.replace(" ", "_"),
+                            sort_order=order,
+                        )
                     )
-                )
             await seed_project_auth(
                 session,
                 self._settings,

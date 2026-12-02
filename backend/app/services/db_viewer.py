@@ -68,12 +68,8 @@ def _install_readonly_authorizer(conn: sqlite3.Connection) -> None:
     ) -> int:
         if action not in allowed:
             return sqlite3.SQLITE_DENY
-        if (
-            action == sqlite3.SQLITE_READ
-            and arg1
-            and arg2
-            and (arg1.lower(), arg2.lower()) in _SENSITIVE_COL_PAIRS
-        ):
+        # Read as NULL, whatever alias or expression the query wraps the column in.
+        if action == sqlite3.SQLITE_READ and arg2 and _is_sensitive_column(arg2, arg1):
             return sqlite3.SQLITE_IGNORE
         return sqlite3.SQLITE_OK
 

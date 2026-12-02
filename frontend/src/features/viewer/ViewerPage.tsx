@@ -183,10 +183,7 @@ export function ViewerPage({
   useEffect(() => {
     if (projects.length === 0) return;
     if (!activeProjectUuid || !projects.some((p) => p.uuid === activeProjectUuid)) {
-      const preferred =
-        projects.find((p) => p.exists_on_disk && p.name === 'ORGANUM Demo') ??
-        projects.find((p) => p.exists_on_disk) ??
-        projects[0]!;
+      const preferred = projects.find((p) => p.exists_on_disk) ?? projects[0]!;
       setActiveProject(preferred.uuid, queryClient);
     }
   }, [projects, activeProjectUuid, setActiveProject, queryClient]);
@@ -200,7 +197,7 @@ export function ViewerPage({
     }
   }, [activeProjectUuid, selectedFileState, searchParams, setSearchParams]);
 
-  // Auto-select first demo render file if none active yet
+  // Auto-select the first render file when none is active yet
   const { data: tree } = useQuery({
     queryKey: ['entities', activeProjectUuid],
     queryFn: () => apiClient.listEntities(activeProjectUuid),

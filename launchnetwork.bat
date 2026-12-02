@@ -10,7 +10,6 @@ set "PS=%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe"
 rem The API applies its network rules: no program launching or server folder browsing,
 rem and no start while an account still uses its initial password.
 set "ORGANUM_BIND_HOST=0.0.0.0"
-set "ORGANUM_INITIAL_ADMIN_PASSWORD="
 if not defined WEB_PORT set "WEB_PORT=5173"
 
 where uv >nul 2>nul

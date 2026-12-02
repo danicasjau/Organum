@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { PASSWORD } from './credentials';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { loginAs, selectDemoFile, selectTask } from './helpers';
@@ -16,7 +17,7 @@ test.describe('Phase 3 3D Viewer & Annotation Plane', () => {
       if (msg.type() === 'error') errors.push(msg.text());
     });
 
-    await loginAs(page, 'qa_admin', 'DemoPass123!', { targetPath: '/viewer' });
+    await loginAs(page, 'qa_admin', PASSWORD, { targetPath: '/viewer' });
     await selectTask(page, 'main');
     const prodTree = page.getByRole('tree', { name: 'Task product versions' });
     await expect(prodTree.getByRole('treeitem', { name: /robot\.gltf/ }).first()).toBeVisible();

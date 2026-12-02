@@ -101,7 +101,10 @@ class EmailChannel:
         if message.actor:
             text = f"{message.actor}: {text}"
         plain, html = mt.render(
-            title=message.title, text=text, button="Open in ORGANUM", link=link,
+            title=message.title,
+            text=text,
+            button="Open in ORGANUM",
+            link=link,
             footer=rules["footer"],
         )
         job = asyncio.create_task(

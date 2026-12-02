@@ -1,28 +1,16 @@
-"""Placeholder studios, money sources and costs for previewing Cost Control on the demo project.
+"""Studios, money sources and costs of the end-to-end fixture project (tests only).
 
 Only touches the project named "ORGANUM Demo", and refuses when it already has real costs.
-Every row says it is a placeholder. Running it again replaces only its own rows.
-
-    uv run python scripts/make_demo_costs.py            add or refresh
-    uv run python scripts/make_demo_costs.py --remove   delete the placeholder rows
+Every row is marked; running it again replaces only its own rows.
 """
 
 from __future__ import annotations
 
-import argparse
-import asyncio
-import sys
 from datetime import date
-from pathlib import Path
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-
-from app.core.settings import Settings
-from app.db.app_migrations import upgrade_app_db
-from app.db.session import create_engine_and_sessionmaker
 from app.models.app_db import KnownProject
 from app.models.cost import CostDate, CostEventuality, CostItem, CostScope, CostSource
 from app.models.identity import ProjectStudio, Studio
@@ -30,7 +18,7 @@ from app.services.cost_math import to_cents
 from app.services.cost_service import get_scope
 
 PROJECT = "ORGANUM Demo"
-MARK = "Placeholder demo data"
+MARK = "E2E fixture data"
 STUDIOS = (("Demo Studio North", "--series-1", 65.0), ("Demo Studio South", "--series-3", 35.0))
 
 # name, origin, expected, granted, incentive base, %, claimed
@@ -132,12 +120,12 @@ async def seed(db: AsyncSession, *, remove: bool = False, year: int | None = Non
     for model, text in ((CostItem, CostItem.description), (CostSource, CostSource.notes)):
         real = select(model.id).where(model.scope_id.in_(ids), text != MARK).limit(1)
         if not remove and (await db.execute(real)).first() is not None:
-            return "The demo project already has costs of its own: nothing was changed."
+            return "The fixture project already has costs of its own: nothing was changed."
     for scope in scopes:
         await _clear(db, scope)
     if remove:
         await db.commit()
-        return "Placeholder rows removed."
+        return "Fixture rows removed."
     total = sum(
         s.share_pct
         for s in (
@@ -159,21 +147,4 @@ async def seed(db: AsyncSession, *, remove: bool = False, year: int | None = Non
         scope = await get_scope(db, known.uuid, studio.id)
         await _fill(db, scope, share, year or date.today().year)
     await db.commit()
-    return f"Placeholder costs added to '{PROJECT}'."
-
-
-async def main(remove: bool) -> None:
-    settings = Settings()
-    await asyncio.to_thread(upgrade_app_db, settings.app_db_url)
-    engine, sessions = create_engine_and_sessionmaker(settings.app_db_url)
-    try:
-        async with sessions() as db:
-            print(await seed(db, remove=remove))
-    finally:
-        await engine.dispose()
-
-
-if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--remove", action="store_true")
-    asyncio.run(main(parser.parse_args().remove))
+    return f"Fixture costs added to '{PROJECT}'."

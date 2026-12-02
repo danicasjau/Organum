@@ -193,9 +193,7 @@ async def _resolve_auth_from_cookie(
     *,
     allow_must_change: bool = False,
 ) -> AuthContext | None:
-    resolved = await resolve_account(
-        request, app_db, settings, allow_must_change=allow_must_change
-    )
+    resolved = await resolve_account(request, app_db, settings, allow_must_change=allow_must_change)
     if resolved is None:
         return None
     account, sess = resolved
@@ -205,9 +203,7 @@ async def _resolve_auth_from_cookie(
         if target is None or not await can_access_project(app_db, account, target):
             projects = await accessible_projects(app_db, account)
             if not projects:
-                raise AppError(
-                    "no_project", "You are not a member of any project", status_code=403
-                )
+                raise AppError("no_project", "You are not a member of any project", status_code=403)
             target = projects[0].uuid
     auth = await build_auth_context(app_db, registry, account, sess, target)
     # Read by the ORM filter in services.visibility for every query of this request.
@@ -337,7 +333,6 @@ def client_ip_from_request(request: Request) -> str:
     return request.client.host if request.client and request.client.host else "unknown"
 
 
-# Backwards-compatible alias type if imported anywhere by legacy code
 def require_admin_global() -> Callable[..., Awaitable[AuthContext]]:
     async def _dep(auth: Annotated[AuthContext, Depends(get_current_auth)]) -> AuthContext:
         if not auth.is_super:
@@ -345,10 +340,6 @@ def require_admin_global() -> Callable[..., Awaitable[AuthContext]]:
         return auth
 
     return _dep
-
-
-def get_current_user_id(auth: AuthContext) -> UUID:
-    return auth.user.id
 
 
 @dataclass

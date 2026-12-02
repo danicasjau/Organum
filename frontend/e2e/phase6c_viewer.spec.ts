@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { PASSWORD } from './credentials';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { loginAs, selectDemoFile } from './helpers';
@@ -16,7 +17,7 @@ test.describe('Phase 6C Viewer — Two-Row Topbar, Tool Wells, LayerStrip & UDIM
       if (msg.type() === 'error') errors.push(msg.text());
     });
 
-    await loginAs(page, 'qa_admin', 'DemoPass123!', { targetPath: '/entities' });
+    await loginAs(page, 'qa_admin', PASSWORD, { targetPath: '/entities' });
 
     // 1. Inspect two-row topbar + 8 tool wells, select beauty_aovs.exr in Browse mode first
     const topbar = page.getByRole('toolbar', { name: 'Viewer controls' });
