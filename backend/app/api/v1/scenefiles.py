@@ -16,7 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sse_starlette.sse import EventSourceResponse
 from watchfiles import awatch
 
-from app.core.deps import get_db, get_format_registry, get_project_context
+from app.core.deps import get_app_db, get_db, get_format_registry, get_project_context
 from app.core.errors import AppError, ConflictError, NotFoundError
 from app.core.project_registry import ProjectContext
 from app.core.security import get_project_auth, require_not_archived
@@ -413,12 +413,17 @@ async def watch_scenefiles_sse(
     auth: Annotated[AuthContext, Depends(get_project_auth)],
     ctx: Annotated[ProjectContext, Depends(get_project_context)],
     db: Annotated[AsyncSession, Depends(get_db)],
+    app_db: Annotated[AsyncSession, Depends(get_app_db)],
     path: str = Query(default=""),
 ) -> EventSourceResponse:
     scene_root = await _task_scenefiles_root(db, ctx, task_id, auth)
     target = _resolve_in_scenefiles(scene_root, path)
     if not target.is_dir():
         target = scene_root
+    # The stream can stay open for hours: give both database connections back now
+    # (the same sessions the access checks used), or open watches exhaust the pools.
+    await db.close()
+    await app_db.close()
 
     async def _gen() -> AsyncIterator[dict[str, str]]:
         stop_ev = asyncio.Event()

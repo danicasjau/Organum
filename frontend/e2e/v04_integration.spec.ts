@@ -61,7 +61,8 @@ async function setup(page: Page) {
 
 test('aggregate views start from the main panel', async ({ page }) => {
   await login(page, 'qa_admin');
-  await page.getByRole('button', { name: 'Tasks of all active projects' }).click();
+  await page.getByRole('navigation', { name: 'Main panels' }).getByRole('button', { name: 'Tasks' }).click();
+  await page.getByRole('menuitem', { name: 'Tasks of all active projects' }).click();
   await expect(page.getByText(/^[1-9]\d* tasks$/)).toBeVisible();
   await page.screenshot({ path: '../docs/screenshots/v04-tasks-all-dark.png' });
   await page.getByRole('link', { name: 'ENTITIES' }).click();
@@ -84,9 +85,9 @@ test('cost control: source, cost, cashflow drag, version, super admin', async ({
   const dialog = page.getByRole('dialog');
   await dialog.getByLabel('Name', { exact: true }).fill('ICEC grant');
   await dialog.getByRole('button', { name: 'Add date' }).click();
-  await dialog.getByRole('button', { name: 'Add requirement' }).click();
+  await dialog.getByRole('button', { name: 'Add required task' }).click();
   await dialog.getByRole('button', { name: 'Save' }).click();
-  await expect(page.getByRole('button', { name: 'ICEC grant' })).toBeVisible();
+  await expect(page.getByRole('cell', { name: 'ICEC grant' }).getByRole('button')).toBeVisible();
   await expect(page.locator('.org-cost-alert[data-alert="red"]')).toBeVisible();
   await page.screenshot({ path: '../docs/screenshots/v04-cost-financing-dark.png' });
 

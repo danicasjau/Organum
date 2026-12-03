@@ -65,3 +65,26 @@ export async function selectDemoFile(
   await fileItem.click();
 }
 
+
+/** The "Annotations N" switch of the viewer inspector. */
+export const annotationsSwitch = (page: Page) =>
+  page.getByRole('radio', { name: /^Annotations \d+$/ });
+
+export async function expectAnnotationCount(page: Page, count: number): Promise<void> {
+  await expect(page.getByRole('radio', { name: `Annotations ${count}`, exact: true })).toBeVisible({
+    timeout: 5000,
+  });
+}
+
+/** Removes every annotation of the open file (right-click > Delete Annotation). */
+export async function clearAnnotations(page: Page): Promise<void> {
+  await annotationsSwitch(page).click();
+  const items = page.locator('[data-kind="annotation"]');
+  while ((await items.count()) > 0) {
+    const before = await items.count();
+    await items.first().click({ button: 'right' });
+    await page.getByRole('menuitem', { name: 'Delete Annotation' }).click();
+    await expect(items).toHaveCount(before - 1);
+  }
+  await expectAnnotationCount(page, 0);
+}

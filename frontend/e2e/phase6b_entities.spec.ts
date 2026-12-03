@@ -11,7 +11,7 @@ const SCREENSHOTS_DIR = path.resolve(__dirname, '../../docs/screenshots');
 const DEMO_PROD_DIR = path.join(E2E_PROJECT, '01_Production');
 
 test.describe('Phase 6B Entities Browser, Scenefiles, Publishing & Entity Tab', () => {
-  test('navigates 3-column Entities dock, toggles Browse/Review & Ctrl+E, creates entity, manages entity data & publishes version', async ({
+  test('navigates 3-column Entities dock, toggles Ctrl+E, creates entity, manages entity data & publishes version', async ({
     page,
   }) => {
     const errors: string[] = [];
@@ -38,17 +38,22 @@ test.describe('Phase 6B Entities Browser, Scenefiles, Publishing & Entity Tab', 
     await page.screenshot({ path: path.join(SCREENSHOTS_DIR, 'phase6b-entities-light.png') });
     await page.getByRole('button', { name: 'Toggle theme' }).click();
 
-    // Verify Entity tab in Inspector (edit typed entity_data & save)
-    await page.getByRole('tab', { name: 'Entity' }).click();
-    await expect(page.getByText('polycount (int)')).toBeVisible();
+    // Entity details open from the entity's menu (edit typed entity_data & save)
+    await page.getByRole('option', { name: /hero_robot/ }).click({ button: 'right' });
+    await page.getByRole('menuitem', { name: 'Show Entity…' }).click();
+    const entity = page.getByRole('dialog', { name: /Entity — hero_robot/ });
+    await expect(entity.getByText('polycount (int)')).toBeVisible();
     await page.screenshot({ path: path.join(SCREENSHOTS_DIR, 'phase6b-entity-tab-dark.png') });
 
-    await page.getByLabel('New data key').fill('lod_levels');
-    await page.getByLabel('New data value').fill('3');
-    await page.getByRole('button', { name: 'Add Row' }).click();
-    await expect(page.getByText('lod_levels (str)')).toBeVisible({ timeout: 5000 });
-    await page.getByRole('button', { name: 'Delete lod_levels' }).click();
-    await expect(page.getByText('lod_levels (str)')).toHaveCount(0);
+    await entity.getByLabel('New data key').fill('lod_levels');
+    await entity.getByLabel('New data value').fill('3');
+    await entity.getByRole('button', { name: 'Add Row' }).click();
+    await expect(entity.getByText('lod_levels (str)')).toBeVisible({ timeout: 5000 });
+    await entity.getByLabel('Value for lod_levels').click({ button: 'right' });
+    await page.getByRole('menuitem', { name: "Delete 'lod_levels'" }).click();
+    await expect(entity.getByText('lod_levels (str)')).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await expect(entity).toHaveCount(0);
 
     // Toggle Ctrl+E maximize over workspace
     await page.locator('[data-ui="entities-dock"]').click({ position: { x: 10, y: 10 } });
@@ -58,17 +63,13 @@ test.describe('Phase 6B Entities Browser, Scenefiles, Publishing & Entity Tab', 
     await page.keyboard.press('Control+e');
     await expect(page.locator('.org-viewer-layout')).not.toHaveAttribute('data-maximized', 'true');
 
-    // Toggle Review preset (collapses cols 2-3) and back to Browse
-    await page.getByRole('button', { name: 'Review', exact: true }).click();
-    await expect(page.getByRole('tree', { name: 'Entity departments and tasks' })).toHaveCount(0);
-    await page.getByRole('button', { name: 'Browse', exact: true }).click();
-    await expect(page.getByRole('tree', { name: 'Entity departments and tasks' })).toBeVisible();
-
     // Create a brand new entity via UI, verify disk .entity.json & dirs, then trash it
-    await page.getByRole('button', { name: 'Entity', exact: true }).click();
+    await page.getByRole('button', { name: 'New entity', exact: true }).click();
     await page.getByLabel('Entity name').fill('Test Mech');
     await expect(page.getByText('Test_Mech')).toBeVisible();
-    await page.getByLabel('Entity type').fill('Vehicle');
+    // The type comes from the project's entity types (Settings > Departments & tasks).
+    await page.getByRole('combobox', { name: 'Entity type' }).click();
+    await page.getByRole('option').nth(1).click();
     await page.getByLabel('Add entity tag').fill('test');
     await page.getByLabel('Add entity tag').press('Enter');
     await page.getByRole('dialog').getByRole('button', { name: 'Create', exact: true }).click();

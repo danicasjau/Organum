@@ -121,7 +121,7 @@ test.describe('CR04 phase C — studios, working hours, activation periods', () 
 
     // /me: the signed-in user can edit their own hours.
     await page.goto('/me');
-    const me = page.locator('[data-ui="me-col-profile"]');
+    const me = page.locator('[data-ui="my-user-page"]');
     await expect(me.locator('[data-ui="work-hours-summary"]')).toContainText('Mon 09:00');
     await me.getByRole('button', { name: 'Edit my hours' }).click();
     await expect(me.locator('[data-ui="work-hours-editor"]')).toBeVisible();

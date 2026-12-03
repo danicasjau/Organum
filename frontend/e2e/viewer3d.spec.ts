@@ -2,7 +2,14 @@ import { expect, test } from '@playwright/test';
 import { PASSWORD } from './credentials';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { loginAs, selectDemoFile, selectTask } from './helpers';
+import {
+  annotationsSwitch,
+  clearAnnotations,
+  expectAnnotationCount,
+  loginAs,
+  selectDemoFile,
+  selectTask,
+} from './helpers';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const SCREENSHOTS_DIR = path.resolve(__dirname, '../../docs/screenshots');
@@ -34,7 +41,7 @@ test.describe('Phase 3 3D Viewer & Annotation Plane', () => {
     await expect(page.getByRole('tree', { name: 'Scene hierarchy' }).getByText('Head')).toBeVisible();
     await expect(page.getByText('USD Variant Sets')).toBeVisible();
     await expect(page.getByText('/Robot [look]')).toBeVisible();
-    await expect(page.getByText('File Info')).toBeVisible();
+    await expect(page.getByText('SHA-256')).toBeVisible();
 
     // 1b. Open robot.obj and verify non-zero mesh
     await page.getByRole('treeitem', { name: /robot\.obj/ }).first().click();
@@ -49,17 +56,7 @@ test.describe('Phase 3 3D Viewer & Annotation Plane', () => {
     await page.waitForTimeout(300);
 
     // Clean any leftover annotations from prior aborted runs
-    const annTab = page.getByRole('tab', { name: /Annotations \(\d+\)/ });
-    const tabTxt = await annTab.textContent();
-    if (tabTxt && !tabTxt.includes('(0)')) {
-      await annTab.click();
-      while ((await page.getByRole('button', { name: 'Delete annotation' }).count()) > 0) {
-        await page.getByRole('button', { name: 'Delete annotation' }).first().click();
-        await page.waitForTimeout(150);
-      }
-      await expect(page.getByRole('tab', { name: 'Annotations (0)' })).toBeVisible({ timeout: 5000 });
-      await page.getByRole('radio', { name: 'Structure & Info' }).click();
-    }
+    await clearAnnotations(page);
 
     // 3. Draw on 3D annotation plane
     await page.getByRole('button', { name: 'Free Draw' }).click();
@@ -73,7 +70,7 @@ test.describe('Phase 3 3D Viewer & Annotation Plane', () => {
     await page.mouse.up();
 
     await expect(page.getByText('Saved', { exact: true })).toBeVisible({ timeout: 5000 });
-    await expect(page.getByRole('tab', { name: 'Annotations (1)' })).toBeVisible();
+    await expectAnnotationCount(page, 1);
 
     // 4. Orbit viewport to inspect 3D ribbon stroke from an angle
     await page.getByRole('button', { name: 'Pan / Navigate' }).click();
@@ -116,21 +113,17 @@ test.describe('Phase 3 3D Viewer & Annotation Plane', () => {
     await page.mouse.down();
     await page.mouse.move(box!.x + box!.width * 0.52, box!.y + box!.height * 0.55, { steps: 4 });
     await page.mouse.up();
-    await expect(page.getByRole('tab', { name: 'Annotations (2)' })).toBeVisible({ timeout: 5000 });
+    await expectAnnotationCount(page, 2);
 
     // 7. Reload persistence & Jump Camera, then cleanup both annotations
     await page.reload();
     await selectDemoFile(page, 'main', /robot\.gltf/);
-    await expect(page.getByRole('tab', { name: 'Annotations (2)' })).toBeVisible({ timeout: 5000 });
-    await page.getByRole('tab', { name: 'Annotations (2)' }).click();
-    await expect(page.getByRole('button', { name: 'Jump' }).first()).toBeVisible();
-    await page.getByRole('button', { name: 'Jump' }).first().click();
+    await expectAnnotationCount(page, 2);
+    await annotationsSwitch(page).click();
+    await page.locator('[data-kind="annotation"]').first().click({ button: 'right' });
+    await page.getByRole('menuitem', { name: 'Jump to Annotation' }).click();
 
-    while ((await page.getByRole('button', { name: 'Delete annotation' }).count()) > 0) {
-      await page.getByRole('button', { name: 'Delete annotation' }).first().click();
-      await page.waitForTimeout(150);
-    }
-    await expect(page.getByRole('tab', { name: 'Annotations (0)' })).toBeVisible({ timeout: 5000 });
+    await clearAnnotations(page);
 
     expect(errors).toEqual([]);
   });
