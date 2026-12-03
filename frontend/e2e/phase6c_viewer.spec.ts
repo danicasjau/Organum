@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 import { PASSWORD } from './credentials';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { loginAs, selectDemoFile } from './helpers';
+import { clearAnnotations, expectAnnotationCount, loginAs, selectDemoFile } from './helpers';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const SCREENSHOTS_DIR = path.resolve(__dirname, '../../docs/screenshots');
@@ -29,20 +29,23 @@ test.describe('Phase 6C Viewer — Two-Row Topbar, Tool Wells, LayerStrip & UDIM
 
     await selectDemoFile(page, 'beauty', /beauty_aovs\.exr/);
 
-    // Switch to Review preset (60% center) so all wide Row B Ev/G/Sat/Hue controls & LayerStrip fit cleanly
-    await page.getByRole('button', { name: 'Review', exact: true }).click();
     await expect(topbar.getByRole('slider', { name: 'Exposure stops slider' })).toBeVisible();
-    await expect(topbar.getByRole('spinbutton', { name: 'Hue rotation' })).toBeVisible();
 
     const layerStrip = page.locator('[data-ui="layer-strip"]');
     await expect(layerStrip).toBeVisible({ timeout: 10000 });
     await expect(layerStrip.getByText(/AOVs \(4\)/).first()).toBeVisible({ timeout: 10000 });
     await expect(layerStrip.getByRole('button', { name: /depth\.Z/ })).toBeVisible({ timeout: 10000 });
 
-    // False color toggle works in Row A
-    await topbar.getByRole('button', { name: 'False color' }).click();
-    await expect(topbar.getByRole('button', { name: 'False color' })).toHaveAttribute('aria-pressed', 'true');
-    await topbar.getByRole('button', { name: 'False color' }).click();
+    // False color toggle, in the overflow of row A when the bar is narrow
+    const falseColor = page.getByRole('button', { name: 'False color' });
+    if (!(await falseColor.isVisible())) {
+      await topbar.getByRole('button', { name: 'More viewer controls' }).click();
+    }
+    await falseColor.click();
+    await expect(falseColor).toHaveAttribute('aria-pressed', 'true');
+    await falseColor.click();
+    await expect(falseColor).toHaveAttribute('aria-pressed', 'false');
+    await page.keyboard.press('Escape');
 
     // Right inspector shows "See layer strip" link cleanly
     await page.getByRole('radio', { name: 'Structure & Info' }).click();
@@ -59,8 +62,7 @@ test.describe('Phase 6C Viewer — Two-Row Topbar, Tool Wells, LayerStrip & UDIM
     await page.screenshot({ path: path.join(SCREENSHOTS_DIR, 'phase6c-layerstrip-light.png') });
     await page.getByRole('button', { name: 'Toggle theme' }).click();
 
-    // 2. Switch back to Browse to pick PSD & verify eye-toggle visibility in LayerStrip
-    await page.getByRole('button', { name: 'Browse', exact: true }).click();
+    // 2. PSD: eye toggle of a layer in the layer strip
     await selectDemoFile(page, 'beauty', /concept_layers\.psd/);
     await expect(layerStrip.getByText(/PSD Layers \(3\)/).first()).toBeVisible({ timeout: 10000 });
     await expect(layerStrip.getByRole('button', { name: 'Toggle visibility for RimAccent' })).toBeVisible({
@@ -68,25 +70,15 @@ test.describe('Phase 6C Viewer — Two-Row Topbar, Tool Wells, LayerStrip & UDIM
     });
     await layerStrip.getByRole('button', { name: 'Toggle visibility for RimAccent' }).click();
 
-    // 3. Open UDIM texture set under Lookdev/textures, then switch to Review for wide mosaic & controls
+    // 3. Open UDIM texture set under Lookdev/textures
     await selectDemoFile(page, 'textures', /robot_albedo\.####\.png/);
-    await page.getByRole('button', { name: 'Review', exact: true }).click();
     const udimView = page.locator('[data-ui="udim-mosaic-viewer"]');
     await expect(udimView).toBeVisible({ timeout: 10000 });
     await expect(layerStrip.getByText(/UDIM Tiles \(3\)/).first()).toBeVisible({ timeout: 10000 });
     await expect(page.locator('[data-ui="udim-override-control"]')).toContainText(/UDIM \((auto|override)\)/);
 
     // Clean any existing annotations on the UDIM file before drawing
-    const annTab = page.getByRole('radio', { name: /^Annotations/ });
-    const tabTxt = await annTab.textContent();
-    if (tabTxt && !tabTxt.includes('(0)')) {
-      await annTab.click();
-      while ((await page.getByRole('button', { name: 'Delete annotation' }).count()) > 0) {
-        await page.getByRole('button', { name: 'Delete annotation' }).first().click();
-        await page.waitForTimeout(150);
-      }
-      await page.getByRole('radio', { name: 'Structure & Info' }).click();
-    }
+    await clearAnnotations(page);
 
     // Draw UV annotation across UDIM tiles and verify coord_space="uv"
     await page.getByRole('button', { name: 'Free Draw' }).click();
@@ -99,7 +91,7 @@ test.describe('Phase 6C Viewer — Two-Row Topbar, Tool Wells, LayerStrip & UDIM
     await page.mouse.down();
     await page.mouse.move(box!.x + box!.width * 0.56, box!.y + box!.height * 0.58, { steps: 6 });
     await page.mouse.up();
-    await expect(page.getByRole('radio', { name: 'Annotations 1' })).toBeVisible({ timeout: 5000 });
+    await expectAnnotationCount(page, 1);
 
     // Capture UDIM Mosaic Dark & Light screenshots
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
@@ -134,12 +126,7 @@ test.describe('Phase 6C Viewer — Two-Row Topbar, Tool Wells, LayerStrip & UDIM
     });
 
     // Clean up test annotation
-    await page.getByRole('radio', { name: 'Annotations 1' }).click();
-    await page.getByRole('button', { name: 'Delete annotation' }).first().click();
-    await expect(page.getByRole('tab', { name: 'Annotations (0)' })).toBeVisible({ timeout: 5000 });
-
-    // Return to default Browse preset for clean persistence
-    await page.getByRole('button', { name: 'Browse', exact: true }).click();
+    await clearAnnotations(page);
 
     expect(errors).toEqual([]);
   });

@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { useEffect } from 'react';
 import { apiClient, type TaskListItemOut } from '../../lib/api/client';
-import { useAuthStore } from '../auth/authStore';
+import { selectReadyAuth, useAuthStore } from '../auth/authStore';
 import { useProjectStore } from '../project/projectStore';
 import { useReviewSeenStore } from './reviewSeenStore';
 
@@ -10,7 +10,7 @@ import { useReviewSeenStore } from './reviewSeenStore';
  * unread red dot can be rendered on tasks anywhere in the application.
  */
 export function ReviewFeedbackSync() {
-  const auth = useAuthStore((s) => s.auth);
+  const auth = useAuthStore(selectReadyAuth);
   const activeProjectUuid = useProjectStore((s) => s.activeProjectUuid);
   const init = useReviewSeenStore((s) => s.init);
   const setFeedback = useReviewSeenStore((s) => s.setFeedback);

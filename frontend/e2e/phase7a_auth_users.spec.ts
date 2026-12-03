@@ -125,12 +125,15 @@ test.describe('Phase 7A — Auth, RBAC, Capacities, Client Isolation & Admin Con
     expect(measureAccentPixelRatio(loginLight)).toBeLessThan(0.1);
     await page.getByRole('button', { name: 'Toggle theme' }).click();
 
-    // 2. Sign in as qa_admin and check Users directory, Companies, Departments + create temp user
+    // 2. Sign in as qa_admin: the old /users address opens Settings > Users & permissions.
+    const settingsNav = page.getByRole('complementary', { name: 'Settings panels' });
+    const sectionTab = (name: string) =>
+      page.locator('.org-setpanel__tab', { hasText: new RegExp(`^${name}$`) });
     await loginAs(page, 'qa_admin', PASSWORD, { targetPath: '/users' });
-    await expect(page.getByRole('button', { name: 'USERS', exact: true })).toBeVisible();
-    await expect(page.getByRole('listbox', { name: 'Users directory' })).toBeVisible();
-    await expect(page.getByText('prod_maya')).toBeVisible();
-    await expect(page.getByText('cli_jordan')).toBeVisible();
+    await expect(page).toHaveURL(/\/settings\?section=accounts/);
+    await expect(page.getByRole('heading', { name: 'Users & permissions' })).toBeVisible();
+    await expect(page.getByRole('button', { name: /@prod_maya/ })).toBeVisible();
+    await expect(page.getByRole('button', { name: /@cli_jordan/ })).toBeVisible();
 
     const usersDark = path.join(SCREENSHOTS_DIR, 'phase7a-users-dark.png');
     await page.screenshot({ path: usersDark });
@@ -143,35 +146,41 @@ test.describe('Phase 7A — Auth, RBAC, Capacities, Client Isolation & Admin Con
     expect(measureAccentPixelRatio(usersLight)).toBeLessThan(0.1);
     await page.getByRole('button', { name: 'Toggle theme' }).click();
 
-    await page.getByRole('tab', { name: /Companies/ }).click();
-    await expect(page.getByRole('button', { name: /Studio Internal/ })).toBeVisible();
-    await expect(page.getByRole('button', { name: /Client Studio/ })).toBeVisible();
-    await page.getByRole('tab', { name: /Departments/ }).click();
-    await expect(page.getByRole('cell', { name: 'Lighting', exact: true })).toBeVisible();
-    await page.getByRole('tab', { name: /Users \(/ }).click();
+    await settingsNav.getByRole('button', { name: 'Companies & studios' }).click();
+    await sectionTab('Companies').click();
+    await expect(page.getByText('Studio Internal').first()).toBeVisible();
+    await expect(page.getByText('Client Studio').first()).toBeVisible();
+    await settingsNav.getByRole('button', { name: 'Departments & tasks' }).click();
+    await sectionTab('Departments').click();
+    await expect(page.getByText('Lighting', { exact: true }).first()).toBeVisible();
 
-    // Create a temporary artist user with forced initial password change
-    await page.getByRole('button', { name: '+ New User' }).click();
+    // Create a temporary artist (a new name each run) who must change the temporary password.
+    const tmpUser = `tmp_${Date.now().toString(36)}`;
+    await page.goto('/settings?section=accounts');
+    await page.getByRole('button', { name: 'New user' }).click();
     const createDialog = page.getByRole('dialog');
-    await createDialog.getByLabel('Username').fill('tmp_artist');
-    await createDialog.getByLabel('Full Name').fill('Temp Artist');
-    await createDialog.getByLabel('Temporary Password (min 10 chars)').fill(TEMP_PASSWORD);
-    await createDialog.getByRole('button', { name: 'Create User' }).click();
-    await expect(page.getByText('Created user @tmp_artist.')).toBeVisible({ timeout: 5000 });
+    await createDialog.getByLabel('username', { exact: true }).fill(tmpUser);
+    await createDialog.getByLabel('display name', { exact: true }).fill('Temp Artist');
+    await createDialog.getByLabel('Temporary password', { exact: true }).fill(TEMP_PASSWORD);
+    await createDialog.locator('.org-checkbox', { hasText: 'ORGANUM Demo' }).click();
+    await expect(createDialog.getByRole('checkbox', { name: 'ORGANUM Demo' })).toBeChecked();
+    await createDialog.getByRole('button', { name: 'Create' }).click();
+    await expect(page.getByRole('button', { name: new RegExp(`@${tmpUser}`) })).toBeVisible();
 
-    // Log out and sign in as tmp_artist -> verify forced password change modal
+    // Log out and sign in as the new user -> forced password change
     await logoutViaMenu(page);
-    await page.getByLabel('Username').fill('tmp_artist');
+    await page.getByLabel('Username').fill(tmpUser);
     await page.getByLabel('Password').fill(TEMP_PASSWORD);
     await page.getByRole('button', { name: 'Sign In' }).click();
-    await expect(page.getByText('Password Change Required')).toBeVisible({ timeout: 10000 });
-    await page.getByLabel('New Password', { exact: true }).fill(NEW_PASSWORD);
-    await page.getByLabel('Confirm New Password', { exact: true }).fill(NEW_PASSWORD);
-    await page.getByRole('button', { name: 'Set Password' }).click();
-    await expect(page.getByText('Password Change Required')).toHaveCount(0, { timeout: 10000 });
-    await expect(page).toHaveURL(/\/entities/);
+    const change = page.getByRole('dialog', { name: 'Password Change Required' });
+    await expect(change).toBeVisible({ timeout: 10000 });
+    await change.getByLabel('Current Password', { exact: true }).fill(TEMP_PASSWORD);
+    await change.getByLabel('New Password', { exact: true }).fill(NEW_PASSWORD);
+    await change.getByLabel('Confirm New Password', { exact: true }).fill(NEW_PASSWORD);
+    await change.getByRole('button', { name: 'Set Password' }).click();
+    await expect(change).toHaveCount(0, { timeout: 10000 });
 
-    // 3. Log in as qa_admin -> test /me and /admin (Roles + Capacities + Audit Log)
+    // 3. qa_admin: My user, then roles (old /admin) and the audit of the project
     await logoutViaMenu(page);
     await loginAs(page, 'qa_admin', PASSWORD, { targetPath: '/me' });
     await expect(page.getByText('User Identity & Profile')).toBeVisible();
@@ -181,6 +190,7 @@ test.describe('Phase 7A — Auth, RBAC, Capacities, Client Isolation & Admin Con
     expect(measureAccentPixelRatio(meDark)).toBeLessThan(0.1);
 
     await page.goto('/admin');
+    await expect(page).toHaveURL(/\/settings\?section=roles/);
     await expect(page.getByRole('table', { name: 'Role permissions matrix' })).toBeVisible();
     const adminDark = path.join(SCREENSHOTS_DIR, 'phase7a-admin-dark.png');
     await page.screenshot({ path: adminDark });
@@ -192,38 +202,39 @@ test.describe('Phase 7A — Auth, RBAC, Capacities, Client Isolation & Admin Con
     expect(measureAccentPixelRatio(adminLight)).toBeLessThan(0.1);
     await page.getByRole('button', { name: 'Toggle theme' }).click();
 
-    await page.getByRole('tab', { name: 'Capacities Matrix' }).click();
-    await expect(page.getByRole('table', { name: 'Capacity permissions matrix' })).toBeVisible();
-    await page.getByRole('button', { name: 'Audit Log' }).click();
-    await expect(page.getByText('Security & Production Audit Log')).toBeVisible();
-    await expect(page.getByRole('cell', { name: 'auth.login' }).first()).toBeVisible();
+    await sectionTab('Role limits').click();
+    await expect(page.getByRole('checkbox', { name: 'cost.view for Producer' })).toBeVisible();
+    await page.goto('/settings?section=audit');
+    const audit = page.getByRole('table', { name: 'Audit log' });
+    await expect(audit.getByRole('cell', { name: 'qa_admin', exact: true }).first()).toBeVisible();
 
-    // 4. Sign in as dir_alex -> read-only /users, no Admin Console, SUP badge on Lighting/beauty
+    // 4. dir_alex: sees the users read-only, no Roles; SUP badge on Lighting/beauty
     await logoutViaMenu(page);
-    await loginAs(page, 'dir_alex', PASSWORD, { targetPath: '/entities' });
-    await expect(page.getByRole('button', { name: 'USERS', exact: true })).toBeVisible();
-    await page.getByRole('button', { name: 'User menu' }).click();
-    await expect(page.getByRole('menuitem', { name: 'Admin Console' })).toHaveCount(0);
-    await page.keyboard.press('Escape');
+    await loginAs(page, 'dir_alex', PASSWORD, { targetPath: '/settings?section=accounts' });
+    await expect(settingsNav.getByRole('button', { name: 'Users & permissions' })).toBeVisible();
+    await expect(sectionTab('Roles')).toHaveCount(0);
+    await page.goto('/entities');
     await ensureHeroRobotSelected(page);
     const deptTree = page.getByRole('tree', { name: 'Entity departments and tasks' });
     const beautyRow = deptTree.getByRole('treeitem', { name: /^beauty\b/ });
     await expect(beautyRow).toContainText('SUP');
 
-    // 5. Sign in as art_sam -> no USERS tab, DO badge on Modeling/main
+    // 5. art_sam: no Users in Settings, DO badge on Modeling/main
     await logoutViaMenu(page);
-    await loginAs(page, 'art_sam', PASSWORD, { targetPath: '/entities' });
-    await expect(page.getByRole('button', { name: 'USERS', exact: true })).toHaveCount(0);
+    await loginAs(page, 'art_sam', PASSWORD, { targetPath: '/settings' });
+    await expect(settingsNav.getByRole('button', { name: 'Users & permissions' })).toHaveCount(0);
+    await page.goto('/entities');
     await ensureHeroRobotSelected(page);
     const mainRow = page
       .getByRole('tree', { name: 'Entity departments and tasks' })
       .getByRole('treeitem', { name: /^main\b/ });
     await expect(mainRow).toContainText('DO');
 
-    // 6. Sign in as cli_jordan -> only shared Lighting/beauty visible, no Scenefiles, no USERS
+    // 6. cli_jordan: only shared Lighting/beauty visible, no Scenefiles, no Users
     await logoutViaMenu(page);
-    await loginAs(page, 'cli_jordan', PASSWORD, { targetPath: '/entities' });
-    await expect(page.getByRole('button', { name: 'USERS', exact: true })).toHaveCount(0);
+    await loginAs(page, 'cli_jordan', PASSWORD, { targetPath: '/settings' });
+    await expect(settingsNav.getByRole('button', { name: 'Users & permissions' })).toHaveCount(0);
+    await page.goto('/entities');
     await expect(page.getByText('Scenefiles', { exact: true })).toHaveCount(0);
     await ensureHeroRobotSelected(page);
     const clientTree = page.getByRole('tree', { name: 'Entity departments and tasks' });

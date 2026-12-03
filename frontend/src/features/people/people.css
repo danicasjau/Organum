@@ -424,14 +424,16 @@
     background: color-mix(in srgb, var(--zone-focus) 60%, transparent);
   }
 
-  /* Precise editor under the calendar: one column per day. */
+  /* Precise editor under the calendar: one column per day, wide enough for a whole
+     interval row (start, end, remove) so it never spills into the next day. */
   .org-wh__days {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(20rem, 1fr));
     gap: var(--space-2);
   }
 
   .org-wh__day {
+    min-width: 0;
     display: flex;
     flex-direction: column;
     gap: var(--space-1);
@@ -448,6 +450,15 @@
     display: flex;
     justify-content: space-between;
     font-weight: 700;
+  }
+
+  .org-wh__day .org-wh__iv {
+    max-width: 100%;
+  }
+
+  .org-wh__day .org-wh__time {
+    flex: 1 1 auto;
+    min-width: 0;
   }
 
   .org-wh__iv[data-selected='true'] .org-wh__time {

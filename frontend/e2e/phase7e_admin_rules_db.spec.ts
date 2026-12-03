@@ -23,23 +23,30 @@ test.describe('Phase 7E — Admin Console Rules Engine, Raw DB Viewer, Templates
       }
     });
 
-    // 1. Admin (qa_admin) opens /admin -> default Roles & Permissions stays active
+    // The old Admin Console sections live in Settings now.
+    const open = async (section: string) => {
+      await page.goto(`/settings?section=${section}`);
+      await expect(page).toHaveURL(new RegExp(`section=${section}`));
+    };
+
+    // 1. Admin (qa_admin) opens /admin -> Settings > Roles
     await loginAs(page, 'qa_admin', PASSWORD, { targetPath: '/admin' });
+    await expect(page).toHaveURL(/\/settings\?section=roles/);
     await expect(page.getByRole('table', { name: 'Role permissions matrix' })).toBeVisible({
       timeout: 10000,
     });
 
     // 2. Default Tasks & Dependency Templates sections
-    await page.getByRole('button', { name: 'Default Tasks', exact: true }).click();
+    await open('default_tasks');
     await expect(page.locator('[data-ui="admin-default-tasks"]')).toBeVisible();
     await expect(page.getByRole('table', { name: 'Department default tasks' })).toBeVisible();
 
-    await page.getByRole('button', { name: 'Dependency Templates', exact: true }).click();
+    await open('dep_templates');
     await expect(page.locator('[data-ui="admin-dep-templates"]')).toBeVisible();
     await expect(page.getByRole('table', { name: 'Dependency templates' })).toBeVisible();
 
     // 3. Rules Editor: create rule, verify live sentence, Preview matches, Save, Apply
-    await page.getByRole('button', { name: 'Rules', exact: true }).click();
+    await open('rules');
     const rulesView = page.locator('[data-ui="admin-rules"]');
     await expect(rulesView).toBeVisible();
 
@@ -50,7 +57,8 @@ test.describe('Phase 7E — Admin Console Rules Engine, Raw DB Viewer, Templates
       'entity.type = shot',
     );
     await rulesView.getByRole('button', { name: 'Preview matches' }).click();
-    await expect(rulesView.getByRole('table', { name: 'Rule preview matches' })).toBeVisible({
+    // Earlier runs may already have applied the rule: the preview then predicts no change.
+    await expect(rulesView.getByText(/Preview Matches \(\d+ tasks?, \d+ changes?\)/)).toBeVisible({
       timeout: 10000,
     });
 
@@ -67,19 +75,21 @@ test.describe('Phase 7E — Admin Console Rules Engine, Raw DB Viewer, Templates
     await page.screenshot({ path: path.join(SCREENSHOTS_DIR, 'rules_light.png') });
     await page.getByRole('button', { name: 'Toggle theme' }).click();
 
-    // 4. Enable SQL Console in Project Settings (verify Working Days & Link Depth too)
-    await page.getByRole('button', { name: 'Project', exact: true }).click();
+    // 4. Enable SQL Console in Project > Production (verify Working Days & Link Depth too)
+    await open('production');
     await expect(page.getByText('Working Days')).toBeVisible();
     await expect(page.getByRole('combobox', { name: 'Link Dependency Depth' })).toBeVisible();
-    const sqlCheckbox = page.getByLabel('Enable read-only admin SQL console');
+    const sqlCheckbox = page.getByRole('checkbox', { name: 'Enable read-only admin SQL console' });
+    const sqlToggle = page.locator('.org-checkbox', { hasText: 'Enable read-only admin SQL console' });
     if (!(await sqlCheckbox.isChecked())) {
-      await sqlCheckbox.click();
+      await sqlToggle.click();
     }
+    await expect(sqlCheckbox).toBeChecked();
     await page.getByRole('button', { name: 'Save Project Settings' }).click();
     await expect(page.getByText('Saved project settings.')).toBeVisible({ timeout: 10000 });
 
     // 5. Raw Read-Only Database Viewer & SQL Console
-    await page.getByRole('button', { name: 'Database', exact: true }).click();
+    await open('database');
     const dbView = page.locator('[data-ui="admin-database"]');
     await expect(dbView).toBeVisible();
     await dbView.getByRole('button', { name: /^users\b/ }).click();
@@ -107,26 +117,29 @@ test.describe('Phase 7E — Admin Console Rules Engine, Raw DB Viewer, Templates
     });
 
     // 6. Audit Log shows rule & db inspection entries
-    await page.getByRole('button', { name: 'Audit Log', exact: true }).click();
+    await open('audit');
     await expect(page.getByRole('cell', { name: 'admin.db.query' }).first()).toBeVisible({
       timeout: 10000,
     });
     await expect(page.getByRole('cell', { name: 'rule.created' }).first()).toBeVisible();
 
     // Restore SQL console disabled by default
-    await page.getByRole('button', { name: 'Project', exact: true }).click();
-    await page.getByLabel('Enable read-only admin SQL console').click();
+    await open('production');
+    await sqlToggle.click();
+    await expect(sqlCheckbox).not.toBeChecked();
     await page.getByRole('button', { name: 'Save Project Settings' }).click();
     await expect(page.getByText('Saved project settings.')).toBeVisible({ timeout: 10000 });
 
-    // 7. Producer (prod_maya): can open /admin -> Rules, CANNOT see Roles or Database
+    // 7. Producer (prod_maya): has Rules, but neither Roles nor Database
     await logoutViaMenu(page);
-    await loginAs(page, 'prod_maya', PASSWORD, { targetPath: '/admin' });
+    await loginAs(page, 'prod_maya', PASSWORD, { targetPath: '/settings?section=rules' });
     await expect(page.locator('[data-ui="admin-rules"]')).toBeVisible({ timeout: 10000 });
-    await expect(page.getByRole('button', { name: 'Database', exact: true })).toHaveCount(0);
-    await expect(
-      page.getByRole('button', { name: 'Roles & Permissions', exact: true }),
-    ).toHaveCount(0);
+    const tabs = page.locator('.org-setpanel__tab');
+    await page.goto('/settings?section=accounts');
+    await expect(tabs.first()).toBeVisible();
+    await expect(tabs.filter({ hasText: /^Roles$/ })).toHaveCount(0);
+    const nav = page.getByRole('complementary', { name: 'Settings panels' });
+    await expect(nav.getByRole('button', { name: 'Audit & database' })).toHaveCount(0);
 
     expect(errors).toEqual([]);
   });

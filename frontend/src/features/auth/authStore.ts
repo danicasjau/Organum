@@ -135,6 +135,10 @@ export const useAuthStore = create<AuthStoreState>((set, get) => {
   };
 });
 
+/** The session, once usable: background loads wait until a forced password change is done. */
+export const selectReadyAuth = (s: { auth: AuthMeOut | null }): AuthMeOut | null =>
+  s.auth && !s.auth.user.must_change_password ? s.auth : null;
+
 export function hasPerm(permissions: Record<string, string> | undefined, key: string): boolean {
   if (!permissions) return false;
   return (permissions[key] ?? 'none') !== 'none';

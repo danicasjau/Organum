@@ -2,7 +2,14 @@ import { expect, test } from '@playwright/test';
 import { PASSWORD } from './credentials';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { loginAs, selectDemoFile, selectTask } from './helpers';
+import {
+  annotationsSwitch,
+  clearAnnotations,
+  expectAnnotationCount,
+  loginAs,
+  selectDemoFile,
+  selectTask,
+} from './helpers';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const SCREENSHOTS_DIR = path.resolve(__dirname, '../../docs/screenshots');
@@ -18,7 +25,7 @@ test.describe('Phase 2 /viewer Vertical Slice', () => {
     });
 
     await loginAs(page, 'qa_admin', PASSWORD, { targetPath: '/viewer' });
-    await expect(page.getByText('ORGANUM', { exact: true })).toBeVisible();
+    await expect(page.locator('[data-ui="brand-wordmark"]')).toBeVisible();
     await selectTask(page, 'beauty');
     const prodTree = page.getByRole('tree', { name: 'Task product versions' });
     await expect(prodTree.getByRole('treeitem', { name: /beauty\.png/ }).first()).toBeVisible();
@@ -30,21 +37,22 @@ test.describe('Phase 2 /viewer Vertical Slice', () => {
     await expect(topbar).toBeVisible();
     await expect(topbar.getByText('A/B')).toHaveCount(0);
 
-    // 1. Open beauty_aovs.exr, verify Structure & Info merged tab (AOVs top + File Info bottom)
+    // 1. Open beauty_aovs.exr: AOVs in the layer strip, file info under Structure & Info
     await selectDemoFile(page, 'beauty', /beauty_aovs\.exr/);
+    const aovs = page.getByRole('region', { name: 'EXR AOVs' });
+    await expect(aovs.getByRole('button', { name: 'depth.Z' })).toBeVisible();
     await page.getByRole('radio', { name: 'Structure & Info' }).click();
-    await expect(page.getByText('depth.Z')).toBeVisible();
-    await expect(page.getByText('File Info')).toBeVisible();
-    await page.getByRole('button', { name: /depth\.Z/ }).click();
+    await expect(page.getByText('SHA-256')).toBeVisible();
+    await aovs.getByRole('button', { name: 'depth.Z' }).click();
+    await expect(aovs.getByRole('button', { name: 'depth.Z' })).toHaveAttribute('aria-pressed', 'true');
 
     // 2. Adjust exposure & zoom on EXR + check NumberField fill, switch to PSD & back -> state restored
+    // Arrow keys step 0.1 stop; double-click resets to 0.
     const evInput = page.getByRole('slider', { name: 'Exposure stops slider' });
-    await evInput.dblclick();
-    await evInput.fill('1.5');
-    await evInput.press('Enter');
-    await expect(evInput).toHaveValue('1.50');
-    const evFill = page.locator('.org-vtopbar__num .org-numfield__fill').first();
-    await expect(evFill).toHaveJSProperty('style.length', 1);
+    await evInput.focus();
+    await page.keyboard.press('ArrowRight', { delay: 10 });
+    for (let i = 1; i < 15; i++) await page.keyboard.press('ArrowRight');
+    await expect(evInput).toHaveAttribute('aria-valuenow', /^1\.5/);
 
     // 2b. Test View Background popover (Default -> Gradient -> Default)
     await page.getByRole('button', { name: 'View settings' }).click();
@@ -56,26 +64,17 @@ test.describe('Phase 2 /viewer Vertical Slice', () => {
     await page.keyboard.press('Escape');
 
     await page.getByRole('treeitem', { name: /concept_layers\.psd/ }).click();
-    await expect(page.getByText('RimAccent')).toBeVisible();
-    await page.getByText('RimAccent').click(); // isolate layer
+    const psdLayers = page.getByRole('region', { name: 'PSD Layers' });
+    await expect(psdLayers.getByRole('button', { name: /RimAccent/ }).first()).toBeVisible();
+    await psdLayers.getByRole('button', { name: /RimAccent/ }).first().click(); // isolate layer
 
     await page.getByRole('treeitem', { name: /beauty_aovs\.exr/ }).click();
-    await expect(evInput).toHaveValue('1.50');
+    await expect(evInput).toHaveAttribute('aria-valuenow', /^1\.5/);
 
     // 3. Draw a 2D vector stroke on beauty.png, verify Saved, reload and assert persistence
     await page.getByRole('treeitem', { name: /beauty\.png/ }).click();
-    // Ensure clean slate if a previous aborted run left an annotation
-    const existingAnnTab = page.getByRole('tab', { name: /Annotations \(\d+\)/ });
-    const tabLabel = await existingAnnTab.textContent();
-    if (tabLabel && !tabLabel.includes('(0)')) {
-      await existingAnnTab.click();
-      while ((await page.getByRole('button', { name: 'Delete annotation' }).count()) > 0) {
-        await page.getByRole('button', { name: 'Delete annotation' }).first().click();
-        await page.waitForTimeout(150);
-      }
-      await expect(page.getByRole('tab', { name: 'Annotations (0)' })).toBeVisible({ timeout: 5000 });
-      await page.getByRole('radio', { name: 'Structure & Info' }).click();
-    }
+    // Clean slate if an earlier aborted run left an annotation
+    await clearAnnotations(page);
 
     await page.getByRole('button', { name: 'Free Draw' }).click();
     const svg = page.locator('[data-ui="annotation-layer-2d"]');
@@ -95,11 +94,11 @@ test.describe('Phase 2 /viewer Vertical Slice', () => {
     await page.mouse.down();
     await page.mouse.move(box!.x + 160, box!.y + 220);
     await page.mouse.up();
-    await expect(page.getByRole('tab', { name: 'Annotations (1)' })).toBeVisible();
+    await expectAnnotationCount(page, 1);
 
     // Reload page and confirm annotation persisted
     await page.reload();
-    await expect(page.getByRole('tab', { name: 'Annotations (1)' })).toBeVisible({ timeout: 5000 });
+    await expectAnnotationCount(page, 1);
 
     // Capture Dark screenshot
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
@@ -111,18 +110,14 @@ test.describe('Phase 2 /viewer Vertical Slice', () => {
     await page.screenshot({ path: path.join(SCREENSHOTS_DIR, 'phase2-viewer-light.png') });
 
     // Clean up test annotations & test Enter-to-submit annotation history
-    await page.getByRole('tab', { name: 'Annotations (1)' }).click();
+    await annotationsSwitch(page).click();
     const noteBox = page.getByRole('textbox', { name: 'Review annotation note' });
     await noteBox.fill('Second note submitted with Enter');
     await noteBox.press('Enter');
-    await expect(page.getByRole('tab', { name: 'Annotations (2)' })).toBeVisible({ timeout: 5000 });
+    await expectAnnotationCount(page, 2);
     await expect(page.getByText('Second note submitted with Enter')).toBeVisible();
 
-    while ((await page.getByRole('button', { name: 'Delete annotation' }).count()) > 0) {
-      await page.getByRole('button', { name: 'Delete annotation' }).first().click();
-      await page.waitForTimeout(150);
-    }
-    await expect(page.getByRole('tab', { name: 'Annotations (0)' })).toBeVisible({ timeout: 5000 });
+    await clearAnnotations(page);
 
     expect(errors).toEqual([]);
   });

@@ -16,7 +16,7 @@ test.describe('v1 Widget Gallery', () => {
     });
 
     await page.goto('/gallery');
-    await expect(page.getByText('ORGANUM', { exact: true })).toBeVisible();
+    await expect(page.locator('[data-ui="brand-wordmark"]')).toBeVisible();
     await expect(page.getByText('Foundations — Tokens')).toBeVisible();
     await expect(page.getByText('Controls — State Matrix (7 States)')).toBeVisible();
     await expect(page.getByText('Review', { exact: true })).toBeVisible();

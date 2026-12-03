@@ -575,7 +575,7 @@ export function AdminConsoleContent({
                 onChange={(v) => setProjDraft({ ...projDraft, enforce_dependencies_in_gantt: v })}
               />
               <Checkbox
-                label="Enable read-only admin SQL console (Phase 7E)"
+                label="Enable read-only admin SQL console"
                 checked={projDraft.admin_sql_console_enabled}
                 onChange={(v) => setProjDraft({ ...projDraft, admin_sql_console_enabled: v })}
               />

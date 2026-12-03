@@ -1,11 +1,11 @@
 import { useEffect } from 'react';
-import { useAuthStore } from '../features/auth/authStore';
+import { selectReadyAuth, useAuthStore } from '../features/auth/authStore';
 import { v04 } from '../lib/api/v04';
 import { useI18n } from '../lib/i18n';
 
 /** Loads the language saved for the signed-in account (Settings > GUI > Language). */
 export function LanguageSync() {
-  const account = useAuthStore((s) => s.auth?.account_id);
+  const account = useAuthStore((s) => selectReadyAuth(s)?.account_id);
   useEffect(() => {
     document.documentElement.lang = useI18n.getState().lang;
   }, []);
