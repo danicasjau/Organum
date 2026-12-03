@@ -16,7 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sse_starlette.sse import EventSourceResponse
 from watchfiles import awatch
 
-from app.core.deps import get_db, get_format_registry, get_project_context
+from app.core.deps import get_app_db, get_db, get_format_registry, get_project_context
 from app.core.errors import AppError, ConflictError, NotFoundError
 from app.core.project_registry import ProjectContext
 from app.core.security import get_project_auth, require_not_archived
@@ -160,7 +160,16 @@ async def list_scenefiles(
         else target.relative_to(scene_root.resolve()).as_posix()
     )
     parent_rel = None if not cur_rel else ("" if "/" not in cur_rel else cur_rel.rsplit("/", 1)[0])
-    return SceneListResponse(current_path=cur_rel, parent_path=parent_rel, entries=entries)
+    try:
+        cur_proj_rel: str | None = target.resolve().relative_to(ctx.root.resolve()).as_posix()
+    except ValueError:
+        cur_proj_rel = None
+    return SceneListResponse(
+        current_path=cur_rel,
+        parent_path=parent_rel,
+        entries=entries,
+        current_project_rel_path=cur_proj_rel,
+    )
 
 
 @router.get("/tasks/{task_id}/scenefiles/thumbnail")
@@ -218,6 +227,7 @@ async def get_scenefile_content(
     ctx: Annotated[ProjectContext, Depends(get_project_context)],
     db: Annotated[AsyncSession, Depends(get_db)],
     path: str = Query(...),
+    download: bool = Query(False, description="Save as a file (Content-Disposition: attachment)"),
 ) -> Response:
     scene_root = await _task_scenefiles_root(db, ctx, task_id, auth)
     target = _resolve_in_scenefiles(scene_root, path)
@@ -234,6 +244,7 @@ async def get_scenefile_content(
         etag_token=f"{stat.st_mtime}-{stat.st_size}",
         media_type=mime or "application/octet-stream",
         immutable=False,
+        download_name=target.name if download else None,
     )
 
 
@@ -402,12 +413,17 @@ async def watch_scenefiles_sse(
     auth: Annotated[AuthContext, Depends(get_project_auth)],
     ctx: Annotated[ProjectContext, Depends(get_project_context)],
     db: Annotated[AsyncSession, Depends(get_db)],
+    app_db: Annotated[AsyncSession, Depends(get_app_db)],
     path: str = Query(default=""),
 ) -> EventSourceResponse:
     scene_root = await _task_scenefiles_root(db, ctx, task_id, auth)
     target = _resolve_in_scenefiles(scene_root, path)
     if not target.is_dir():
         target = scene_root
+    # The stream can stay open for hours: give both database connections back now
+    # (the same sessions the access checks used), or open watches exhaust the pools.
+    await db.close()
+    await app_db.close()
 
     async def _gen() -> AsyncIterator[dict[str, str]]:
         stop_ev = asyncio.Event()

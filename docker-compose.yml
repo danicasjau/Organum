@@ -26,10 +26,11 @@ services:
     profiles: ["postgres"]
     environment:
       POSTGRES_USER: organum
-      POSTGRES_PASSWORD: organum_dev_password
+      # Required: export POSTGRES_PASSWORD before `docker compose --profile postgres up`.
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
       POSTGRES_DB: organum
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     volumes:
       - organum_pgdata:/var/lib/postgresql/data
 

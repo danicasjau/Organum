@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import {
   Badge,
+  Banner,
   Button,
   Checkbox,
   Dialog,
@@ -29,14 +30,18 @@ export function CreateEntityDialog({
   departments,
   availableTypes,
   availableTags,
+  presets = {},
   onCreate,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  /** The entity is created in this folder: where the person opened the dialog from. */
   parentFolder: string;
   departments: ReadonlyArray<DepartmentOut>;
   availableTypes: ReadonlyArray<string>;
   availableTags: ReadonlyArray<string>;
+  /** Department ids each entity type starts with (Settings > Departments & tasks). */
+  presets?: Readonly<Record<string, ReadonlyArray<string>>>;
   onCreate: (payload: {
     name: string;
     parent_rel_path: string;
@@ -46,29 +51,26 @@ export function CreateEntityDialog({
     department_ids: string[];
   }) => Promise<void>;
 }) {
+  const active = departments.filter((d) => d.is_active);
   const [name, setName] = useState('');
-  const [parent, setParent] = useState(parentFolder);
   const [entityType, setEntityType] = useState('');
   const [description, setDescription] = useState('');
   const [tagDraft, setTagDraft] = useState('');
   const [tags, setTags] = useState<string[]>([]);
-  const [selectedDepts, setSelectedDepts] = useState<string[]>(() =>
-    departments.filter((d) => d.is_active).map((d) => d.id),
-  );
+  const [selectedDepts, setSelectedDepts] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
     if (open) {
       setName('');
-      setParent(parentFolder);
       setEntityType('');
       setDescription('');
       setTagDraft('');
       setTags([]);
-      setSelectedDepts(departments.filter((d) => d.is_active).map((d) => d.id));
+      setSelectedDepts([]);
       setBusy(false);
     }
-  }, [open, parentFolder, departments]);
+  }, [open]);
 
   const addTag = (raw: string) => {
     const clean = raw.trim();
@@ -79,12 +81,15 @@ export function CreateEntityDialog({
     setTagDraft('');
   };
 
-  const toggleDept = (id: string, checked: boolean) => {
-    setSelectedDepts((prev) =>
-      checked ? (prev.includes(id) ? prev : [...prev, id]) : prev.filter((x) => x !== id),
-    );
+  const presetOf = (type: string) =>
+    (presets[type] ?? []).filter((id) => active.some((d) => d.id === id));
+  const chooseType = (type: string) => {
+    setEntityType(type);
+    // A type with a preset starts with its departments; the list stays editable.
+    if (presetOf(type).length > 0) setSelectedDepts(presetOf(type));
   };
-
+  const presetNames = Object.keys(presets).filter((t) => presetOf(t).length > 0);
+  const nameOf = (id: string) => active.find((d) => d.id === id)?.name ?? '?';
   const safeFolder = sanitizePreview(name);
 
   return (
@@ -103,7 +108,7 @@ export function CreateEntityDialog({
               try {
                 await onCreate({
                   name: name.trim(),
-                  parent_rel_path: parent.trim(),
+                  parent_rel_path: parentFolder,
                   entity_type: entityType.trim() ? entityType.trim() : null,
                   description: description.trim() ? description.trim() : null,
                   tags,
@@ -126,46 +131,32 @@ export function CreateEntityDialog({
           <TextField
             aria-label="Entity name"
             placeholder="Hero Robot"
+            autoFocus
             value={name}
             onChange={(e) => setName(e.target.value)}
           />
         </div>
-        {name.trim() !== '' && (
-          <div className="org-edialog__row">
-            <Text size="sm" variant="muted">
-              Folder Preview
-            </Text>
-            <Text size="sm" variant="mono">
-              {parent ? `${parent}/` : ''}
-              {safeFolder || '(invalid)'}
-            </Text>
-          </div>
-        )}
         <div className="org-edialog__row">
-          <Text size="sm">Parent Folder</Text>
-          <TextField
-            aria-label="Parent folder"
-            placeholder="(root of 01_Production)"
-            value={parent}
-            onChange={(e) => setParent(e.target.value)}
-          />
+          <Text size="sm" variant="muted">
+            Folder
+          </Text>
+          <Text size="sm" variant="mono">
+            01_Production/{parentFolder ? `${parentFolder}/` : ''}
+            {safeFolder || '…'}
+          </Text>
         </div>
         <div className="org-edialog__row">
           <Text size="sm">Type</Text>
-          <div>
-            <TextField
-              aria-label="Entity type"
-              list="org-entity-type-suggestions"
-              placeholder="Optional (e.g. Character, Prop, Shot)"
-              value={entityType}
-              onChange={(e) => setEntityType(e.target.value)}
-            />
-            <datalist id="org-entity-type-suggestions">
-              {availableTypes.map((t) => (
-                <option key={t} value={t} />
-              ))}
-            </datalist>
-          </div>
+          <Select
+            ariaLabel="Entity type"
+            value={entityType}
+            placeholder="No type"
+            onChange={chooseType}
+            options={[
+              { value: '', label: 'No type' },
+              ...availableTypes.map((t) => ({ value: t, label: t })),
+            ]}
+          />
         </div>
         <div className="org-edialog__row">
           <Text size="sm">Tags</Text>
@@ -222,20 +213,54 @@ export function CreateEntityDialog({
           />
         </div>
         <Stack gap="1">
-          <Text size="sm" variant="accent">
-            Departments
-          </Text>
-          <div className="org-edialog__depts">
-            {departments
-              .filter((d) => d.is_active)
-              .map((dept) => (
-                <Checkbox
-                  key={dept.id}
-                  label={dept.name}
-                  checked={selectedDepts.includes(dept.id)}
-                  onChange={(checked) => toggleDept(dept.id, checked)}
-                />
-              ))}
+          <div className="org-edialog__depthead">
+            <Text size="sm" variant="accent">
+              Departments ({selectedDepts.length})
+            </Text>
+            <span className="org-xpage__grow" />
+            <Select
+              ariaLabel="Department preset"
+              placeholder="Preset…"
+              value=""
+              onChange={(v) =>
+                setSelectedDepts(v === '__all__' ? active.map((d) => d.id) : presetOf(v))
+              }
+              options={[
+                { value: '__all__', label: 'All departments' },
+                ...presetNames.map((t) => ({ value: t, label: `${t} preset` })),
+              ]}
+            />
+            <Button
+              size="sm"
+              disabled={selectedDepts.length === 0}
+              onClick={() => setSelectedDepts([])}
+            >
+              Clear all
+            </Button>
+          </div>
+          <div className="org-edialog__depts" aria-label="Chosen departments">
+            {selectedDepts.map((id) => (
+              <Badge key={id} tone="neutral">
+                {nameOf(id)}{' '}
+                <button
+                  type="button"
+                  className="org-edialog__tag-x"
+                  aria-label={`Remove department ${nameOf(id)}`}
+                  onClick={() => setSelectedDepts(selectedDepts.filter((x) => x !== id))}
+                >
+                  ×
+                </button>
+              </Badge>
+            ))}
+            <Select
+              ariaLabel="Add department"
+              placeholder="Add department…"
+              value=""
+              onChange={(id) => setSelectedDepts([...selectedDepts, id])}
+              options={active
+                .filter((d) => !selectedDepts.includes(d.id))
+                .map((d) => ({ value: d.id, label: d.name }))}
+            />
           </div>
         </Stack>
       </Stack>
@@ -337,6 +362,8 @@ export function EditEntityDialog({
   const [description, setDescription] = useState('');
   const [tags, setTags] = useState<string[]>([]);
   const [tagDraft, setTagDraft] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
 
   useEffect(() => {
     if (open && entity) {
@@ -345,6 +372,8 @@ export function EditEntityDialog({
       setDescription(entity.description ?? '');
       setTags(entity.tags ?? []);
       setTagDraft('');
+      setError(null);
+      setBusy(false);
     }
   }, [open, entity]);
 
@@ -364,26 +393,35 @@ export function EditEntityDialog({
       title={entity ? `Edit Entity — ${entity.name}` : 'Edit Entity'}
       footer={
         <>
-          <Button onClick={() => onOpenChange(false)}>Cancel</Button>
+          <Button onClick={() => onOpenChange(false)} disabled={busy}>
+            Cancel
+          </Button>
           <Button
             variant="primary"
-            disabled={!sanitizePreview(name)}
-            onClick={async () => {
-              await onSave({
+            disabled={!sanitizePreview(name) || busy}
+            onClick={() => {
+              setBusy(true);
+              setError(null);
+              void onSave({
                 name: name.trim(),
                 entity_type: entityType.trim() ? entityType.trim() : null,
                 description: description.trim() ? description.trim() : null,
                 tags,
-              });
-              onOpenChange(false);
+              })
+                .then(() => onOpenChange(false))
+                .catch((err: unknown) => {
+                  setError(err instanceof Error ? err.message : 'Unable to save entity');
+                })
+                .finally(() => setBusy(false));
             }}
           >
-            Save
+            {busy ? 'Saving...' : 'Save'}
           </Button>
         </>
       }
     >
       <Stack gap="2" className="org-edialog">
+        {error && <Banner severity="danger">{error}</Banner>}
         <div className="org-edialog__row">
           <Text size="sm">Name</Text>
           <TextField aria-label="Edit entity name" value={name} onChange={(e) => setName(e.target.value)} />
@@ -603,10 +641,31 @@ export function PromptNameDialog({
   onConfirm: (value: string) => Promise<void>;
 }) {
   const [value, setValue] = useState(initialValue);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
 
   useEffect(() => {
-    if (open) setValue(initialValue);
+    if (open) {
+      setValue(initialValue);
+      setError(null);
+      setBusy(false);
+    }
   }, [open, initialValue]);
+
+  const handleConfirm = async () => {
+    const clean = value.trim();
+    if (!clean || busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await onConfirm(clean);
+      onOpenChange(false);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to save name');
+    } finally {
+      setBusy(false);
+    }
+  };
 
   return (
     <Dialog
@@ -615,30 +674,30 @@ export function PromptNameDialog({
       title={title}
       footer={
         <>
-          <Button onClick={() => onOpenChange(false)}>Cancel</Button>
+          <Button onClick={() => onOpenChange(false)} disabled={busy}>
+            Cancel
+          </Button>
           <Button
             variant="primary"
-            disabled={!value.trim()}
-            onClick={async () => {
-              await onConfirm(value.trim());
-              onOpenChange(false);
-            }}
+            disabled={!value.trim() || busy}
+            onClick={() => void handleConfirm()}
           >
-            {confirmLabel}
+            {busy ? 'Saving...' : confirmLabel}
           </Button>
         </>
       }
     >
       <Stack gap="1">
+        {error && <Banner severity="danger">{error}</Banner>}
         <Text size="sm">{label}</Text>
         <TextField
           aria-label={label}
           value={value}
           onChange={(e) => setValue(e.target.value)}
-          onKeyDown={async (e) => {
+          onKeyDown={(e) => {
             if (e.key === 'Enter' && value.trim()) {
-              await onConfirm(value.trim());
-              onOpenChange(false);
+              e.preventDefault();
+              void handleConfirm();
             }
           }}
         />
@@ -714,4 +773,3 @@ export function OpenWithDialog({
     </Dialog>
   );
 }
-

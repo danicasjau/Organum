@@ -2,10 +2,8 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useMemo, useState, type DragEvent } from 'react';
 import {
   Badge,
-  Button,
   ContextMenu,
   Icon,
-  Stack,
   Text,
   useToast,
   type IconName,
@@ -17,9 +15,14 @@ import {
   type LauncherOut,
   type ProductVersionOut,
   type TaskOut,
+  type TransitionOptionOut,
 } from '../../lib/api/client';
+import { useAuthStore } from '../auth/authStore';
 import { useProjectStore } from '../project/projectStore';
+import { ShareDialog } from '../share/ShareDialog';
 import { ConfirmTrashDialog, OpenWithDialog, PublishDialog } from './EntityDialogs';
+import { downloadUrl } from '../../lib/download';
+import { TaskTransitionDialog } from '../tasks/TaskTransitionDialog';
 import './ProductsColumn.css';
 
 function iconForMedia(kind: string): IconName {
@@ -73,6 +76,8 @@ export function ProductsColumn({
   const [dropActive, setDropActive] = useState(false);
   const [localPublish, setLocalPublish] = useState<PendingPublish | null>(null);
   const [deletingVersion, setDeletingVersion] = useState<ProductVersionOut | null>(null);
+  const [sharing, setSharing] = useState<ProductVersionOut | null>(null);
+  const canShare = useAuthStore((s) => s.auth?.capabilities?.includes('share.create') ?? false);
   const [openWithFile, setOpenWithFile] = useState<FileSummaryOut | null>(null);
 
   const { data: launchersData } = useQuery({
@@ -84,10 +89,11 @@ export function ProductsColumn({
 
   const product = task?.product ?? null;
   const versionsAsc = useMemo(
-    () =>
-      [...(product?.versions ?? [])].sort((a, b) => a.version_number - b.version_number),
+    () => [...(product?.versions ?? [])].sort((a, b) => a.version_number - b.version_number),
     [product?.versions],
   );
+  // Newest first in the "All versions" list.
+  const versionsDesc = useMemo(() => [...versionsAsc].reverse(), [versionsAsc]);
   const masterVersion = useMemo(
     () => versionsAsc.find((v) => v.id === product?.master_version_id) ?? null,
     [versionsAsc, product?.master_version_id],
@@ -103,6 +109,51 @@ export function ProductsColumn({
     await refreshTree();
     toast.push('success', 'Updated MASTER version and master.json');
   };
+
+  const [submitting, setSubmitting] = useState<{
+    option: TransitionOptionOut;
+    versionId: string;
+    versions: ProductVersionOut[];
+  } | null>(null);
+  const submitTransition = async (option: TransitionOptionOut, versionId: string, comment?: string | null) => {
+    if (!task) return;
+    await apiClient.transitionTask(
+      task.id,
+      { to: option.to, version_id: versionId, comment: comment ?? null },
+      activeProjectUuid,
+    );
+    await Promise.all([
+      refreshTree(),
+      queryClient.invalidateQueries({ queryKey: ['task', activeProjectUuid, task.id] }),
+      queryClient.invalidateQueries({ queryKey: ['review-queue', activeProjectUuid] }),
+    ]);
+    toast.push('success', `${task.name}: sent to review (${option.to})`);
+  };
+  /** Submits the task for review with this version, when its workflow allows it now. */
+  const submitForReview = async (versionId: string) => {
+    if (!task) return;
+    try {
+      const det = await apiClient.getTask(task.id, activeProjectUuid);
+      const option = (det.allowed_transitions ?? []).find((o) => o.to.startsWith('P_'));
+      if (!option) {
+        toast.push('warning', `${task.name} cannot be sent to review now (status ${det.status}).`);
+        return;
+      }
+      if (option.requires_comment) {
+        setSubmitting({ option, versionId, versions: (det.product?.versions ?? []) as ProductVersionOut[] });
+        return;
+      }
+      await submitTransition(option, versionId);
+    } catch (err) {
+      toast.push('danger', err instanceof Error ? err.message : 'Submit failed');
+    }
+  };
+  const submitItem = (versionId: string) => ({
+    id: 'submit',
+    label: 'Submit for review',
+    disabled: !task,
+    onSelect: () => void submitForReview(versionId),
+  });
 
   const handleDrop = (e: DragEvent<HTMLDivElement>) => {
     e.preventDefault();
@@ -138,7 +189,7 @@ export function ProductsColumn({
 
   const activePublish = localPublish ?? pendingExternalPublish;
 
-  const renderFileRow = (f: FileSummaryOut, keyPrefix: string) => {
+  const renderFileRow = (f: FileSummaryOut, keyPrefix: string, versionId: string) => {
     const selected = f.id === selectedFileId;
     const canThumb = f.media_kind === 'image2d' || f.media_kind === 'video';
     return (
@@ -146,6 +197,20 @@ export function ProductsColumn({
         key={`${keyPrefix}:${f.id}`}
         items={[
           { id: 'open', label: 'Open in Viewer', onSelect: () => onSelectFile(f) },
+          submitItem(versionId),
+          f.is_sequence && task
+            ? {
+                id: 'download',
+                label: 'Download sequence (version .zip)',
+                onSelect: () =>
+                  downloadUrl(apiClient.productVersionDownloadUrl(task.id, versionId, activeProjectUuid)),
+              }
+            : {
+                id: 'download',
+                label: 'Download file',
+                onSelect: () =>
+                  downloadUrl(apiClient.fileDownloadUrl(f.id, activeProjectUuid), f.filename),
+              },
           ...(canThumb && entity
             ? [
                 {
@@ -244,6 +309,7 @@ export function ProductsColumn({
       >
         <ContextMenu
           items={[
+            submitItem(ver.id),
             ...(!isMaster
               ? [
                   {
@@ -253,6 +319,13 @@ export function ProductsColumn({
                   },
                 ]
               : []),
+            {
+              id: 'download',
+              label: `Download ${ver.label} (.zip)`,
+              disabled: !task,
+              onSelect: () =>
+                task && downloadUrl(apiClient.productVersionDownloadUrl(task.id, ver.id, activeProjectUuid)),
+            },
             {
               id: 'reveal',
               label: 'Reveal in File Manager',
@@ -270,15 +343,15 @@ export function ProductsColumn({
         >
           <div
             className="org-prodcol__verrow"
-            onClick={() =>
-              setExpandedVersions((prev) => ({ ...prev, [toggleKey]: !expanded }))
-            }
+            onClick={() => setExpandedVersions((prev) => ({ ...prev, [toggleKey]: !expanded }))}
           >
             <Icon name={expanded ? 'chevron-down' : 'chevron-right'} size="sm" />
-            <Button
-              variant="icon"
-              size="sm"
+            <button
+              type="button"
+              className="org-prodcol__star"
+              data-master={isMaster ? 'true' : undefined}
               aria-label={isMaster ? `${ver.label} is MASTER` : `Star ${ver.label} as MASTER`}
+              aria-pressed={isMaster}
               title={isMaster ? 'Current MASTER version' : 'Star as MASTER version'}
               onClick={(e) => {
                 e.stopPropagation();
@@ -286,20 +359,53 @@ export function ProductsColumn({
               }}
             >
               <Icon name={isMaster ? 'star-filled' : 'star'} size="sm" />
-            </Button>
-            {isMasterSlot && <Badge tone="accent">MASTER</Badge>}
+            </button>
+            {isMasterSlot && (
+              <span className="org-prodcol__master-tag">
+                <Badge tone="accent">MASTER</Badge>
+              </span>
+            )}
             <span className="org-prodcol__verlabel">{ver.label}</span>
+            <button
+              type="button"
+              className="org-prodcol__dl"
+              aria-label={`Download ${ver.label} as .zip`}
+              title={`Download ${ver.label} (.zip)`}
+              onClick={(e) => {
+                e.stopPropagation();
+                if (task) downloadUrl(apiClient.productVersionDownloadUrl(task.id, ver.id, activeProjectUuid));
+              }}
+            >
+              <Icon name="download" size="sm" />
+            </button>
+            {canShare && (
+              <button
+                type="button"
+                className="org-prodcol__dl"
+                aria-label={`Share ${ver.label}`}
+                title={`Share ${ver.label} as a playlist`}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setSharing(ver);
+                }}
+              >
+                <Icon name="send" size="sm" />
+              </button>
+            )}
             <span className="org-prodcol__comment" title={ver.comment}>
               {ver.comment || 'No comment'}
             </span>
-            <Text size="sm" variant="muted">
+            <span
+              className="org-prodcol__meta"
+              title={`${ver.author_name ?? 'artist'} · ${dateStr} · ${ver.files?.length ?? 0} files`}
+            >
               {ver.author_name ?? 'artist'} · {dateStr} · {ver.files?.length ?? 0}f
-            </Text>
+            </span>
           </div>
         </ContextMenu>
         {expanded && (
           <div className="org-prodcol__files">
-            {(ver.files ?? []).map((f) => renderFileRow(f, toggleKey))}
+            {(ver.files ?? []).map((f) => renderFileRow(f, toggleKey, ver.id))}
           </div>
         )}
       </div>
@@ -320,34 +426,54 @@ export function ProductsColumn({
       onDrop={handleDrop}
     >
       <div className="org-prodcol__header">
-        <Text size="sm">
-          Products{task ? ` — ${task.name}` : ''}
-        </Text>
         <Text size="sm" variant="muted">
-          Drop files/scenefiles to publish
+          Products
         </Text>
+        {task && (
+          <span className="org-prodcol__task-name" title={task.name}>
+            {task.name}
+          </span>
+        )}
       </div>
 
       <div className="org-prodcol__list" role="tree" aria-label="Task product versions">
         {!task ? (
-          <Stack padding="2">
+          <div className="org-prodcol__empty">
             <Text size="sm" variant="muted">
               Select a task in Column 2.
             </Text>
-          </Stack>
+          </div>
         ) : versionsAsc.length === 0 ? (
-          <Stack padding="2">
+          <div className="org-prodcol__empty">
             <Text size="sm" variant="muted">
-              No published versions yet. Drag files here or publish from Scenefiles below.
+              No published versions yet.
             </Text>
-          </Stack>
+          </div>
         ) : (
           <>
             {masterVersion && renderVersion(masterVersion, true)}
-            {versionsAsc.map((v) => renderVersion(v, false))}
+            <div className="org-prodcol__group-label">
+              <Text size="sm" variant="muted">
+                All versions ({versionsAsc.length})
+              </Text>
+            </div>
+            {versionsDesc.map((v) => renderVersion(v, false))}
           </>
         )}
       </div>
+
+      {sharing && (
+        <ShareDialog
+          product={{
+            title: [entity?.name, task?.name, sharing.label].filter(Boolean).join(' '),
+            files: (sharing.files ?? []).map((f) => ({
+              id: f.id,
+              label: `${entity?.name ?? ''} / ${sharing.label} / ${f.filename}`,
+            })),
+          }}
+          onClose={() => setSharing(null)}
+        />
+      )}
 
       <PublishDialog
         open={Boolean(activePublish)}
@@ -392,11 +518,7 @@ export function ProductsColumn({
           if (!open) setDeletingVersion(null);
         }}
         title="Delete Product Version"
-        message={
-          deletingVersion
-            ? `Move ${deletingVersion.label} to 00_Pipeline/trash/?`
-            : ''
-        }
+        message={deletingVersion ? `Move ${deletingVersion.label} to 00_Pipeline/trash/?` : ''}
         onConfirm={async () => {
           if (!deletingVersion) return;
           await apiClient.deleteVersion(deletingVersion.id, activeProjectUuid);
@@ -422,7 +544,21 @@ export function ProductsColumn({
           toast.push('success', `Launched via ${res.method}`);
         }}
       />
+      <TaskTransitionDialog
+        open={submitting !== null}
+        onOpenChange={(o) => !o && setSubmitting(null)}
+        taskCode={task?.name ?? ''}
+        taskName={entity?.name ?? ''}
+        targetStatus={submitting?.option.to ?? ''}
+        actionLabel="Submit for review"
+        actedAsLabel=""
+        requiresComment
+        requiresVersion={false}
+        versions={submitting?.versions ?? []}
+        onSubmit={async ({ comment }) => {
+          if (submitting) await submitTransition(submitting.option, submitting.versionId, comment);
+        }}
+      />
     </div>
   );
 }
-

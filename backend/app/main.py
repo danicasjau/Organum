@@ -1,13 +1,14 @@
 from __future__ import annotations
 
+import asyncio
+import logging
 import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
-from pathlib import Path
+from typing import Any
 
 from fastapi import FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
-from sqlalchemy import select
 
 from app.api.v1.health import router as health_router
 from app.api.v1.router import api_router
@@ -15,11 +16,35 @@ from app.core.errors import register_exception_handlers
 from app.core.logging import configure_logging, request_id_var
 from app.core.project_registry import ProjectRegistry
 from app.core.settings import Settings, get_settings
-from app.db.session import create_engine_and_sessionmaker
+from app.db.app_migrations import upgrade_app_db
+from app.db.session import create_engine_and_sessionmaker, ensure_sqlite_parent_dir
 from app.formats.registry import build_default_registry
 from app.jobs.inprocess import InProcessRunner
-from app.models.app_db import AppBase, KnownProject
 from app.services.auth_service import verify_startup_security
+
+# Sent with every API answer; a route may set a stricter value of its own (shared files do).
+SECURITY_HEADERS = {
+    "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "SAMEORIGIN",
+    "Referrer-Policy": "same-origin",
+    "Cross-Origin-Opener-Policy": "same-origin",
+}
+
+
+async def _periodic(cfg: Settings, sessions: Any, registry: ProjectRegistry) -> None:
+    """Share expiry and cost alerts. Link expiry itself is checked on every request."""
+    from app.api.v1.share_routes import sweep
+    from app.services.notify import cost_alerts
+
+    while True:
+        try:
+            async with sessions() as db:
+                await sweep(db, cfg)
+            async with sessions() as db:
+                await cost_alerts(db, registry)
+        except Exception:
+            logging.getLogger(__name__).exception("periodic job failed")
+        await asyncio.sleep(cfg.periodic_seconds)
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -34,25 +59,25 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
-        async with app_engine.begin() as conn:
-            await conn.run_sync(AppBase.metadata.create_all)
+        # A fresh checkout has no data/ folder: create it before SQLite opens app.db.
+        ensure_sqlite_parent_dir(cfg.app_db_url)
+        await asyncio.to_thread(upgrade_app_db, cfg.app_db_url)
 
-        if cfg.auto_scan_on_startup:
-            demo_meta = cfg.demo_project_path / "00_Pipeline" / "project.json"
-            async with app_session_factory() as app_db:
-                existing_rows = (await app_db.execute(select(KnownProject))).scalars().all()
-                has_valid = any(
-                    (Path(row.path) / "00_Pipeline" / "project.json").is_file()
-                    for row in existing_rows
-                )
-                if not has_valid and demo_meta.is_file():
-                    await project_registry.open_project(app_db, cfg.demo_project_path)
+        async with app_session_factory() as adopt_db:
+            await project_registry.adopt_all(adopt_db)
 
         async with app_session_factory() as sec_db:
-            await verify_startup_security(cfg, sec_db, project_registry)
+            await verify_startup_security(cfg, sec_db)
+        periodic = (
+            asyncio.create_task(_periodic(cfg, app_session_factory, project_registry))
+            if cfg.periodic_seconds > 0
+            else None
+        )
         try:
             yield
         finally:
+            if periodic is not None:
+                periodic.cancel()
             await job_runner.shutdown()
             await project_registry.dispose_all()
             await app_engine.dispose()
@@ -86,6 +111,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         try:
             response = await call_next(request)
             response.headers["X-Request-ID"] = req_id
+            for name, value in SECURITY_HEADERS.items():
+                response.headers.setdefault(name, value)
             return response
         finally:
             request_id_var.reset(token)

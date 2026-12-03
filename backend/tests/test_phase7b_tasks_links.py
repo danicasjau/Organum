@@ -22,10 +22,12 @@ from app.services.auth_service import reset_lockouts
 from tests.conftest import (
     TEST_ADMIN_PASSWORD,
     attach_csrf_hook,
+    create_first_admin,
     login_client,
+    strong_password,
 )
 
-USER_PW = "Phase7bPass!2026"
+USER_PW = strong_password()
 
 
 async def _authed(app: object, proj_uuid: str, username: str, password: str) -> AsyncClient:
@@ -51,8 +53,6 @@ async def _setup_phase7b_project(
     proj_root = tmp_path / "proj_7b"
     cfg = Settings(
         app_db_url=f"sqlite+aiosqlite:///{app_db.as_posix()}",
-        demo_project_path=tmp_path / "absent",
-        auto_scan_on_startup=False,
     )
     app = create_app(cfg)
     await app.router.lifespan_context(app).__aenter__()  # type: ignore[attr-defined]
@@ -61,6 +61,7 @@ async def _setup_phase7b_project(
     await admin.__aenter__()
     attach_csrf_hook(admin)
 
+    await create_first_admin(admin)
     res = await admin.post(
         "/api/v1/projects",
         json={
@@ -71,12 +72,7 @@ async def _setup_phase7b_project(
     )
     assert res.status_code == 201
     proj_uuid = str(res.json()["uuid"])
-    await login_client(admin, proj_uuid, "admin", cfg.initial_admin_password)
-    cp = await admin.post(
-        f"/api/v1/projects/{proj_uuid}/auth/change-password",
-        json={"current_password": cfg.initial_admin_password, "new_password": TEST_ADMIN_PASSWORD},
-    )
-    assert cp.status_code == 200
+    await login_client(admin, proj_uuid, "admin", TEST_ADMIN_PASSWORD)
 
     roles_list = (await admin.get(f"/api/v1/projects/{proj_uuid}/roles")).json()
     roles_by_name = {r["name"]: r["id"] for r in roles_list}
@@ -637,9 +633,7 @@ async def test_phase7b_workflow_dependencies_comments_and_client_isolation(tmp_p
             json={"to": "RTK", "comment": "Need polish after approval"},
         )
         assert reopen.status_code == 200
-        pass2_reopened = (
-            await admin.get(f"/api/v1/projects/{proj_uuid}/tasks/{pass2_id}")
-        ).json()
+        pass2_reopened = (await admin.get(f"/api/v1/projects/{proj_uuid}/tasks/{pass2_id}")).json()
         assert pass2_reopened["blocked_upstream"] is True
         assert pass2_reopened["status"] == "RDY"
 
@@ -659,11 +653,7 @@ async def test_phase7b_workflow_dependencies_comments_and_client_isolation(tmp_p
         sh_lit_id = next(t["id"] for t in sh_tasks if t["department_id"] == lit_id)
         dep_pub = await prod_client.put(
             f"/api/v1/projects/{proj_uuid}/tasks/{sh_lit_id}/dependencies",
-            json={
-                "dependencies": [
-                    {"upstream_task_id": glasses_mod_id, "threshold": "PUBLISHED"}
-                ]
-            },
+            json={"dependencies": [{"upstream_task_id": glasses_mod_id, "threshold": "PUBLISHED"}]},
         )
         assert dep_pub.status_code == 200
         registry = app.state.project_registry  # type: ignore[attr-defined]
@@ -718,122 +708,114 @@ async def test_tasks_list_20k_performance_budget(tmp_path: Path) -> None:
     proj_root = tmp_path / "perf_proj"
     cfg = Settings(
         app_db_url=f"sqlite+aiosqlite:///{app_db.as_posix()}",
-        demo_project_path=tmp_path / "absent",
-        auto_scan_on_startup=False,
     )
     app = create_app(cfg)
     async with (
         app.router.lifespan_context(app),  # type: ignore[attr-defined]
         AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client,  # type: ignore[arg-type]
     ):
-            attach_csrf_hook(client)
-            r = await client.post(
-                "/api/v1/projects",
-                json={
-                    "path": str(proj_root),
-                    "name": "PerfShow20k",
-                    "starter_departments": ["Modeling", "Rigging", "Lighting", "Comp"],
-                },
-            )
-            assert r.status_code == 201
-            proj_uuid = str(r.json()["uuid"])
-            await login_client(client, proj_uuid, "admin", cfg.initial_admin_password)
-            await client.post(
-                f"/api/v1/projects/{proj_uuid}/auth/change-password",
-                json={
-                    "current_password": cfg.initial_admin_password,
-                    "new_password": TEST_ADMIN_PASSWORD,
-                },
-            )
+        attach_csrf_hook(client)
+        await create_first_admin(client)
+        r = await client.post(
+            "/api/v1/projects",
+            json={
+                "path": str(proj_root),
+                "name": "PerfShow20k",
+                "starter_departments": ["Modeling", "Rigging", "Lighting", "Comp"],
+            },
+        )
+        assert r.status_code == 201
+        proj_uuid = str(r.json()["uuid"])
+        await login_client(client, proj_uuid, "admin", TEST_ADMIN_PASSWORD)
 
-            # Bulk insert 200 entities x 100 tasks = 20,000 tasks directly via ProjectRegistry
-            reg = app.state.project_registry
-            async with app.state.app_session_factory() as adb:
-                ctx = await reg.get_project(proj_uuid, adb)
+        # Bulk insert 200 entities x 100 tasks = 20,000 tasks directly via ProjectRegistry
+        reg = app.state.project_registry
+        async with app.state.app_session_factory() as adb:
+            ctx = await reg.get_project(proj_uuid, adb)
 
-            async with ctx.session_factory() as db:
-                depts = list((await db.execute(select(Department))).scalars().all())
-                entities: list[Entity] = []
-                eds: list[EntityDepartment] = []
-                tasks: list[Task] = []
-                statuses = ("WTG", "RDY", "IP", "P_LEAD", "APP")
-                priorities = ("normal", "high", "stopper")
-                now_d = datetime.now(UTC).date()
-                for e_idx in range(200):
-                    ent = Entity(
+        async with ctx.session_factory() as db:
+            depts = list((await db.execute(select(Department))).scalars().all())
+            entities: list[Entity] = []
+            eds: list[EntityDepartment] = []
+            tasks: list[Task] = []
+            statuses = ("WTG", "RDY", "IP", "P_LEAD", "APP")
+            priorities = ("normal", "high", "stopper")
+            now_d = datetime.now(UTC).date()
+            for e_idx in range(200):
+                ent = Entity(
+                    id=uuid.uuid4(),
+                    name=f"shot_{e_idx:04d}",
+                    folder_name=f"shot_{e_idx:04d}",
+                    rel_path=f"shots/shot_{e_idx:04d}",
+                    entity_type="Shot",
+                )
+                entities.append(ent)
+            db.add_all(entities)
+            await db.flush()
+
+            for e_idx, ent in enumerate(entities):
+                for d_idx, d in enumerate(depts):
+                    ed = EntityDepartment(
                         id=uuid.uuid4(),
-                        name=f"shot_{e_idx:04d}",
-                        folder_name=f"shot_{e_idx:04d}",
-                        rel_path=f"shots/shot_{e_idx:04d}",
-                        entity_type="Shot",
+                        entity_id=ent.id,
+                        department_id=d.id,
+                        sort_order=d_idx,
                     )
-                    entities.append(ent)
-                db.add_all(entities)
-                await db.flush()
-
-                for e_idx, ent in enumerate(entities):
-                    for d_idx, d in enumerate(depts):
-                        ed = EntityDepartment(
-                            id=uuid.uuid4(),
-                            entity_id=ent.id,
-                            department_id=d.id,
-                            sort_order=d_idx,
-                        )
-                        eds.append(ed)
-                        for v_idx in range(25):
-                            tasks.append(
-                                Task(
-                                    id=uuid.uuid4(),
-                                    task_code=f"{ent.name}_{d.short_code}_{v_idx:02d}",
-                                    task_name=f"{d.name} - t{v_idx:02d}",
-                                    entity_department_id=ed.id,
-                                    entity_id=ent.id,
-                                    parent_entity_type="Shot",
-                                    department_id=d.id,
-                                    name=f"t{v_idx:02d}",
-                                    folder_name=f"t{v_idx:02d}",
-                                    sort_order=v_idx,
-                                    status=statuses[(e_idx + d_idx + v_idx) % len(statuses)],
-                                    priority=priorities[(e_idx + v_idx) % len(priorities)],
-                                    ideal_finish_date=now_d + timedelta(days=v_idx % 10),
-                                )
+                    eds.append(ed)
+                    for v_idx in range(25):
+                        tasks.append(
+                            Task(
+                                id=uuid.uuid4(),
+                                task_code=f"{ent.name}_{d.short_code}_{v_idx:02d}",
+                                task_name=f"{d.name} - t{v_idx:02d}",
+                                entity_department_id=ed.id,
+                                entity_id=ent.id,
+                                parent_entity_type="Shot",
+                                department_id=d.id,
+                                name=f"t{v_idx:02d}",
+                                folder_name=f"t{v_idx:02d}",
+                                sort_order=v_idx,
+                                status=statuses[(e_idx + d_idx + v_idx) % len(statuses)],
+                                priority=priorities[(e_idx + v_idx) % len(priorities)],
+                                ideal_finish_date=now_d + timedelta(days=v_idx % 10),
                             )
-                db.add_all(eds)
-                await db.flush()
-                db.add_all(tasks)
-                await db.commit()
-                target_dept_id = str(depts[0].id)
+                        )
+            db.add_all(eds)
+            await db.flush()
+            db.add_all(tasks)
+            await db.commit()
+            target_dept_id = str(depts[0].id)
 
-            # Warm-up 1 call, then sample 12 filtered pages and assert p95 < 200ms
-            await client.get(
+        # Warm-up 1 call, then sample 12 filtered pages and assert p95 < 200ms
+        await client.get(
+            f"/api/v1/projects/{proj_uuid}/tasks",
+            params={
+                "department_id": target_dept_id,
+                "status": "RDY",
+                "sort": "code",
+                "limit": 50,
+            },
+        )
+        timings_ms: list[float] = []
+        for idx in range(12):
+            t0 = time.perf_counter()
+            resp = await client.get(
                 f"/api/v1/projects/{proj_uuid}/tasks",
                 params={
                     "department_id": target_dept_id,
                     "status": "RDY",
                     "sort": "code",
                     "limit": 50,
+                    "cursor": str(idx * 50),
                 },
             )
-            timings_ms: list[float] = []
-            for idx in range(12):
-                t0 = time.perf_counter()
-                resp = await client.get(
-                    f"/api/v1/projects/{proj_uuid}/tasks",
-                    params={
-                        "department_id": target_dept_id,
-                        "status": "RDY",
-                        "sort": "code",
-                        "limit": 50,
-                        "cursor": str(idx * 50),
-                    },
-                )
-                elapsed = (time.perf_counter() - t0) * 1000.0
-                assert resp.status_code == 200
-                body = resp.json()
-                assert body["total"] == 1000
-                assert len(body["items"]) == 50
-                timings_ms.append(elapsed)
+            elapsed = (time.perf_counter() - t0) * 1000.0
+            assert resp.status_code == 200
+            body = resp.json()
+            assert body["total"] == 1000
+            assert len(body["items"]) == 50
+            timings_ms.append(elapsed)
 
-            timings_ms.sort()
-            p95 = timings_ms[int(len(timings_ms) * 0.95) - 1]
-            assert p95 < 200.0, f"Expected p95 < 200ms at 20k tasks, got {p95:.1f}ms ({timings_ms})"
+        timings_ms.sort()
+        p95 = timings_ms[int(len(timings_ms) * 0.95) - 1]
+        assert p95 < 200.0, f"Expected p95 < 200ms at 20k tasks, got {p95:.1f}ms ({timings_ms})"

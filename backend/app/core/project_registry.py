@@ -4,6 +4,7 @@ import asyncio
 import json
 import uuid
 from collections import OrderedDict
+from contextlib import AsyncExitStack
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -16,6 +17,7 @@ from sqlalchemy.ext.asyncio import (
 )
 
 from app.core.errors import AppError, ConflictError, NotFoundError
+from app.core.project_defaults import project_defaults
 from app.core.settings import Settings
 from app.db.migrations import upgrade_project_db
 from app.db.session import create_engine_and_sessionmaker
@@ -27,19 +29,11 @@ from app.models.project_db import (
     ProjectMeta,
 )
 from app.models.user import User
+from app.services.identity_service import adopt_projects, project_info
+from app.services.naming import department_short_code
 from app.services.permissions import seed_project_auth, sync_user_project_index
 from app.services.reconcile_service import ReconcileReport, reconcile_project
 from app.storage.local import LocalStorage
-
-DEFAULT_STARTER_DEPARTMENTS: list[str] = [
-    "Modeling",
-    "Rigging",
-    "Animation",
-    "FX",
-    "Lighting",
-    "Lookdev",
-    "Compositing",
-]
 
 
 @dataclass
@@ -116,21 +110,32 @@ class ProjectRegistry:
             await session.commit()
 
     def _prepare_create_dirs(self, path: Path, clean_name: str) -> tuple[Path, str, str]:
+        if not str(path).strip():
+            raise AppError("invalid_path", "Choose a folder for the project", status_code=400)
         resolved = path.resolve()
         pipeline_dir = resolved / "00_Pipeline"
         project_json_path = pipeline_dir / "project.json"
         if project_json_path.exists():
             raise ConflictError(f"A project already exists at '{resolved}'")
+        if resolved.exists() and not resolved.is_dir():
+            raise AppError("invalid_path", f"'{resolved}' is a file, not a folder", status_code=400)
 
-        for d in (
-            resolved,
-            pipeline_dir,
-            pipeline_dir / "cache",
-            pipeline_dir / "trash",
-            pipeline_dir / "logs",
-            resolved / "01_Production",
-        ):
-            d.mkdir(parents=True, exist_ok=True)
+        try:
+            for d in (
+                resolved,
+                pipeline_dir,
+                pipeline_dir / "cache",
+                pipeline_dir / "trash",
+                pipeline_dir / "logs",
+                resolved / "01_Production",
+            ):
+                d.mkdir(parents=True, exist_ok=True)
+        except OSError as exc:
+            raise AppError(
+                "invalid_path",
+                f"Cannot create the project folder '{resolved}': {exc.strerror or exc}",
+                status_code=400,
+            ) from exc
 
         proj_uuid = str(uuid.uuid4())
         project_json_path.write_text(
@@ -162,18 +167,16 @@ class ProjectRegistry:
         ctx = self._build_context(proj_uuid, clean_name, resolved)
         async with ctx.session_factory() as session:
             session.add(ProjectMeta(uuid=proj_uuid, name=clean_name, schema_version=3))
+            defaults = project_defaults()
             depts = starter_departments or []
-            palette_tokens = [f"--series-{i}" for i in range(1, 8)]
+            palette_tokens = defaults.department_colors
             used_codes: set[str] = set()
             for idx, dept_name in enumerate(depts):
                 clean_d = dept_name.strip()
                 if not clean_d:
                     continue
                 folder = clean_d.replace(" ", "_")
-                raw_code = "".join(ch for ch in clean_d.upper() if ch.isalnum())
-                base_code = (
-                    raw_code[:3] if len(raw_code) >= 3 else (raw_code + "XXX")[:3]
-                ) or "DPT"
+                base_code = department_short_code(clean_d)
                 short_code = base_code
                 c_idx = 1
                 while short_code in used_codes:
@@ -190,14 +193,15 @@ class ProjectRegistry:
                 )
                 session.add(dept)
                 await session.flush()
-                session.add(
-                    DepartmentDefaultTask(
-                        department_id=dept.id,
-                        name="main",
-                        folder_name="main",
-                        sort_order=0,
+                for order, task_name in enumerate(defaults.department_default_tasks):
+                    session.add(
+                        DepartmentDefaultTask(
+                            department_id=dept.id,
+                            name=task_name,
+                            folder_name=task_name.replace(" ", "_"),
+                            sort_order=order,
+                        )
                     )
-                )
             await seed_project_auth(
                 session,
                 self._settings,
@@ -224,6 +228,10 @@ class ProjectRegistry:
                 last_opened=datetime.now(UTC),
             )
         )
+        await app_db.flush()
+        await project_info(app_db, proj_uuid)
+        async with ctx.session_factory() as session:
+            await adopt_projects(app_db, [(proj_uuid, session)])
         await app_db.commit()
 
         async with self._lock:
@@ -236,7 +244,11 @@ class ProjectRegistry:
         resolved = path.resolve()
         project_json_path = resolved / "00_Pipeline" / "project.json"
         if not project_json_path.is_file():
-            raise NotFoundError("project", str(resolved))
+            raise AppError(
+                "project_not_found",
+                f"No ORGANUM project found at '{resolved}' (missing 00_Pipeline/project.json)",
+                status_code=404,
+            )
         meta = json.loads(project_json_path.read_text(encoding="utf-8"))
         proj_uuid = str(meta["uuid"])
         name = str(meta.get("name") or resolved.name)
@@ -295,6 +307,9 @@ class ProjectRegistry:
             known.name = name
             known.path = resolved.as_posix()
             known.last_opened = datetime.now(UTC)
+        await app_db.flush()
+        async with ctx.session_factory() as session:
+            await adopt_projects(app_db, [(proj_uuid, session)])
         await app_db.commit()
         return ctx, report
 
@@ -312,7 +327,12 @@ class ProjectRegistry:
             if not await asyncio.to_thread(
                 lambda: (root / "00_Pipeline" / "project.json").is_file()
             ):
-                raise NotFoundError("project_on_disk", known.path)
+                raise AppError(
+                    "project_missing_on_disk",
+                    f"Project '{known.name}' was not found at '{known.path}'. "
+                    "The folder was moved or deleted: locate it again or create a new project.",
+                    status_code=404,
+                )
 
             db_file = root / "00_Pipeline" / "project.db"
             db_url = f"sqlite+aiosqlite:///{db_file.as_posix()}"
@@ -339,6 +359,18 @@ class ProjectRegistry:
             ctx = self._open.pop(project_uuid, None)
         if ctx is not None:
             await ctx.engine.dispose()
+
+    async def adopt_all(self, app_db: AsyncSession) -> None:
+        """Startup: import project-local users from every reachable project in one pass."""
+        async with AsyncExitStack() as stack:
+            batch: list[tuple[str, AsyncSession]] = []
+            for row in (await app_db.execute(select(KnownProject))).scalars().all():
+                if not (Path(row.path) / "00_Pipeline" / "project.json").is_file():
+                    continue
+                ctx = await self.get_project(row.uuid, app_db)
+                batch.append((row.uuid, await stack.enter_async_context(ctx.session_factory())))
+            await adopt_projects(app_db, batch)
+        await app_db.commit()
 
     async def dispose_all(self) -> None:
         async with self._lock:

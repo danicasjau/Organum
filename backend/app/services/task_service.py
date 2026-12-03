@@ -656,7 +656,7 @@ async def execute_task_transition(
 ) -> tuple[Task, str]:
     """Run one validated workflow transition, updating Task, TaskReview, VersionShare, TaskEvent."""
     meta, policy = await get_project_policy(db)
-    if meta is not None and meta.status == "archived" and auth.role.name != "admin":
+    if meta is not None and meta.status == "archived" and not auth.is_super:
         raise AppError("project_archived", "Archived project is read-only", status_code=403)
 
     actor = await build_workflow_actor(db, auth, task)

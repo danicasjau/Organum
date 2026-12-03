@@ -29,3 +29,6 @@ For a given user, permission key, and task:
 - Users with `role.manage` (`admin`) access Roles & Permissions, Project Settings, Audit Log, Users/Departments links, Default Tasks, Dependency Templates, Rules, and Database (`admin.db`, strictly `admin`-only).
 - Users with `rules.manage` (`producer`) may open `/admin` to manage project Rules, Default Tasks, and Dependency Templates without access to Role Permissions Matrix, Project Lifecycle/Security settings, Audit Log, or Raw Database Viewer.
 
+## v04: global roles, power, folders and grants
+Roles `executive_producer` and `writer` were added. Project membership, power, folder/entity visibility
+and Cost Control access are described in [V04.md](V04.md).

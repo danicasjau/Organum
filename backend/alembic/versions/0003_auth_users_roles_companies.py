@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import os
 import re
+import secrets
 import uuid
 from collections.abc import Sequence
 
@@ -194,7 +195,7 @@ def upgrade() -> None:
         sa.text("SELECT id, username, display_name FROM users")
     ).fetchall()
     if existing_users:
-        init_pw = os.environ.get("ORGANUM_INITIAL_ADMIN_PASSWORD") or "magicadmin**"
+        init_pw = os.environ.get("ORGANUM_INITIAL_ADMIN_PASSWORD") or secrets.token_urlsafe(24)
         hasher = argon2.PasswordHasher(type=argon2.Type.ID)
         admin_hash = hasher.hash(init_pw)
         promoted_id: str | None = None

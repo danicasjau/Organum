@@ -8,8 +8,8 @@ import pytest
 from httpx import AsyncClient
 from PIL import Image, ImageDraw
 
-from scripts.make_demo_data import _write_edl, _write_wav
 from tests.conftest import make_entity_product_dir, reconcile_files_map
+from tests.fixtures.media import write_edl, write_wav
 
 
 def _write_synthetic_mp4(path: Path) -> None:
@@ -55,8 +55,8 @@ async def test_timebased_video_audio_edl_and_sequence(
     seq_dir = make_entity_product_dir(prod_root, "hero", "Lighting", "seq", "v0001")
 
     _write_synthetic_mp4(vid_dir / "turn.mp4")
-    _write_wav(aud_dir / "tone.wav")
-    _write_edl(edl_dir / "cut.edl")
+    write_wav(aud_dir / "tone.wav")
+    write_edl(edl_dir / "cut.edl")
 
     for idx in range(1, 5):
         img = Image.new("RGB", (64, 64), (15, 23, 42))

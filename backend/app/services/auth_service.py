@@ -3,23 +3,21 @@ from __future__ import annotations
 import contextlib
 import hashlib
 import hmac
-import secrets
 from collections import defaultdict
 from datetime import UTC, datetime, timedelta
-from pathlib import Path
 from typing import Any
 from uuid import UUID
 
 import argon2
 from argon2.exceptions import InvalidHashError, VerificationError, VerifyMismatchError
 from fastapi import Response
-from sqlalchemy import delete, select, update
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import AppError
 from app.core.settings import Settings
-from app.models.app_db import KnownProject
-from app.models.user import AuditLog, User, UserSession
+from app.models.identity import Account
+from app.models.user import AuditLog
 from app.services.launcher_service import is_loopback_client
 
 SESSION_COOKIE_NAME = "organum_session"
@@ -179,6 +177,21 @@ def record_failed_login(
     return False
 
 
+def failed_logins(project_uuid: str, username: str, ip: str, lockout_minutes: int) -> int:
+    """Failed attempts inside the lockout window."""
+    key = (project_uuid, username.strip().lower(), ip)
+    start = datetime.now(UTC) - timedelta(minutes=lockout_minutes)
+    return sum(1 for ts in _FAILED_ATTEMPTS.get(key, []) if ts > start)
+
+
+def minutes_locked(project_uuid: str, username: str, ip: str) -> int:
+    """Whole minutes left of a lockout (at least 1), or 0 when not locked."""
+    until = _LOCKED_UNTIL.get((project_uuid, username.strip().lower(), ip))
+    if until is None or not is_locked_out(project_uuid, username, ip):
+        return 0
+    return max(1, -(-int((until - datetime.now(UTC)).total_seconds()) // 60))
+
+
 def clear_failed_logins(project_uuid: str, username: str, ip: str) -> None:
     key = (project_uuid, username.strip().lower(), ip)
     _FAILED_ATTEMPTS.pop(key, None)
@@ -197,16 +210,17 @@ def parse_session_cookie(cookie_value: str | None) -> tuple[str, str] | None:
 def set_auth_cookies(
     response: Response,
     *,
-    project_uuid: str,
     raw_token: str,
     csrf_token: str,
     settings: Settings,
+    remember: bool = False,
 ) -> None:
-    max_age = settings.session_absolute_days * 24 * 3600
+    # Without "remember me" the cookie ends with the browser session.
+    max_age = settings.remember_me_days * 24 * 3600 if remember else None
     secure = settings.environment.lower() == "production"
     response.set_cookie(
         key=SESSION_COOKIE_NAME,
-        value=f"{project_uuid}.{raw_token}",
+        value=f"g.{raw_token}",
         max_age=max_age,
         httponly=True,
         samesite="strict",
@@ -227,65 +241,6 @@ def set_auth_cookies(
 def clear_auth_cookies(response: Response) -> None:
     response.delete_cookie(key=SESSION_COOKIE_NAME, path="/")
     response.delete_cookie(key=CSRF_COOKIE_NAME, path="/")
-
-
-async def create_user_session(
-    db: AsyncSession,
-    *,
-    user_id: UUID,
-    ip: str | None,
-    user_agent: str | None,
-    settings: Settings,
-) -> tuple[UserSession, str, str]:
-    """Create a fresh opaque 256-bit session and CSRF token; store only SHA-256 token hash."""
-    raw_token = secrets.token_urlsafe(32)
-    csrf_token = secrets.token_urlsafe(32)
-    now = datetime.now(UTC)
-    sess = UserSession(
-        user_id=user_id,
-        token_hash=hash_session_token(raw_token),
-        csrf_token=csrf_token,
-        ip=ip,
-        user_agent=(user_agent or "")[:256] or None,
-        created_at=now,
-        last_seen_at=now,
-        expires_at=now + timedelta(days=settings.session_absolute_days),
-    )
-    db.add(sess)
-    await db.flush()
-    return sess, raw_token, csrf_token
-
-
-async def revoke_session_by_raw_token(db: AsyncSession, raw_token: str) -> None:
-    now = datetime.now(UTC)
-    t_hash = hash_session_token(raw_token)
-    await db.execute(
-        update(UserSession)
-        .where(UserSession.token_hash == t_hash, UserSession.revoked_at.is_(None))
-        .values(revoked_at=now)
-    )
-
-
-async def revoke_all_user_sessions(
-    db: AsyncSession,
-    user_id: UUID,
-    *,
-    except_session_id: UUID | None = None,
-) -> None:
-    now = datetime.now(UTC)
-    stmt = (
-        update(UserSession)
-        .where(UserSession.user_id == user_id, UserSession.revoked_at.is_(None))
-        .values(revoked_at=now)
-    )
-    if except_session_id is not None:
-        stmt = stmt.where(UserSession.id != except_session_id)
-    await db.execute(stmt)
-
-
-async def cleanup_expired_sessions(db: AsyncSession) -> None:
-    now = datetime.now(UTC)
-    await db.execute(delete(UserSession).where(UserSession.expires_at < now))
 
 
 async def write_audit(
@@ -320,31 +275,19 @@ def constant_time_equal(a: str | None, b: str | None) -> bool:
 async def verify_startup_security(
     settings: Settings,
     app_db: AsyncSession,
-    project_registry: Any,
 ) -> None:
     """Refuse non-loopback bind if any project user still has the initial password."""
     if is_loopback_client(settings.bind_host):
         return
 
-    known_rows = (await app_db.execute(select(KnownProject))).scalars().all()
-    for row in known_rows:
-        proj_dir = Path(row.path)
-        if not (proj_dir / "00_Pipeline" / "project.json").is_file():
-            continue
-        ctx = await project_registry.get_project(row.uuid, app_db)
-        async with ctx.session_factory() as proj_db:
-            flagged = (
-                (
-                    await proj_db.execute(
-                        select(User).where(
-                            User.has_initial_password.is_(True), User.is_active.is_(True)
-                        )
-                    )
-                )
-                .scalars()
-                .first()
+    flagged = (
+        await app_db.execute(
+            select(Account.id).where(
+                Account.has_initial_password.is_(True), Account.active.is_(True)
             )
-            if flagged is not None:
-                raise RuntimeError(
-                    "Refusing non-loopback bind while an account still uses the initial password"
-                )
+        )
+    ).first()
+    if flagged is not None:
+        raise RuntimeError(
+            "Refusing non-loopback bind while an account still uses the initial password"
+        )

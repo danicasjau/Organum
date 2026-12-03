@@ -1,13 +1,12 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Suspense, useEffect, useMemo, useState } from 'react';
-import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import type { ThemeMode } from '../../app/App';
-import { getVisiblePanels } from '../../app/panels';
 import {
-  AppShell,
   Banner,
   Button,
   Dialog,
+  Icon,
   Kbd,
   Panel,
   Spinner,
@@ -20,31 +19,33 @@ import {
   Table,
   Text,
   useGroupRef,
-  type MenuBarMenu,
   type TableColumn,
 } from '../../components/ui';
 import {
   apiClient,
+  isScenefilePreviewId,
   registerScenefilePreviewUrl,
   type EntityOut,
   type FileSummaryOut,
   type SceneEntryOut,
 } from '../../lib/api/client';
-import { hasPerm, useAuthStore } from '../auth/authStore';
+import { AuthenticatedShell } from '../auth/AuthenticatedShell';
+import { useAuthStore } from '../auth/authStore';
 import { EntitiesWorkspaceDock } from '../entities/EntitiesWorkspaceDock';
-import { useEntitiesStore, type LayoutPreset } from '../entities/entitiesStore';
+import { useEntitiesStore } from '../entities/entitiesStore';
 import { useProjectStore } from '../project/projectStore';
-import { SettingsDialog } from '../settings/SettingsDialog';
+import { ShareDialog } from '../share/ShareDialog';
+import { useFullScreen } from './useFullScreen';
+import { InspectPopups } from './InspectPopups';
+import { TaskDetail } from '../tasks/TaskDetail';
 import { InspectorPanel } from './InspectorPanel';
 import { LayerStrip, hasLayerStripContent } from './LayerStrip';
 import { ViewerToolStrip } from './ViewerToolStrip';
+import { StrokeMenu } from './StrokeMenu';
 import { ViewerTopbar, type UdimOverrideInfo } from './ViewerTopbar';
 import { getViewerModule } from './moduleRegistry';
-import {
-  DEFAULT_FILE_VIEWER_STATE,
-  useViewerStore,
-  type ChannelMode,
-} from './viewerStore';
+import { AnnotationNavigator } from './AnnotationNavigator';
+import { DEFAULT_FILE_VIEWER_STATE, useViewerStore, type AnnotationTool, type ChannelMode } from './viewerStore';
 import './ViewerPage.css';
 
 const HOTKEY_COLS: TableColumn[] = [
@@ -59,18 +60,30 @@ const HOTKEY_ROWS = [
   { key: <Kbd>1 / 3 / 7</Kbd>, action: '100% zoom (2D) or Front / Right / Top view (3D)' },
   { key: <Kbd>R G B A Y</Kbd>, action: 'Isolate RGB / R / G / B / Alpha / Luma' },
   { key: <Kbd>S</Kbd>, action: 'Bypass color adjustments' },
-  { key: <Kbd>V R O B P E L</Kbd>, action: 'Select Pan / Rect / Ellipse / Free / Closed / Eraser / Laser' },
+  {
+    key: <Kbd>V R O B P E L</Kbd>,
+    action: 'Select Pan / Rect / Ellipse / Free / Closed / Eraser / Laser',
+  },
   { key: <Kbd>H</Kbd>, action: 'Show / Hide annotations' },
   { key: <Kbd>Alt+LMB / MMB</Kbd>, action: '3D Orbit / Pan (or Space+Drag in 2D)' },
   { key: <Kbd>Alt+Drag</Kbd>, action: '2D ROI marquee stats (min/max/mean)' },
   { key: <Kbd>Ctrl+Z / Ctrl+Y</Kbd>, action: 'Undo / Redo annotation stroke' },
   { key: <Kbd>[ / ]</Kbd>, action: 'Previous / Next layer, AOV, or UDIM tile in LayerStrip' },
-  { key: <Kbd>Space / J / K / L</Kbd>, action: 'Play/Pause, Play Backwards, Pause, Play Forward (time-based)' },
-  { key: <Kbd>Left / Right / I / O</Kbd>, action: 'Step 1 frame (Shift 10f) and set In/Out points' },
+  {
+    key: <Kbd>Space / J / K / L</Kbd>,
+    action: 'Play/Pause, Play Backwards, Pause, Play Forward (time-based)',
+  },
+  {
+    key: <Kbd>Left / Right / I / O</Kbd>,
+    action: 'Step 1 frame (Shift 10f) and set In/Out points',
+  },
   { key: <Kbd>Ctrl+E</Kbd>, action: 'Toggle maximize Entities browser over workspace' },
   { key: <Kbd>F2 / Backspace</Kbd>, action: 'Rename selected scenefile / Navigate up folder' },
   { key: <Kbd>?</Kbd>, action: 'Toggle this shortcuts dialog' },
 ];
+
+/** Media the pen draws on. */
+const PEN_KINDS = new Set(['image2d', 'udim', 'video', 'scene3d', 'document']);
 
 const EMPTY_PROJECTS: Awaited<ReturnType<typeof apiClient.listProjects>> = [];
 
@@ -81,22 +94,19 @@ export function ViewerPage({
   theme: ThemeMode;
   onToggleTheme: () => void;
 }) {
-  const navigate = useNavigate();
-  const location = useLocation();
   const [searchParams, setSearchParams] = useSearchParams();
   const queryClient = useQueryClient();
 
   const activeProjectUuid = useProjectStore((s) => s.activeProjectUuid);
   const setActiveProject = useProjectStore((s) => s.setActiveProject);
-  const openSettings = useProjectStore((s) => s.openSettings);
   const auth = useAuthStore((s) => s.auth);
-  const logout = useAuthStore((s) => s.logout);
 
   const activeFileId = useViewerStore((s) => s.activeFileId);
   const byFile = useViewerStore((s) => s.byFile);
   const selectFile = useViewerStore((s) => s.selectFile);
   const updateFileState = useViewerStore((s) => s.updateFileState);
   const activeTool = useViewerStore((s) => s.activeTool);
+  const zoomSpringRef = useRef<{ prev: AnnotationTool; at: number } | null>(null);
   const setActiveTool = useViewerStore((s) => s.setActiveTool);
   const strokeColor = useViewerStore((s) => s.strokeColor);
   const setStrokeColor = useViewerStore((s) => s.setStrokeColor);
@@ -139,8 +149,19 @@ export function ViewerPage({
     selectedEntityState && selectedEntityState.projectUuid === activeProjectUuid
       ? selectedEntityState.entity
       : null;
+  // Stable callback + bail-out when nothing changed: an inline arrow here re-ran the dock's
+  // effect every render and looped (it blocked route transitions away from /entities).
+  const handleSelectedEntityChange = useCallback(
+    (ent: EntityOut | null) => {
+      setSelectedEntityState((prev) => {
+        if (!ent || !activeProjectUuid) return prev === null ? prev : null;
+        if (prev && prev.projectUuid === activeProjectUuid && prev.entity === ent) return prev;
+        return { projectUuid: activeProjectUuid, entity: ent };
+      });
+    },
+    [activeProjectUuid],
+  );
   const outerGroupRef = useGroupRef();
-  const layoutPreset = useEntitiesStore((s) => s.layoutPreset);
   const entitiesMaximized = useEntitiesStore((s) => s.entitiesMaximized);
   const toggleEntitiesMaximized = useEntitiesStore((s) => s.toggleMaximized);
   const setOuterLayout = useEntitiesStore((s) => s.setOuterLayout);
@@ -162,15 +183,10 @@ export function ViewerPage({
   useEffect(() => {
     if (projects.length === 0) return;
     if (!activeProjectUuid || !projects.some((p) => p.uuid === activeProjectUuid)) {
-      const preferred =
-        projects.find((p) => p.exists_on_disk && p.name === 'ORGANUM Demo') ??
-        projects.find((p) => p.exists_on_disk) ??
-        projects[0]!;
+      const preferred = projects.find((p) => p.exists_on_disk) ?? projects[0]!;
       setActiveProject(preferred.uuid, queryClient);
     }
   }, [projects, activeProjectUuid, setActiveProject, queryClient]);
-
-  const activeProject = projects.find((p) => p.uuid === activeProjectUuid) ?? null;
 
   useEffect(() => {
     if (selectedFileState && selectedFileState.projectUuid !== activeProjectUuid) {
@@ -181,7 +197,7 @@ export function ViewerPage({
     }
   }, [activeProjectUuid, selectedFileState, searchParams, setSearchParams]);
 
-  // Auto-select first demo render file if none active yet
+  // Auto-select the first render file when none is active yet
   const { data: tree } = useQuery({
     queryKey: ['entities', activeProjectUuid],
     queryFn: () => apiClient.listEntities(activeProjectUuid),
@@ -192,6 +208,8 @@ export function ViewerPage({
   const setSelectedDept = useEntitiesStore((s) => s.setSelectedDept);
   const setSelectedTask = useEntitiesStore((s) => s.setSelectedTask);
   const selectedEntityTaskId = useEntitiesStore((s) => s.selectedTaskId);
+  const taskPanelOpen = useEntitiesStore((s) => s.taskPanelOpen);
+  const setTaskPanelOpen = useEntitiesStore((s) => s.setTaskPanelOpen);
 
   useEffect(() => {
     if (selectedFile || !tree || !activeProjectUuid) return;
@@ -199,7 +217,12 @@ export function ViewerPage({
     const requestedFileId = searchParams.get('file');
     const requestedFrame = searchParams.get('frame');
 
-    const allFiles: Array<{ file: FileSummaryOut; entityId: string; deptId: string; taskId: string }> = [];
+    const allFiles: Array<{
+      file: FileSummaryOut;
+      entityId: string;
+      deptId: string;
+      taskId: string;
+    }> = [];
     let taskMatchedFile: FileSummaryOut | null = null;
     for (const ent of tree.entities ?? []) {
       for (const dept of ent.departments ?? []) {
@@ -261,7 +284,11 @@ export function ViewerPage({
     ],
     queryFn: () =>
       selectedScenefileTaskId && selectedScenefileRelPath
-        ? apiClient.inspectScenefile(selectedScenefileTaskId, selectedScenefileRelPath, activeProjectUuid)
+        ? apiClient.inspectScenefile(
+            selectedScenefileTaskId,
+            selectedScenefileRelPath,
+            activeProjectUuid,
+          )
         : apiClient.inspectFile(selectedFile!.id, activeProjectUuid),
     enabled: Boolean(activeProjectUuid && selectedFile),
     staleTime: 60_000,
@@ -271,7 +298,13 @@ export function ViewerPage({
   const viewerState =
     (currentFileId ? byFile[currentFileId] : undefined) ?? DEFAULT_FILE_VIEWER_STATE;
 
+  // Opening a task shows the side panel even when it was hidden.
+  useEffect(() => {
+    if (taskPanelOpen && rightCollapsed) setRightCollapsed(false);
+  }, [taskPanelOpen, rightCollapsed]);
+
   const handleSelectFile = (f: FileSummaryOut) => {
+    setTaskPanelOpen(false);
     if (activeProjectUuid) {
       setSelectedFileState({ projectUuid: activeProjectUuid, file: f });
     }
@@ -288,24 +321,23 @@ export function ViewerPage({
       apiClient.scenefileContentUrl(taskId, entry.rel_path, activeProjectUuid),
     );
     const ext = entry.extension.replace(/^\./, '').toLowerCase() || 'file';
-    const mediaKind =
-      entry.is_image
-        ? 'image2d'
-        : ['.mp4', '.mov', '.mkv', '.avi'].includes(entry.extension.toLowerCase())
-          ? 'video'
-          : ['.wav', '.flac', '.ogg', '.mp3'].includes(entry.extension.toLowerCase())
-            ? 'audio'
-            : ['.gltf', '.glb', '.obj', '.usda', '.usdc', '.usd'].includes(
-              entry.extension.toLowerCase(),
-            )
-              ? 'scene3d'
-              : entry.extension.toLowerCase() === '.pdf'
-                ? 'document'
-                : ['.csv', '.json', '.yaml', '.yml'].includes(entry.extension.toLowerCase())
-                  ? 'data'
-                  : entry.extension.toLowerCase() === '.edl'
-                    ? 'timeline'
-                    : 'unsupported';
+    const mediaKind = entry.is_image
+      ? 'image2d'
+      : ['.mp4', '.mov', '.mkv', '.avi'].includes(entry.extension.toLowerCase())
+        ? 'video'
+        : ['.wav', '.flac', '.ogg', '.mp3'].includes(entry.extension.toLowerCase())
+          ? 'audio'
+          : ['.gltf', '.glb', '.obj', '.usda', '.usdc', '.usd'].includes(
+                entry.extension.toLowerCase(),
+              )
+            ? 'scene3d'
+            : entry.extension.toLowerCase() === '.pdf'
+              ? 'document'
+              : ['.csv', '.json', '.yaml', '.yml'].includes(entry.extension.toLowerCase())
+                ? 'data'
+                : entry.extension.toLowerCase() === '.edl'
+                  ? 'timeline'
+                  : 'unsupported';
     const synth: FileSummaryOut = {
       id: previewId,
       filename: entry.name,
@@ -329,19 +361,34 @@ export function ViewerPage({
     setStatusMessage(`Previewing scenefile ${entry.name}`);
   };
 
-  const applyOuterPreset = (preset: LayoutPreset) => {
-    if (!outerGroupRef.current) return;
-    const target =
-      preset === 'review'
-        ? { entities: 10, center: 60, inspector: 30 }
-        : { entities: 36, center: 44, inspector: 20 };
-    try {
-      outerGroupRef.current.setLayout(target);
-      setOuterLayout(target);
-    } catch {
-      // ignore if collapsed panes aren't mounted
-    }
-  };
+  // Space is the navigation modifier in every viewer: it must never "press"
+  // whichever toolbar button happens to have focus (browsers click focused
+  // buttons on Space). Swallow it on buttons, toggles and tabs and drop focus.
+  useEffect(() => {
+    const isButtonLike = (el: Element | null) =>
+      Boolean(
+        el &&
+          (el.tagName === 'BUTTON' ||
+            (el.tagName === 'INPUT' &&
+              ['checkbox', 'radio', 'button', 'range'].includes((el as HTMLInputElement).type)) ||
+            ['button', 'tab', 'radio', 'switch', 'checkbox', 'menuitem', 'slider', 'option'].includes(
+              el.getAttribute('role') ?? '',
+            )),
+      );
+    const onKey = (e: KeyboardEvent) => {
+      if (e.code !== 'Space') return;
+      const el = document.activeElement;
+      if (!isButtonLike(el)) return;
+      e.preventDefault();
+      if (e.type === 'keydown') (el as HTMLElement).blur();
+    };
+    window.addEventListener('keydown', onKey, true);
+    window.addEventListener('keyup', onKey, true);
+    return () => {
+      window.removeEventListener('keydown', onKey, true);
+      window.removeEventListener('keyup', onKey, true);
+    };
+  }, []);
 
   // Global viewer hotkeys
   useEffect(() => {
@@ -373,7 +420,10 @@ export function ViewerPage({
       }
 
       const k = e.key.toLowerCase();
-      const is3DMode = selectedFile?.media_kind === 'scene3d' && !viewerState.frozen && viewerState.activeTextureIndex === null;
+      const is3DMode =
+        selectedFile?.media_kind === 'scene3d' &&
+        !viewerState.frozen &&
+        viewerState.activeTextureIndex === null;
       const fileTimeBased = Boolean(
         selectedFile &&
         (selectedFile.is_sequence ||
@@ -395,7 +445,8 @@ export function ViewerPage({
       } else if (k === 'a' && is3DMode) {
         window.dispatchEvent(new CustomEvent('organum:frame-all'));
       } else if (k === '1') {
-        if (is3DMode) window.dispatchEvent(new CustomEvent('organum:set-view-preset', { detail: 'front' }));
+        if (is3DMode)
+          window.dispatchEvent(new CustomEvent('organum:set-view-preset', { detail: 'front' }));
         else updateFileState(currentFileId, { zoom: 1, panX: 0, panY: 0 });
       } else if (k === '3' && is3DMode) {
         window.dispatchEvent(new CustomEvent('organum:set-view-preset', { detail: 'right' }));
@@ -403,7 +454,15 @@ export function ViewerPage({
         window.dispatchEvent(new CustomEvent('organum:set-view-preset', { detail: 'top' }));
       } else if (k === 's') updateFileState(currentFileId, { bypass: !viewerState.bypass });
       else if (k === 'h') setShowAnnotations(!showAnnotations);
-      else if (k === 'v') setActiveTool('pan');
+      else if (k === 'z' && !e.altKey) {
+        // Photoshop behaviour: tap Z to pick the Zoom tool, hold Z to use it
+        // temporarily and fall back to the previous tool on release.
+        if (e.repeat) return;
+        const st = useViewerStore.getState();
+        zoomSpringRef.current =
+          st.activeTool === 'zoom' ? null : { prev: st.activeTool, at: performance.now() };
+        setActiveTool('zoom');
+      } else if (k === 'v') setActiveTool('pan');
       else if (k === 'b') setActiveTool('free');
       else if (k === 'p') setActiveTool('closed');
       else if (k === 'e') setActiveTool('eraser');
@@ -427,8 +486,18 @@ export function ViewerPage({
         window.dispatchEvent(new CustomEvent('organum:step-layer', { detail: 1 }));
       }
     };
+    const onKeyUp = (e: KeyboardEvent) => {
+      if (e.key.toLowerCase() !== 'z') return;
+      const spring = zoomSpringRef.current;
+      zoomSpringRef.current = null;
+      if (spring && performance.now() - spring.at > 350) setActiveTool(spring.prev);
+    };
     window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
+    window.addEventListener('keyup', onKeyUp);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
+    };
   }, [
     currentFileId,
     selectedFile,
@@ -453,7 +522,10 @@ export function ViewerPage({
           for (const task of dept.tasks ?? []) {
             for (const ver of task.product?.versions ?? []) {
               for (const f of ver.files ?? []) {
-                if (f.filename.toLowerCase() === target || target.includes(f.filename.toLowerCase())) {
+                if (
+                  f.filename.toLowerCase() === target ||
+                  target.includes(f.filename.toLowerCase())
+                ) {
                   handleSelectFile(f);
                   return;
                 }
@@ -468,76 +540,9 @@ export function ViewerPage({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tree]);
 
-  const menus: MenuBarMenu[] = useMemo(
-    () => [
-      {
-        id: 'file',
-        label: 'File',
-        items: [
-          {
-            id: 'rescan',
-            label: 'Reconcile Project Disk & DB',
-            shortcut: 'Ctrl+R',
-            onSelect: async () => {
-              if (!activeProjectUuid) return;
-              const res = await apiClient.reconcileProject(activeProjectUuid);
-              await queryClient.invalidateQueries({ queryKey: ['entities', activeProjectUuid] });
-              setStatusMessage(`Reconciled ${res.entities_scanned} entities (${res.files_scanned} files)`);
-            },
-          },
-          { id: 'sep-p', label: '', separator: true },
-          {
-            id: 'settings-proj',
-            label: 'Project & Preferences...',
-            onSelect: () => openSettings('project'),
-          },
-        ],
-      },
-      {
-        id: 'view',
-        label: 'View',
-        items: [
-          {
-            id: 'toggle-left',
-            label: `${leftCollapsed ? 'Show' : 'Hide'} Entities Panel`,
-            onSelect: () => {
-              const next = !leftCollapsed;
-              setLeftCollapsed(next);
-              localStorage.setItem('organum.leftCollapsed', String(next));
-            },
-          },
-          {
-            id: 'toggle-right',
-            label: `${rightCollapsed ? 'Show' : 'Hide'} Inspector Panel`,
-            onSelect: () => {
-              const next = !rightCollapsed;
-              setRightCollapsed(next);
-              localStorage.setItem('organum.rightCollapsed', String(next));
-            },
-          },
-          { id: 'sep', label: '', separator: true },
-          {
-            id: 'gallery',
-            label: 'Open Widget Gallery',
-            onSelect: () => navigate('/gallery'),
-          },
-          {
-            id: 'theme',
-            label: `Switch to ${theme === 'dark' ? 'Light' : 'Dark'} Theme`,
-            onSelect: onToggleTheme,
-          },
-        ],
-      },
-      {
-        id: 'help',
-        label: 'Help',
-        items: [
-          { id: 'keys', label: 'Keyboard Shortcuts', shortcut: '?', onSelect: () => setHelpOpen(true) },
-        ],
-      },
-    ],
-    [leftCollapsed, rightCollapsed, theme, navigate, onToggleTheme, queryClient, setHelpOpen, activeProjectUuid, openSettings],
-  );
+  const [fullScreen, toggleFullScreen] = useFullScreen();
+  const [sharing, setSharing] = useState(false);
+  const canShare = auth?.capabilities?.includes('share.create') ?? false;
 
   const isUdimActive = Boolean(
     selectedFile?.is_sequence &&
@@ -555,19 +560,17 @@ export function ViewerPage({
   const udimInfo: UdimOverrideInfo | null =
     selectedFile && selectedFile.is_sequence
       ? {
-        sequenceKind: selectedFile.sequence_kind as UdimOverrideInfo['sequenceKind'],
-        isUserOverride: Boolean(selectedFile.sequence_kind_user_override),
-        canToggleUdim: Boolean(
-          inspection?.summary?.can_override_udim ||
-          selectedFile.sequence_kind === 'udim' ||
-          inspection?.capabilities?.udim,
-        ),
-        tileCount: Number(inspection?.summary?.udim_tile_count ?? 0),
-      }
+          sequenceKind: selectedFile.sequence_kind as UdimOverrideInfo['sequenceKind'],
+          isUserOverride: Boolean(selectedFile.sequence_kind_user_override),
+          canToggleUdim: Boolean(
+            inspection?.summary?.can_override_udim ||
+            selectedFile.sequence_kind === 'udim' ||
+            inspection?.capabilities?.udim,
+          ),
+          tileCount: Number(inspection?.summary?.udim_tile_count ?? 0),
+        }
       : null;
-  const detectedCs = inspection?.summary?.colorspace
-    ? String(inspection.summary.colorspace)
-    : null;
+  const detectedCs = inspection?.summary?.colorspace ? String(inspection.summary.colorspace) : null;
   const tlDoc = (inspection?.timeline ?? null) as Record<string, unknown> | null;
   const isTimeBased = Boolean(
     selectedFile &&
@@ -577,25 +580,8 @@ export function ViewerPage({
       selectedFile.media_kind === 'timeline' ||
       inspection?.capabilities?.time_based),
   );
-  const frameStart = Number(tlDoc?.start ?? (selectedFile?.frame_start ?? 0));
-  const frameEnd = Math.max(frameStart, Number(tlDoc?.end ?? (selectedFile?.frame_end ?? 100)));
-
-  const panelItems = useMemo(
-    () =>
-      getVisiblePanels(auth?.permissions).map((p) => ({
-        id: p.id,
-        label: p.label,
-        active:
-          p.id === 'entities'
-            ? location.pathname === '/entities' || location.pathname === '/viewer'
-            : location.pathname.startsWith(p.route),
-        onClick: () => navigate(p.route),
-      })),
-    [auth?.permissions, location.pathname, navigate],
-  );
-
-  const canAdmin = hasPerm(auth?.permissions, 'role.manage');
-  const isClientRole = auth?.user.role_name === 'client';
+  const frameStart = Number(tlDoc?.start ?? selectedFile?.frame_start ?? 0);
+  const frameEnd = Math.max(frameStart, Number(tlDoc?.end ?? selectedFile?.frame_end ?? 100));
 
   const visibleEntityTaskId = useMemo(() => {
     if (!selectedEntityTaskId || !tree) return null;
@@ -610,27 +596,9 @@ export function ViewerPage({
   }, [selectedEntityTaskId, tree]);
 
   return (
-    <AppShell
-      menus={menus}
-      panels={panelItems}
-      projectName={activeProject?.name ?? null}
-      onOpenSettings={isClientRole ? undefined : () => openSettings()}
+    <AuthenticatedShell
       theme={theme}
       onToggleTheme={onToggleTheme}
-      userName={auth?.user.username ?? 'user'}
-      userFullName={auth?.user.full_name}
-      userRoleLabel={auth?.user.role_label}
-      userAvatarUrl={
-        auth?.user.avatar_file && auth?.project_uuid
-          ? `${apiClient.userAvatarUrl(auth.user.id, auth.project_uuid)}?v=${encodeURIComponent(auth.user.avatar_file)}`
-          : null
-      }
-      canAdmin={canAdmin}
-      onOpenMyUser={() => navigate('/me')}
-      onOpenAdmin={canAdmin ? () => navigate('/admin') : undefined}
-      onLogout={() => {
-        void logout().then(() => navigate('/login', { replace: true }));
-      }}
       statusBar={
         <StatusBar>
           <StatusBarSegment grow>{statusMessage}</StatusBarSegment>
@@ -641,9 +609,18 @@ export function ViewerPage({
           </StatusBarSegment>
           {roiStats && (
             <StatusBarSegment mono>
-              ROI {roiStats.w}×{roiStats.h} mean[{roiStats.mean[0].toFixed(2)},{roiStats.mean[1].toFixed(2)},{roiStats.mean[2].toFixed(2)}]
+              ROI {roiStats.w}×{roiStats.h} mean[{roiStats.mean[0].toFixed(2)},
+              {roiStats.mean[1].toFixed(2)},{roiStats.mean[2].toFixed(2)}]
             </StatusBarSegment>
           )}
+          <StatusBarSegment>
+            <AnnotationNavigator
+              fileId={selectedFile?.id ?? null}
+              onUpdateState={(patch) => {
+                if (currentFileId) updateFileState(currentFileId, patch);
+              }}
+            />
+          </StatusBarSegment>
           <StatusBarSegment mono>
             {saveStatus === 'saving'
               ? 'Saving...'
@@ -668,25 +645,14 @@ export function ViewerPage({
       >
         {!leftCollapsed && (
           <>
-            <SplitPane
-              id="entities"
-              defaultSize={layoutPreset === 'review' ? '10%' : '36%'}
-              minSize="180px"
-            >
+            <SplitPane id="entities" defaultSize="46%" minSize="180px">
               <div className="org-viewer-layout__entities-pane">
                 <EntitiesWorkspaceDock
                   selectedFileId={selectedFile?.id ?? null}
                   onSelectFile={handleSelectFile}
                   onOpenMediaScenefile={handleOpenMediaScenefile}
-                  onSelectedEntityChange={(ent) => {
-                    if (!ent || !activeProjectUuid) {
-                      setSelectedEntityState(null);
-                    } else {
-                      setSelectedEntityState({ projectUuid: activeProjectUuid, entity: ent });
-                    }
-                  }}
+                  onSelectedEntityChange={handleSelectedEntityChange}
                   onStatusMessage={setStatusMessage}
-                  onApplyOuterPreset={applyOuterPreset}
                 />
               </div>
             </SplitPane>
@@ -694,12 +660,10 @@ export function ViewerPage({
           </>
         )}
 
-        <SplitPane
-          id="center"
-          defaultSize={layoutPreset === 'review' ? '60%' : '44%'}
-          minSize="320px"
-        >
-          <div className="org-viewer-center">
+        <SplitPane id="center" defaultSize="36%" minSize="320px">
+          <div className="org-viewer-center" data-full={fullScreen ? 'true' : undefined}>
+            <div className="org-viewer-toprow">
+              <div className="org-viewer-toprow__main">
             <ViewerTopbar
               mediaKind={effectiveMediaKind}
               detectedColorspace={detectedCs}
@@ -731,6 +695,58 @@ export function ViewerPage({
                 setStatusMessage(`Colorspace override set to ${space}`);
               }}
             />
+
+              </div>
+              <div className="org-viewer-toprow__actions">
+                <Button
+                  size="sm"
+                  variant="icon"
+                  pressed={!leftCollapsed}
+                  aria-label="Entities panel"
+                  title={`${leftCollapsed ? 'Show' : 'Hide'} entities panel`}
+                  onClick={() => {
+                    setLeftCollapsed(!leftCollapsed);
+                    localStorage.setItem('organum.leftCollapsed', String(!leftCollapsed));
+                  }}
+                >
+                  <Icon name="chevron-left" size="lg" />
+                </Button>
+                <Button
+                  size="sm"
+                  variant="icon"
+                  pressed={!rightCollapsed}
+                  aria-label="Annotations panel"
+                  title={`${rightCollapsed ? 'Show' : 'Hide'} annotations panel`}
+                  onClick={() => {
+                    setRightCollapsed(!rightCollapsed);
+                    localStorage.setItem('organum.rightCollapsed', String(!rightCollapsed));
+                  }}
+                >
+                  <Icon name="chevron-right" size="lg" />
+                </Button>
+                {canShare && selectedFile && !isScenefilePreviewId(selectedFile.id) && (
+                  <Button
+                    size="sm"
+                    variant="icon"
+                    aria-label="Share this file"
+                    title="Share this file as a playlist"
+                    onClick={() => setSharing(true)}
+                  >
+                    <Icon name="send" size="lg" />
+                  </Button>
+                )}
+                <Button
+                  size="sm"
+                  variant="icon"
+                  pressed={fullScreen}
+                  aria-label={fullScreen ? 'Exit full screen' : 'Full screen'}
+                  title={fullScreen ? 'Exit full screen (Esc)' : 'Full screen'}
+                  onClick={toggleFullScreen}
+                >
+                  <Icon name="maximize" size="lg" />
+                </Button>
+              </div>
+            </div>
 
             <div className="org-viewer-stage">
               <ViewerToolStrip
@@ -788,7 +804,7 @@ export function ViewerPage({
               />
 
               <div className="org-viewer-viewport">
-                <div className="org-viewer-viewport-main">
+                <StrokeMenu enabled={PEN_KINDS.has(effectiveMediaKind)}>
                   {selectedFile && inspection && ViewerModule ? (
                     <Suspense fallback={<Spinner label="Loading viewer module" />}>
                       <ViewerModule
@@ -817,10 +833,12 @@ export function ViewerPage({
                     </Stack>
                   ) : (
                     <Stack padding="4" gap="2">
-                      <Text variant="muted">Select a file from Products or drop files to ingest.</Text>
+                      <Text variant="muted">
+                        Select a file from Products or drop files to ingest.
+                      </Text>
                     </Stack>
                   )}
-                </div>
+                </StrokeMenu>
 
                 {selectedFile && inspection && hasLayerStripContent(selectedFile, inspection) && (
                   <LayerStrip
@@ -840,11 +858,27 @@ export function ViewerPage({
         {!rightCollapsed && (
           <>
             <SplitHandle />
-            <SplitPane
-              id="inspector"
-              defaultSize={layoutPreset === 'review' ? '30%' : '20%'}
-              minSize="260px"
-            >
+            <SplitPane id="inspector" defaultSize="18%" minSize="260px">
+              {taskPanelOpen && visibleEntityTaskId ? (
+                <TaskDetail
+                  key={visibleEntityTaskId}
+                  taskId={visibleEntityTaskId}
+                  dock
+                  onClose={() => setTaskPanelOpen(false)}
+                  onSelectTask={(id) => {
+                    for (const ent of tree?.entities ?? []) {
+                      for (const dept of ent.departments ?? []) {
+                        if ((dept.tasks ?? []).some((t) => t.id === id)) {
+                          setSelectedEntity(ent.id);
+                          setSelectedDept(dept.id);
+                          setSelectedTask(id);
+                          return;
+                        }
+                      }
+                    }
+                  }}
+                />
+              ) : (
               <InspectorPanel
                 file={selectedFile}
                 inspection={inspection ?? null}
@@ -857,6 +891,7 @@ export function ViewerPage({
                 noteDraft={noteDraft}
                 onNoteDraftChange={setNoteDraft}
               />
+              )}
             </SplitPane>
           </>
         )}
@@ -871,7 +906,16 @@ export function ViewerPage({
         <Table columns={HOTKEY_COLS} rows={HOTKEY_ROWS} />
       </Dialog>
 
-      <SettingsDialog theme={theme} onToggleTheme={onToggleTheme} />
-    </AppShell>
+      <InspectPopups />
+      {sharing && selectedFile && (
+        <ShareDialog
+          product={{
+            title: selectedFile.filename,
+            files: [{ id: selectedFile.id, label: selectedFile.filename }],
+          }}
+          onClose={() => setSharing(false)}
+        />
+      )}
+    </AuthenticatedShell>
   );
 }

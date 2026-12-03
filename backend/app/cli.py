@@ -9,10 +9,10 @@ import uvicorn
 
 from app.core.project_registry import ProjectRegistry
 from app.core.settings import get_settings
+from app.db.app_migrations import upgrade_app_db
 from app.db.session import create_engine_and_sessionmaker
 from app.formats.registry import build_default_registry
 from app.main import create_app
-from app.models.app_db import AppBase
 
 
 async def _run_reconcile(project_path: Path) -> None:
@@ -21,8 +21,7 @@ async def _run_reconcile(project_path: Path) -> None:
     format_registry = build_default_registry()
     proj_registry = ProjectRegistry(settings, format_registry)
     try:
-        async with engine.begin() as conn:
-            await conn.run_sync(AppBase.metadata.create_all)
+        await asyncio.to_thread(upgrade_app_db, settings.app_db_url)
         async with session_factory() as app_db:
             ctx, report = await proj_registry.open_project(app_db, project_path)
             print(
@@ -57,8 +56,7 @@ def main() -> None:
     elif args.command == "serve":
         uvicorn.run("app.main:app", host=args.host, port=args.port, reload=args.reload)
     elif args.command == "export-openapi":
-        settings = get_settings().model_copy(update={"auto_scan_on_startup": False})
-        application = create_app(settings)
+        application = create_app(get_settings())
         schema = application.openapi()
         args.out.write_text(json.dumps(schema, indent=2), encoding="utf-8")
         print(f"Wrote OpenAPI schema to {args.out}")

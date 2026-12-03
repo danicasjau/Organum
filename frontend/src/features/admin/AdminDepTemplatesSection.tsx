@@ -1,7 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import {
-  Banner,
   Button,
   Checkbox,
   Panel,
@@ -9,6 +8,7 @@ import {
   Stack,
   Text,
   TextField,
+  useFlashToast,
 } from '../../components/ui';
 import { apiClient, type DepartmentOut } from '../../lib/api/client';
 
@@ -20,6 +20,7 @@ export function AdminDepTemplatesSection({ projectUuid }: { projectUuid: string 
   const [dnTaskName, setDnTaskName] = useState('');
   const [threshold, setThreshold] = useState<'APP' | 'PUBLISHED' | 'ANY_STATUS'>('APP');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  useFlashToast(errorMsg, () => setErrorMsg(null), 'danger');
 
   const deptsQuery = useQuery({
     queryKey: ['departments', projectUuid],
@@ -65,7 +66,6 @@ export function AdminDepTemplatesSection({ projectUuid }: { projectUuid: string 
     <div data-ui="admin-dep-templates">
       <Panel title="Entity-Link Dependency Templates">
       <Stack gap="2">
-        {errorMsg && <Banner severity="danger">{errorMsg}</Banner>}
         <Text size="sm" variant="muted">
           Templates map upstream → downstream departments when suggesting dependencies from entity links.
         </Text>

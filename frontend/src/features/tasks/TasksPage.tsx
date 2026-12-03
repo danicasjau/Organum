@@ -7,8 +7,7 @@ import {
   Button,
   Icon,
   Spinner,
-  ViewSwitcher,
-  type ViewSwitcherItem,
+  SideNav,
 } from '../../components/ui';
 import { useCssVarRef } from '../../components/ui/_internal/useCssVar';
 import {
@@ -26,12 +25,12 @@ import { useProjectStore } from '../project/projectStore';
 import { CreateTaskDialog } from './CreateTaskDialog';
 import { DepartmentMatrixView } from './DepartmentMatrixView';
 import { GanttView } from './GanttView';
-import { GraphView } from './GraphView';
 import { KanbanView } from './KanbanView';
 import { ReviewQueueView } from './ReviewQueueView';
 import { isFullTaskItem } from './taskHelpers';
 import { TaskDetail } from './TaskDetail';
 import { TaskFilterBar } from './TaskFilterBar';
+import { ConfoView } from '../confo/ConfoView';
 import { TaskGridView } from './TaskGridView';
 import { useTasksStore, type TasksWorkspaceView } from './tasksStore';
 import { WorkloadView } from './WorkloadView';
@@ -43,6 +42,18 @@ const EMPTY_COMPANIES: CompanyOut[] = [];
 const EMPTY_ENTITIES: EntityOut[] = [];
 
 type AnyListItem = TaskListItemOut | ClientTaskListItemOut;
+
+interface TaskViewItem {
+  id: TasksWorkspaceView;
+  label: string;
+}
+
+/** Left navigation groups: same SideNav as the Users workspace. */
+const TASK_VIEW_GROUPS: ReadonlyArray<{ title: string; ids: ReadonlyArray<TasksWorkspaceView> }> = [
+  { title: 'Views', ids: ['grid', 'matrix', 'gantt', 'workload', 'kanban'] },
+  { title: 'Review', ids: ['review'] },
+  { title: 'Production', ids: ['confo'] },
+];
 
 export function TasksPage({
   theme,
@@ -61,8 +72,6 @@ export function TasksPage({
   const setActiveView = useTasksStore((s) => s.setActiveView);
   const selectedTaskId = useTasksStore((s) => s.selectedTaskId);
   const setSelectedTaskId = useTasksStore((s) => s.setSelectedTaskId);
-  const dockOpen = useTasksStore((s) => s.dockOpen);
-  const setDockOpen = useTasksStore((s) => s.setDockOpen);
   const dockWidth = useTasksStore((s) => s.dockWidth);
   const setDockWidth = useTasksStore((s) => s.setDockWidth);
   const filters = useTasksStore((s) => s.filters);
@@ -78,7 +87,6 @@ export function TasksPage({
   const canGantt = !isClient && hasPerm(auth?.permissions, 'views.gantt');
   const canWorkload = !isClient && hasPerm(auth?.permissions, 'views.workload');
   const canKanban = !isClient && hasPerm(auth?.permissions, 'views.kanban');
-  const canGraph = !isClient && hasPerm(auth?.permissions, 'views.graph');
   const canReviewQueue =
     isClient ||
     hasPerm(auth?.permissions, 'task.approve.lead') ||
@@ -86,17 +94,22 @@ export function TasksPage({
     hasPerm(auth?.permissions, 'task.approve.client') ||
     hasPerm(auth?.permissions, 'views.kanban');
   const canCreate = !isClient && hasPerm(auth?.permissions, 'task.create');
+  const canConfo =
+    !isClient &&
+    (auth?.user.role_name === 'admin' ||
+      !['none', 'shared'].includes(auth?.permissions?.['task.view'] ?? 'none'));
 
-  const viewItems: ViewSwitcherItem[] = useMemo(() => {
-    const list: ViewSwitcherItem[] = [{ id: 'grid', label: 'Grid' }];
+  const viewItems: TaskViewItem[] = useMemo(() => {
+    const list: TaskViewItem[] = [{ id: 'grid', label: 'Grid' }];
     if (!isClient) list.push({ id: 'matrix', label: 'Matrix' });
     if (canGantt) list.push({ id: 'gantt', label: 'Gantt' });
     if (canWorkload) list.push({ id: 'workload', label: 'Workload' });
     if (canKanban) list.push({ id: 'kanban', label: 'Kanban' });
-    if (canGraph) list.push({ id: 'graph', label: 'Graph' });
     if (canReviewQueue) list.push({ id: 'review', label: 'Review Queue' });
+    // CR04 §3: Confo is internal production data (never shown to clients).
+    if (canConfo) list.push({ id: 'confo', label: 'Confo' });
     return list;
-  }, [isClient, canGantt, canWorkload, canKanban, canGraph, canReviewQueue]);
+  }, [isClient, canGantt, canWorkload, canKanban, canReviewQueue, canConfo]);
 
   useEffect(() => {
     if (!viewItems.some((v) => v.id === activeView)) {
@@ -158,7 +171,7 @@ export function TasksPage({
     [items],
   );
 
-  const nextCursor = extraCursor !== undefined ? extraCursor : tasksResp?.next_cursor ?? null;
+  const nextCursor = extraCursor !== undefined ? extraCursor : (tasksResp?.next_cursor ?? null);
 
   const handleLoadMore = async () => {
     if (!nextCursor || loadingMore) return;
@@ -196,13 +209,27 @@ export function TasksPage({
       onToggleTheme={onToggleTheme}
       statusText={`Tasks (${tasksResp?.total ?? items.length})`}
     >
+      <div className="org-sidenav-shell">
+        <SideNav<TasksWorkspaceView>
+          ariaLabel="Task views"
+          activeId={activeView}
+          onSelect={setActiveView}
+          groups={TASK_VIEW_GROUPS.map((g) => ({
+            title: g.title,
+            items: viewItems
+              .filter((v) => g.ids.includes(v.id))
+              .map((v) => ({
+                id: v.id,
+                label: v.label,
+                count: v.id === 'grid' ? (tasksResp?.total ?? items.length) : undefined,
+              })),
+          })).filter((g) => g.items.length > 0)}
+        />
       <div className="org-tpage" data-ui="tasks-page">
         <div className="org-tpage__topbar">
-          <ViewSwitcher
-            items={viewItems}
-            activeId={activeView}
-            onChange={(id) => setActiveView(id as TasksWorkspaceView)}
-          />
+          <span className="org-tpage__title">
+            {viewItems.find((v) => v.id === activeView)?.label ?? 'Tasks'}
+          </span>
           <div className="org-tpage__top-actions">
             {isClient && <Badge tone="info">Shared Client View</Badge>}
             {canCreate && (
@@ -210,29 +237,24 @@ export function TasksPage({
                 <Icon name="plus" size="sm" /> New Task
               </Button>
             )}
-            <Button
-              size="sm"
-              variant="toggle"
-              pressed={dockOpen}
-              disabled={!selectedTaskId}
-              onClick={() => setDockOpen(!dockOpen)}
-            >
-              Detail Dock
-            </Button>
           </div>
         </div>
 
-        <TaskFilterBar
-          departments={departments}
-          users={users}
-          companies={companies}
-          isClient={isClient}
-          activeView={activeView}
-        />
+        {activeView !== 'confo' && (
+          <TaskFilterBar
+            departments={departments}
+            users={users}
+            companies={companies}
+            isClient={isClient}
+            activeView={activeView}
+          />
+        )}
 
         <div className="org-tpage__body">
           <div className="org-tpage__main">
-            {tasksLoading ? (
+            {activeView === 'confo' && canConfo ? (
+              <ConfoView />
+            ) : tasksLoading ? (
               <div className="org-tpage__loading">
                 <Spinner label="Loading tasks" />
               </div>
@@ -263,6 +285,8 @@ export function TasksPage({
                 companies={companies}
                 selectedTaskId={selectedTaskId}
                 onSelectTask={(id) => setSelectedTaskId(id, true)}
+                onClearSelection={() => setSelectedTaskId(null)}
+                onCreateTask={canCreate ? () => setCreateOpen(true) : undefined}
               />
             ) : activeView === 'workload' && canWorkload ? (
               <WorkloadView
@@ -276,13 +300,7 @@ export function TasksPage({
             ) : activeView === 'kanban' && canKanban ? (
               <KanbanView
                 tasks={fullItems}
-                selectedTaskId={selectedTaskId}
-                onSelectTask={(id) => setSelectedTaskId(id, true)}
-              />
-            ) : activeView === 'graph' && canGraph ? (
-              <GraphView
-                entities={entities}
-                departments={departments}
+                users={users}
                 selectedTaskId={selectedTaskId}
                 onSelectTask={(id) => setSelectedTaskId(id, true)}
               />
@@ -300,7 +318,8 @@ export function TasksPage({
             )}
           </div>
 
-          {dockOpen && selectedTaskId && (
+          {/* The task panel always docks on the right for any selected task, in every view. */}
+          {selectedTaskId && (
             <div ref={dockRef} className="org-tpage__dock" data-ui="task-detail-dock">
               <div
                 role="separator"
@@ -311,8 +330,9 @@ export function TasksPage({
               />
               <div className="org-tpage__dock-inner">
                 <TaskDetail
+                  dock
                   taskId={selectedTaskId}
-                  onClose={() => setDockOpen(false)}
+                  onClose={() => setSelectedTaskId(null)}
                   onSelectTask={(id) => setSelectedTaskId(id, true)}
                   onOpenInViewer={({ taskId, fileId, frame }) => {
                     const qs = new URLSearchParams({ task: taskId });
@@ -336,6 +356,7 @@ export function TasksPage({
             void queryClient.invalidateQueries({ queryKey: ['tasks', activeProjectUuid] });
           }}
         />
+      </div>
       </div>
     </AuthenticatedShell>
   );

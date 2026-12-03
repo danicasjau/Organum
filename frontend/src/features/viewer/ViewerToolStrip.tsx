@@ -20,6 +20,12 @@ import './ViewerToolStrip.css';
 
 const NAV_TOOLS: ReadonlyArray<{ id: AnnotationTool; icon: IconName; label: string; shortcut: string }> = [
   { id: 'pan', icon: 'crosshair', label: 'Pan / Navigate', shortcut: 'V' },
+  {
+    id: 'zoom',
+    icon: 'zoom-in',
+    label: 'Zoom: click to zoom in, Alt+click to zoom out, drag to scrub (hold Z for a temporary zoom)',
+    shortcut: 'Z',
+  },
 ];
 
 const SELECT_TOOLS: ReadonlyArray<{ id: AnnotationTool; icon: IconName; label: string; shortcut: string }> = [
@@ -237,9 +243,9 @@ export function ViewerToolStrip({
                 label="Size"
                 mode="int"
                 min={1}
-                max={64}
+                max={512}
                 value={strokeSize}
-                unit="px"
+                unit="img px"
                 onChange={onChangeSize}
               />
               <Checkbox

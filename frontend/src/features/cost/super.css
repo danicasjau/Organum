@@ -1,0 +1,24 @@
+@layer components {
+  .org-xshare {
+    display: grid;
+    grid-template-columns: 14em minmax(0, 1fr);
+    gap: var(--space-3);
+    align-items: center;
+  }
+
+  .org-xshare__bar {
+    display: flex;
+    border: 1px solid var(--border);
+    background: var(--surface-field);
+  }
+
+  .org-xshare-seg {
+    flex: none;
+    width: var(--share);
+    overflow: hidden;
+    padding: var(--space-1) var(--space-2);
+    border-bottom: var(--space-2) solid var(--dot);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}

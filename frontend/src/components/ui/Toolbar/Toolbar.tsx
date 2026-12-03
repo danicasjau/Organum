@@ -61,10 +61,23 @@ export function Topbar({
   );
 }
 
-export function BrandWordmark({ label = 'ORGANUM' }: { label?: string }) {
+export function BrandWordmark({
+  label = 'ORGANUM',
+  symbolOnly = false,
+}: {
+  label?: string;
+  /** Only the zone-coloured key: inside a project the project name takes the room. */
+  symbolOnly?: boolean;
+}) {
   return (
-    <span data-ui="brand-wordmark" className="org-wordmark">
-      {label}
+    <span
+      data-ui="brand-wordmark"
+      className="org-wordmark"
+      data-symbol-only={symbolOnly ? 'true' : undefined}
+      title={symbolOnly ? label : undefined}
+      aria-label={symbolOnly ? label : undefined}
+    >
+      {symbolOnly ? null : label}
     </span>
   );
 }

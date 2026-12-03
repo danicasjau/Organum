@@ -1,0 +1,440 @@
+@layer components {
+  .org-xmulti {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    min-width: 16em;
+    padding: var(--space-3);
+  }
+
+  .org-xmulti__list {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+    max-height: 20em;
+    overflow: auto;
+  }
+
+  .org-cost-grid {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-height: 22em;
+  }
+
+  .org-cost-totals {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-4) var(--space-6);
+    padding: var(--space-3) var(--space-4);
+    border: 1px solid var(--border);
+    background: var(--surface-panel);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .org-cost-alert {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+  }
+
+  .org-cost-alert[data-alert='red'] {
+    color: var(--text-rejected);
+  }
+
+  .org-cost-alert[data-alert='yellow'] {
+    color: var(--text-wip);
+  }
+
+  .org-cost-alert__text {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .org-cost-diff[data-action='added'] {
+    color: var(--text-approved);
+  }
+
+  .org-cost-diff[data-action='removed'] {
+    color: var(--text-rejected);
+  }
+
+  .org-mgantt {
+    overflow: auto;
+    border: 1px solid var(--border);
+    background: var(--surface-field);
+  }
+
+  .org-mgantt__row {
+    display: grid;
+    grid-template-columns: 14em minmax(calc(var(--months) * 6.5em), 1fr);
+    border-bottom: 1px solid var(--border);
+  }
+
+  .org-mgantt__label {
+    position: sticky;
+    left: 0;
+    z-index: var(--z-local-1);
+    overflow: hidden;
+    padding: var(--space-1) var(--space-3);
+    border-right: 1px solid var(--border);
+    background: var(--surface-panel);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .org-mgantt__cells {
+    display: grid;
+    grid-template-columns: repeat(var(--months), minmax(0, 1fr));
+    font-variant-numeric: tabular-nums;
+  }
+
+  .org-mgantt__cells > span {
+    padding: var(--space-1) var(--space-2);
+    border-right: 1px solid var(--border);
+    text-align: right;
+  }
+
+  .org-mgantt__foot {
+    background: var(--surface-panel);
+    font-weight: 600;
+  }
+
+  .org-mgantt__track {
+    position: relative;
+    min-height: 2em;
+  }
+
+  .org-mgantt__bar {
+    position: absolute;
+    top: 0.25em;
+    left: calc(var(--from) * 100% / var(--months));
+    display: flex;
+    align-items: center;
+    width: calc(var(--span) * 100% / var(--months));
+    height: 1.5em;
+    overflow: hidden;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    background: var(--zone-production-tint);
+    color: var(--text);
+    touch-action: none;
+  }
+
+  .org-mgantt__bar[data-drag='true'] {
+    cursor: grab;
+  }
+
+  .org-mgantt__bar[data-tone='public'],
+  .org-mgantt__bar[data-tone='periodical'] {
+    background: var(--zone-production-tint);
+  }
+
+  .org-mgantt__bar[data-tone='private'],
+  .org-mgantt__bar[data-tone='limited'] {
+    background: var(--zone-management-tint);
+  }
+
+  .org-mgantt__bar[data-marker='true'] {
+    width: 1.1em;
+    height: 1.1em;
+    margin-left: calc(50% / var(--months) - 0.55em);
+    border-width: var(--focus-w);
+    border-color: var(--zone-production);
+    transform: rotate(45deg);
+  }
+
+  .org-mgantt__bar[data-alert='red'] {
+    border-color: var(--st-rejected);
+    border-style: solid;
+  }
+
+  .org-mgantt__bar[data-alert='yellow'] {
+    border-color: var(--st-wip);
+    border-style: dashed;
+  }
+
+  .org-mgantt__text {
+    flex: 1;
+    overflow: hidden;
+    padding: 0 var(--space-2);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    pointer-events: none;
+  }
+
+  .org-mgantt__grip {
+    flex: none;
+    width: 0.5em;
+    height: 100%;
+    background: var(--border);
+    cursor: ew-resize;
+  }
+}
+
+@layer components {
+  /* Cost and Review links fill the workspace and scroll inside it. */
+  .org-topbar-page {
+    height: 100%;
+    overflow: auto;
+    padding: var(--space-4);
+  }
+
+  .org-cost-company {
+    padding-top: var(--space-3);
+    border-top: var(--border-w-strong) solid var(--zone-accent);
+  }
+
+  .org-cost-company__title {
+    margin: 0;
+    color: var(--text);
+    font-size: var(--font-size-lg);
+    font-weight: 700;
+  }
+}
+
+@layer components {
+  /* ---- Financing calendar ------------------------------------------------------------------ */
+  .org-fcal {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+  }
+
+  .org-fcal [data-state='pending'] {
+    --cal: var(--cal-pending);
+  }
+
+  .org-fcal [data-state='done'] {
+    --cal: var(--cal-done);
+  }
+
+  .org-fcal [data-state='blocked'] {
+    --cal: var(--cal-blocked);
+  }
+
+  .org-fcal [data-state='none'] {
+    --cal: var(--cal-none);
+  }
+
+  .org-fcal__title {
+    font-size: var(--font-size-lg);
+  }
+
+  .org-fcal__zoom {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+    min-width: calc(var(--popover-min-w) * 1.4);
+  }
+
+  .org-fcal__scales {
+    display: flex;
+    justify-content: space-between;
+  }
+
+  .org-fcal__scales button {
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--text-dim);
+    font-size: var(--font-size-label);
+    cursor: pointer;
+  }
+
+  .org-fcal__scales button[data-on='true'] {
+    color: var(--zone-accent);
+    font-weight: 700;
+  }
+
+  .org-fcal__grid {
+    display: grid;
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+    border-top: 1px solid var(--border);
+    border-left: 1px solid var(--border);
+  }
+
+  .org-fcal__head {
+    padding: var(--space-1) var(--space-2);
+    border-right: 1px solid var(--border);
+    border-bottom: 1px solid var(--border);
+    background: var(--bg-raised);
+    color: var(--text-dim);
+    font-size: var(--font-size-label);
+    text-transform: uppercase;
+  }
+
+  .org-fcal__cell {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+    min-height: calc(var(--menu-item-h) * 4);
+    padding: var(--space-1);
+    border-right: 1px solid var(--border);
+    border-bottom: 1px solid var(--border);
+    min-width: 0;
+  }
+
+  .org-fcal__grid[data-scale='week'] .org-fcal__cell {
+    min-height: calc(var(--menu-item-h) * 10);
+  }
+
+  .org-fcal__cell[data-outside='true'] {
+    background: var(--bg-app);
+    opacity: 0.6;
+  }
+
+  .org-fcal__cell[data-today='true'] .org-fcal__daynum {
+    background: var(--zone-accent);
+    color: var(--text-on-fill);
+  }
+
+  .org-fcal__cell[data-drop='true'],
+  .org-fcal__day[data-drop='true'] {
+    outline: var(--border-w-strong) dashed var(--zone-accent);
+    outline-offset: calc(var(--border-w-strong) * -1);
+  }
+
+  .org-fcal__daynum {
+    align-self: flex-start;
+    min-width: var(--min-hit);
+    padding: 0 var(--space-1);
+    border: 0;
+    border-radius: var(--radius-sm);
+    background: none;
+    color: var(--text-dim);
+    font-size: var(--font-size-label);
+    cursor: pointer;
+  }
+
+  .org-fcal__chip {
+    display: flex;
+    align-items: center;
+    gap: var(--space-1);
+    min-width: 0;
+    padding: var(--space-1) var(--space-2);
+    border: 1px solid var(--cal);
+    border-left: var(--space-1) solid var(--cal);
+    border-radius: var(--radius-sm);
+    background: color-mix(in srgb, var(--cal) 18%, var(--bg-input));
+    color: var(--text);
+    font-size: var(--font-size-label);
+    text-align: left;
+    cursor: pointer;
+  }
+
+  .org-fcal__chip[draggable='true'] {
+    cursor: grab;
+  }
+
+  .org-fcal__chip:hover {
+    background: color-mix(in srgb, var(--cal) 32%, var(--bg-input));
+  }
+
+  .org-fcal__chip[data-wide='true'] {
+    font-size: var(--font-size);
+  }
+
+  .org-fcal__chip-text {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .org-fcal__dot {
+    flex: none;
+    width: var(--space-2);
+    height: var(--space-2);
+    border-radius: 50%;
+    background: var(--cal);
+  }
+
+  .org-fcal__more {
+    align-self: flex-start;
+    border: 0;
+    background: none;
+    color: var(--zone-accent);
+    font-size: var(--font-size-label);
+    cursor: pointer;
+  }
+
+  .org-fcal__day {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    max-width: calc(var(--popover-min-w) * 3);
+    padding: var(--space-2);
+  }
+
+  .org-fcal__year {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(calc(var(--popover-min-w) * 1.1), 1fr));
+    gap: var(--space-4);
+  }
+
+  .org-fcal__mini-title {
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--text);
+    font-weight: 700;
+    text-transform: capitalize;
+    cursor: pointer;
+  }
+
+  .org-fcal__mini-grid {
+    display: grid;
+    grid-template-columns: repeat(7, 1fr);
+    gap: var(--border-w);
+    margin-top: var(--space-1);
+  }
+
+  .org-fcal__mini-day {
+    aspect-ratio: 1;
+    padding: 0;
+    border: 1px solid transparent;
+    border-radius: var(--radius-xs);
+    background: none;
+    color: var(--text-dim);
+    font-size: var(--font-size-label);
+    cursor: pointer;
+  }
+
+  .org-fcal__mini-day[data-outside='true'] {
+    visibility: hidden;
+  }
+
+  .org-fcal__mini-day[data-state] {
+    background: var(--cal);
+    color: var(--text-on-fill);
+    font-weight: 700;
+  }
+
+  .org-fcal__mini-day[data-today='true'] {
+    border-color: var(--zone-accent);
+  }
+
+  .org-fcal__legend {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-4);
+    color: var(--text-dim);
+    font-size: var(--font-size-label);
+  }
+
+  .org-fcal__legend > span {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+  }
+
+  /* The date opened from the calendar, inside the money source. */
+  .org-xbox[data-marked='true'] {
+    outline: var(--border-w-strong) solid var(--zone-accent);
+    outline-offset: var(--border-w);
+  }
+}

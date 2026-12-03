@@ -7,7 +7,12 @@ import {
   type PointerEvent,
   type WheelEvent,
 } from 'react';
-import { Spinner, Text } from '../../../components/ui';
+import {
+  Spinner,
+  Text,
+  readCssToken,
+  readCssTokenRgb,
+} from '../../../components/ui';
 import {
   apiClient,
   type FileSummaryOut,
@@ -16,6 +21,7 @@ import {
 } from '../../../lib/api/client';
 import { useProjectStore } from '../../project/projectStore';
 import { AnnotationLayer2D } from '../AnnotationLayer2D';
+import { useZoomTool } from './useZoomTool';
 import {
   useViewerStore,
   type AnnotationTool,
@@ -359,17 +365,24 @@ export function UdimMosaicViewer({
     ctx.clearRect(0, 0, hud.width, hud.height);
     const tileSet = new Map(visibleTiles.map((t) => [t.udim, t]));
 
-    ctx.font = '10px Consolas, monospace';
+    const monoFont = readCssToken('--font-mono', 'monospace');
+    ctx.font = `10px ${monoFont}`;
+    const cPresent = readCssTokenRgb('--zone-production', [91, 147, 199]);
+    const cEmpty = readCssTokenRgb('--st-idle', [107, 114, 128]);
+    const tPresent = readCssToken('--text', '#d4d4d4');
+    const tEmpty = readCssToken('--text-dim', '#9a9a9a');
     for (let v = 0; v < gridRows; v++) {
       for (let u = 0; u < gridCols; u++) {
         const udim = 1001 + u + 10 * v;
         const rx = gridLeft + u * cellPx;
         const ry = gridBottom - (v + 1) * cellPx;
         const present = tileSet.has(udim);
-        ctx.strokeStyle = present ? 'rgba(139, 92, 246, 0.72)' : 'rgba(100, 116, 139, 0.45)';
+        ctx.strokeStyle = present
+          ? `rgba(${cPresent.join(', ')}, 0.72)`
+          : `rgba(${cEmpty.join(', ')}, 0.45)`;
         ctx.lineWidth = 1;
         ctx.strokeRect(Math.round(rx) + 0.5, Math.round(ry) + 0.5, cellPx, cellPx);
-        ctx.fillStyle = present ? '#E2E8F0' : '#94A3B8';
+        ctx.fillStyle = present ? tPresent : tEmpty;
         ctx.textAlign = 'left';
         ctx.textBaseline = 'top';
         ctx.fillText(present ? `${udim}` : `${udim} (empty)`, rx + 4, ry + 4);
@@ -444,8 +457,10 @@ export function UdimMosaicViewer({
     if (!rect) return;
     const factor = e.deltaY < 0 ? 1.15 : 1 / 1.15;
     const nextZoom = Math.max(0.05, Math.min(64.0, effectiveZoom * factor));
-    const sx = e.clientX - rect.left;
-    const sy = e.clientY - rect.top;
+    zoomAt(e.clientX - rect.left, e.clientY - rect.top, nextZoom);
+  };
+
+  function zoomAt(sx: number, sy: number, nextZoom: number) {
     const curCell = effectiveZoom * BASE_UV_CELL_PX;
     const nextCell = nextZoom * BASE_UV_CELL_PX;
     const u = (sx - gridLeft) / curCell;
@@ -455,11 +470,20 @@ export function UdimMosaicViewer({
     const nextPanX = nextGridLeft - viewportSize.width / 2 + (gridCols * nextCell) / 2;
     const nextPanY = nextGridBottom - viewportSize.height / 2 - (gridRows * nextCell) / 2;
     onUpdateState({ zoom: nextZoom, panX: nextPanX, panY: nextPanY });
-  };
+  }
 
   const isPanMode = activeTool === 'pan' || spaceHeld;
+  const isZoomMode = activeTool === 'zoom' && !spaceHeld;
+  const zoomTool = useZoomTool({
+    active: isZoomMode,
+    zoom: effectiveZoom,
+    min: 0.05,
+    max: 64,
+    zoomAt,
+  });
 
   const handlePointerDown = (e: PointerEvent<HTMLDivElement>) => {
+    if (zoomTool.onPointerDown(e)) return;
     if (e.button === 1 || (e.button === 0 && isPanMode)) {
       panDragRef.current = {
         x: e.clientX,
@@ -472,6 +496,7 @@ export function UdimMosaicViewer({
   };
 
   const handlePointerMove = (e: PointerEvent<HTMLDivElement>) => {
+    if (zoomTool.onPointerMove(e)) return;
     if (panDragRef.current) {
       onUpdateState({
         panX: panDragRef.current.startPanX + (e.clientX - panDragRef.current.x),
@@ -483,6 +508,7 @@ export function UdimMosaicViewer({
   };
 
   const handlePointerUp = (e: PointerEvent<HTMLDivElement>) => {
+    if (zoomTool.onPointerUp(e)) return;
     panDragRef.current = null;
     if (e.currentTarget.hasPointerCapture(e.pointerId)) {
       e.currentTarget.releasePointerCapture(e.pointerId);
@@ -494,6 +520,7 @@ export function UdimMosaicViewer({
       ref={containerRef}
       data-ui="udim-mosaic-viewer"
       data-tool={isPanMode ? 'pan' : activeTool}
+      onPointerCancel={handlePointerUp}
       data-bg={viewportBg}
       className="org-udimview"
       onWheel={handleWheel}
@@ -512,7 +539,7 @@ export function UdimMosaicViewer({
         zoom={cellPx}
         viewportWidth={viewportSize.width}
         viewportHeight={viewportSize.height}
-        interactive={!isPanMode}
+        interactive={!isPanMode && !isZoomMode}
         noteDraft={noteDraft}
         onNoteDraftChange={onNoteDraftChange}
         coordSpace="uv"

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import re
+from urllib.parse import quote
 
 from fastapi import Request, Response
 from fastapi.responses import StreamingResponse
@@ -11,6 +12,12 @@ from app.storage.base import StorageBackend
 _RANGE_RE = re.compile(r"^bytes=(\d*)-(\d*)$")
 
 
+def content_disposition(filename: str) -> str:
+    """RFC 6266 attachment header with an ASCII fallback and the UTF-8 name."""
+    ascii_name = re.sub(r"[^A-Za-z0-9._ -]+", "_", filename).strip() or "download"
+    return f"attachment; filename=\"{ascii_name}\"; filename*=UTF-8''{quote(filename, safe='')}"
+
+
 def build_ranged_file_response(
     request: Request,
     storage: StorageBackend,
@@ -18,10 +25,15 @@ def build_ranged_file_response(
     etag_token: str,
     media_type: str,
     immutable: bool = False,
+    download_name: str | None = None,
 ) -> Response:
-    """Serve a stored file with ETag/If-None-Match and HTTP Range (206) support."""
+    """Serve a stored file with ETag/If-None-Match and HTTP Range (206) support.
+
+    With ``download_name`` the response carries ``Content-Disposition: attachment`` so the
+    browser saves it to its downloads instead of opening it.
+    """
     etag = f'"{etag_token}"'
-    cache_control = "public, max-age=31536000, immutable" if immutable else "no-cache"
+    cache_control = "private, max-age=31536000, immutable" if immutable else "no-cache"
     if_none_match = request.headers.get("if-none-match")
     if if_none_match and if_none_match.strip() == etag:
         return Response(
@@ -37,6 +49,8 @@ def build_ranged_file_response(
         "ETag": etag,
         "Cache-Control": cache_control,
     }
+    if download_name:
+        base_headers["Content-Disposition"] = content_disposition(download_name)
 
     if not range_header:
         return StreamingResponse(

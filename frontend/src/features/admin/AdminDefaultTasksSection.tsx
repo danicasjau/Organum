@@ -1,7 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useMemo, useState } from 'react';
 import {
-  Banner,
   Button,
   Checkbox,
   Panel,
@@ -9,6 +8,7 @@ import {
   Stack,
   Text,
   TextField,
+  useFlashToast,
 } from '../../components/ui';
 import { apiClient, type DepartmentOut } from '../../lib/api/client';
 
@@ -34,6 +34,7 @@ export function AdminDefaultTasksSection({ projectUuid }: { projectUuid: string 
   const [supRev, setSupRev] = useState(false);
   const [clientRev, setClientRev] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  useFlashToast(errorMsg, () => setErrorMsg(null), 'danger');
 
   useEffect(() => {
     if (!deptId && departments[0]) {
@@ -73,7 +74,6 @@ export function AdminDefaultTasksSection({ projectUuid }: { projectUuid: string 
     <div data-ui="admin-default-tasks">
       <Panel title="Department Default Tasks">
       <Stack gap="2">
-        {errorMsg && <Banner severity="danger">{errorMsg}</Banner>}
         <div className="org-admin-toolbar">
           <Select
             ariaLabel="Department for default tasks"

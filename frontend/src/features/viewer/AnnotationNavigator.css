@@ -1,0 +1,53 @@
+@layer components {
+  .org-annnav {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-half);
+    height: 100%;
+  }
+
+  .org-annnav__btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: var(--icon-lg);
+    height: var(--icon-lg);
+    padding: 0;
+    border: 1px solid transparent;
+    border-radius: var(--radius-xs);
+    background: transparent;
+    color: var(--text-muted);
+    cursor: pointer;
+  }
+
+  .org-annnav__btn:hover:not(:disabled) {
+    border-color: var(--border);
+    background: var(--bg-raised);
+    box-shadow: var(--sh-raised);
+    color: var(--text);
+  }
+
+  .org-annnav__btn:focus-visible {
+    outline: var(--focus-w) solid var(--focus-ring);
+    outline-offset: var(--focus-offset);
+  }
+
+  .org-annnav__btn:disabled {
+    color: var(--text-off);
+    cursor: default;
+  }
+
+  .org-annnav__label {
+    min-width: 7ch;
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+    text-align: center;
+    color: var(--text-muted);
+    white-space: nowrap;
+  }
+
+  .org-annnav__label[data-active='true'] {
+    color: var(--zone-focus);
+    font-weight: 700;
+  }
+}

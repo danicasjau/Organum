@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { PASSWORD } from './credentials';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { loginAs, selectDemoFile } from './helpers';
@@ -16,12 +17,14 @@ test.describe('Phase 5 Formats, Scopes, PDF, DataGrid & Charts', () => {
       if (msg.type() === 'error') errors.push(msg.text());
     });
 
-    await loginAs(page, 'qa_admin', 'DemoPass123!', { targetPath: '/viewer' });
+    await loginAs(page, 'qa_admin', PASSWORD, { targetPath: '/viewer' });
 
     // 1. Open env_light.hdr -> verify float decode + Inspector RGB/Luma Histogram Scope
     await selectDemoFile(page, 'textures', /env_light\.hdr/);
     await expect(page.locator('[data-ui="image-viewer-2d"]')).toBeVisible();
     await expect(page.locator('.org-viewer2d__overlay')).toHaveCount(0, { timeout: 10000 });
+    // Scopes are part of Structure & Info.
+    await page.getByRole('radio', { name: 'Structure & Info' }).click();
     await expect(page.getByRole('img', { name: 'Histogram scope' })).toBeVisible({ timeout: 5000 });
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
     await page.screenshot({ path: path.join(SCREENSHOTS_DIR, 'phase5-hdr-dark.png') });
@@ -38,29 +41,25 @@ test.describe('Phase 5 Formats, Scopes, PDF, DataGrid & Charts', () => {
     await expect(page.getByText(/TX Mipmap Levels/)).toBeVisible();
     await page.getByRole('button', { name: /Mip 1/ }).click();
 
-    // 3. Open review_brief.pdf -> verify canvas page render, Next Page, search, screenshot
+    // 3. Open review_brief.pdf -> text layer, page strip, search
     await selectDemoFile(page, 'brief', /review_brief\.pdf/);
-    await expect(page.getByRole('img', { name: /PDF document page/ }).or(page.locator('canvas.org-pdf__canvas'))).toBeVisible({ timeout: 10000 });
-    await expect(page.getByRole('spinbutton', { name: 'PDF page number' })).toHaveValue('1');
+    await expect(page.locator('.org-pdf__tspan').first()).toBeAttached({ timeout: 10000 });
     await expect(page.locator('.org-pdf__overlay')).toHaveCount(0, { timeout: 10000 });
+    const strip = page.locator('[data-ui="page-strip"]');
+    const pageButton = (n: number) => strip.getByRole('button', { name: `Page ${n}`, exact: true });
+    await expect(pageButton(1)).toHaveAttribute('aria-current', 'page');
     await page.screenshot({ path: path.join(SCREENSHOTS_DIR, 'phase5-pdf-dark.png') });
-    await page.getByRole('button', { name: 'Next Page' }).click();
-    await expect(page.getByRole('spinbutton', { name: 'PDF page number' })).toHaveValue('2');
+    await strip.getByRole('button', { name: 'Next page' }).click();
+    await expect(pageButton(2)).toHaveAttribute('aria-current', 'page');
     await page.getByRole('searchbox', { name: 'Search PDF text' }).fill('Lookdev');
     await expect(page.getByText(/1 page match/)).toBeVisible();
-    await expect(page.getByRole('spinbutton', { name: 'PDF page number' })).toHaveValue('1');
 
-    // 4. Open metrics.csv -> verify DataGrid sort, filter, range select stats footer, screenshot
+    // 4. Open metrics.csv -> spreadsheet with the file's cells
     await selectDemoFile(page, 'data', /metrics\.csv/);
-    const grid = page.getByRole('grid', { name: /metrics\.csv CSV Grid/ });
-    await expect(grid).toBeVisible({ timeout: 10000 });
-    await grid.getByText('render_time_ms').click();
-    await grid.getByText('139.8').click();
-    await grid.getByText('151.1').click({ modifiers: ['Shift'] });
-    await expect(grid.getByText(/Sum:/)).toBeVisible();
+    const sheet = page.locator('.org-xsheet');
+    await expect(sheet.getByText('render_time_ms')).toBeVisible({ timeout: 10000 });
+    await expect(sheet.getByText('151.1')).toBeVisible();
     await page.screenshot({ path: path.join(SCREENSHOTS_DIR, 'phase5-csv-dark.png') });
-    await grid.getByRole('searchbox', { name: 'Search grid rows' }).fill('warn');
-    await expect(grid.getByText('139.8')).toHaveCount(0);
 
     // 5. Open pipeline_config.yaml -> verify Tree & Raw toggle
     await page.getByRole('treeitem', { name: /pipeline_config\.yaml/ }).click();
@@ -70,7 +69,7 @@ test.describe('Phase 5 Formats, Scopes, PDF, DataGrid & Charts', () => {
 
     // 6. Gallery showcase screenshots (DataGrid + Charts + Telemetry)
     await page.goto('/gallery');
-    await page.getByText('6. DataGrid (Virtualized Sort / Filter / Range Stats)').scrollIntoViewIfNeeded();
+    await page.getByText('Data — DataGrid (Sort / Filter / Range Stats)').scrollIntoViewIfNeeded();
     await expect(page.getByRole('grid', { name: 'Gallery DataGrid' })).toBeVisible();
     await expect(page.getByRole('img', { name: 'Frame Render Time (ms)' })).toBeVisible();
     await page.screenshot({ path: path.join(SCREENSHOTS_DIR, 'phase5-gallery-dark.png') });

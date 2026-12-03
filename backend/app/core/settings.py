@@ -32,7 +32,9 @@ class Settings(BaseSettings):
         default_factory=lambda: f"sqlite+aiosqlite:///{(_REPO_ROOT / 'data' / 'app.db').as_posix()}"
     )
     bind_host: str = "127.0.0.1"
-    demo_project_path: Path = Field(default_factory=lambda: _REPO_ROOT / "data" / "demo_project")
+    public_url: str = "http://localhost:5173"
+    # Where the folder browser starts when creating a project.
+    projects_root: Path = Field(default_factory=lambda: _REPO_ROOT / "data")
     icons_dir: Path = Field(default_factory=lambda: _REPO_ROOT / "data" / "icons")
     storage_root: Path = Field(default_factory=lambda: _REPO_ROOT / "data" / "products")
     cache_root: Path = Field(default_factory=lambda: _REPO_ROOT / "data" / "cache")
@@ -40,18 +42,19 @@ class Settings(BaseSettings):
     cors_origins: list[str] = Field(
         default_factory=lambda: ["http://localhost:5173", "http://127.0.0.1:5173"]
     )
-    jwt_secret: str = "organum-dev-secret-change-in-production"
-    jwt_algorithm: str = "HS256"
-    initial_admin_password: str = Field(default="magicadmin**", repr=False)
     session_idle_hours: int = 8
     session_absolute_days: int = 7
+    remember_me_days: int = 30
     lockout_max_attempts: int = 5
     lockout_minutes: int = 15
-    default_user_username: str = "admin"
-    default_user_display_name: str = "Administrator"
-    auto_scan_on_startup: bool = True
-    frontend_dist_dir: Path | None = None
+    periodic_seconds: int = 900
     ocio_config_path: str | None = None
+    chromium_path: str | None = None
+
+    @property
+    def studio_logos_dir(self) -> Path:
+        """Next to app.db, because studios belong to no single project."""
+        return Path(self.app_db_url.split("///", 1)[1]).parent / "studio_logos"
 
 
 @lru_cache(maxsize=1)

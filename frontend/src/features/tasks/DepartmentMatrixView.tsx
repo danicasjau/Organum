@@ -2,17 +2,15 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Avatar,
   Badge,
   Banner,
   Button,
   Checkbox,
+  ContextMenu,
   Dialog,
   Icon,
   Popover,
-  PriorityMarker,
   Stack,
-  StatusChip,
   Text,
   TextArea,
   useToast,
@@ -30,7 +28,10 @@ import {
 import { useProjectStore } from '../project/projectStore';
 import { computeRollupStatus, parseMatrixTsvPaste } from './taskHelpers';
 import { useTasksStore } from './tasksStore';
+import { hideMenu } from './hiddenItemsStore';
+import { TaskCard } from './TaskCard';
 import './DepartmentMatrixView.css';
+import { DepartmentTag } from '../departments/DepartmentTag';
 
 interface MatrixColumnDef {
   id: string;
@@ -44,13 +45,7 @@ type MatrixRowEntry =
   | { kind: 'group'; id: string; label: string; count: number }
   | { kind: 'entity'; id: string; entity: EntityOut };
 
-function VirtualMatrixRows({
-  height,
-  children,
-}: {
-  height: number;
-  children: React.ReactNode;
-}) {
+function VirtualMatrixRows({ height, children }: { height: number; children: React.ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
   useCssVarRef(ref, '--mx-total-h', `${height}px`);
   return (
@@ -60,17 +55,26 @@ function VirtualMatrixRows({
   );
 }
 
+// Must match --matrix-card-h / --matrix-group-h in tokens.css.
+const MATRIX_CARD_PX = 96;
+const MATRIX_GROUP_PX = 34;
+const MATRIX_ROW_PAD_PX = 8;
+const MATRIX_MAX_CARDS = 3;
+
 function VirtualMatrixRowSlot({
   start,
+  height,
   isGroup,
   children,
 }: {
   start: number;
+  height: number;
   isGroup: boolean;
   children: React.ReactNode;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   useCssVarRef(ref, '--mx-offset', `${start}px`);
+  useCssVarRef(ref, '--mx-row-h', `${height}px`);
   return (
     <div
       ref={ref}
@@ -100,12 +104,25 @@ export function DepartmentMatrixView({
   const queryClient = useQueryClient();
   const toast = useToast();
   const activeProjectUuid = useProjectStore((s) => s.activeProjectUuid);
+  const studioByUser = useMemo(
+    () => new Map(users.map((u) => [u.id, u.company_name ?? null])),
+    [users],
+  );
+  const studioOf = (t: TaskListItemOut): string | null => {
+    const artist = (t.assignments ?? []).find((a) => a.assignment_role === 'artist');
+    return artist ? (studioByUser.get(artist.user_id) ?? null) : null;
+  };
   const groupBy = useTasksStore((s) => s.matrixGroupBy);
   const setGroupBy = useTasksStore((s) => s.setMatrixGroupBy);
   const hiddenDeptIds = useTasksStore((s) => s.hiddenMatrixDeptIds);
   const setHiddenDeptIds = useTasksStore((s) => s.setHiddenMatrixDeptIds);
   const hiddenEntityIds = useTasksStore((s) => s.hiddenMatrixEntityIds);
   const setHiddenEntityIds = useTasksStore((s) => s.setHiddenMatrixEntityIds);
+  const matrixHiddenCount = hiddenDeptIds.length + hiddenEntityIds.length;
+  const showAllMatrix = () => {
+    setHiddenDeptIds([]);
+    setHiddenEntityIds([]);
+  };
   const expandedDeptIds = useTasksStore((s) => s.expandedMatrixDeptIds);
   const toggleExpandedDept = useTasksStore((s) => s.toggleExpandedMatrixDept);
   const matrixUndoStack = useTasksStore((s) => s.matrixUndoStack);
@@ -382,12 +399,32 @@ export function DepartmentMatrixView({
   }, [matrixUndoStack.length]);
 
   const scrollRef = useRef<HTMLDivElement>(null);
+  // Each entity row is as tall as its busiest cell (one card per task, capped).
+  const rowHeights = useMemo(
+    () =>
+      matrixRows.map((r) => {
+        if (r.kind === 'group') return MATRIX_GROUP_PX;
+        let most = 1;
+        for (const col of columns) {
+          most = Math.max(
+            most,
+            lookupCellTasks(r.entity.id, col.department.id, col.taskName).length,
+          );
+        }
+        return Math.min(most, MATRIX_MAX_CARDS) * MATRIX_CARD_PX + MATRIX_ROW_PAD_PX;
+      }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [matrixRows, columns, taskIndex],
+  );
   const vizer = useVirtualizer({
     count: matrixRows.length,
     getScrollElement: () => scrollRef.current,
-    estimateSize: () => 28,
+    estimateSize: (i) => rowHeights[i] ?? MATRIX_CARD_PX,
     overscan: 12,
   });
+  useEffect(() => {
+    vizer.measure();
+  }, [rowHeights, vizer]);
 
   return (
     <div
@@ -459,6 +496,11 @@ export function DepartmentMatrixView({
               ))}
             </div>
           </Popover>
+          {matrixHiddenCount > 0 && (
+            <Button size="sm" onClick={showAllMatrix}>
+              Show all ({matrixHiddenCount})
+            </Button>
+          )}
         </div>
 
         <div className="org-matrix__tool-group">
@@ -482,29 +524,49 @@ export function DepartmentMatrixView({
         </div>
       </div>
 
-      <div ref={scrollRef} className="org-matrix__scroll" role="grid" aria-label="Department entity matrix">
+      <div
+        ref={scrollRef}
+        className="org-matrix__scroll"
+        role="grid"
+        aria-label="Department entity matrix"
+      >
         <div className="org-matrix__thead" role="rowgroup">
           <div className="org-matrix__hdr-row" role="row">
             <div className="org-matrix__corner" role="columnheader">
               Entity ({entityRowIds.length})
             </div>
             {columns.map((col) => (
-              <div
+              <ContextMenu
                 key={col.id}
+                items={hideMenu(
+                  'col',
+                  col.label,
+                  () => setHiddenDeptIds([...hiddenDeptIds, col.department.id]),
+                  matrixHiddenCount,
+                  showAllMatrix,
+                )}
+              >
+              <div
                 role="columnheader"
                 className={
-                  col.isExpandedChild
-                    ? 'org-matrix__dth org-matrix__dth--sub'
-                    : 'org-matrix__dth'
+                  col.isExpandedChild ? 'org-matrix__dth org-matrix__dth--sub' : 'org-matrix__dth'
                 }
               >
                 <span className="org-matrix__dth-label" title={col.label}>
-                  {col.label}
+                  <DepartmentTag
+                    id={col.department.id}
+                    name={col.department.name}
+                    color={col.department.color}
+                    label={col.label}
+                    variant="text"
+                  />
                 </span>
                 {!col.isExpandedChild ? (
                   <Button
                     size="sm"
                     variant="icon"
+                    className="org-matrix__dth-btn"
+                    title={`Split ${col.department.name} by task name`}
                     aria-label={`Expand ${col.department.name}`}
                     onClick={() => toggleExpandedDept(col.department.id)}
                   >
@@ -514,6 +576,7 @@ export function DepartmentMatrixView({
                   <Button
                     size="sm"
                     variant="icon"
+                    className="org-matrix__dth-btn"
                     aria-label={`Collapse ${col.department.name}`}
                     onClick={() => toggleExpandedDept(col.department.id)}
                   >
@@ -521,6 +584,7 @@ export function DepartmentMatrixView({
                   </Button>
                 )}
               </div>
+              </ContextMenu>
             ))}
           </div>
         </div>
@@ -532,13 +596,11 @@ export function DepartmentMatrixView({
               const rawGrp = entry.id.slice(4);
               const isCollapsed = Boolean(collapsedGroups[rawGrp]);
               return (
-                <VirtualMatrixRowSlot key={entry.id} start={vRow.start} isGroup>
+                <VirtualMatrixRowSlot key={entry.id} start={vRow.start} height={vRow.size} isGroup>
                   <button
                     type="button"
                     className="org-matrix__grp-btn"
-                    onClick={() =>
-                      setCollapsedGroups((p) => ({ ...p, [rawGrp]: !p[rawGrp] }))
-                    }
+                    onClick={() => setCollapsedGroups((p) => ({ ...p, [rawGrp]: !p[rawGrp] }))}
                   >
                     <Icon name={isCollapsed ? 'chevron-right' : 'chevron-down'} size="sm" />
                     <span>{entry.label}</span>
@@ -551,18 +613,33 @@ export function DepartmentMatrixView({
             const eIdx = entityIndexByRowIdx.get(vRow.index) ?? 0;
             const ent = entry.entity;
             return (
-              <VirtualMatrixRowSlot key={ent.id} start={vRow.start} isGroup={false}>
-                <div className="org-matrix__ent-cell" title={ent.rel_path}>
-                  <span className="org-matrix__ent-name">{ent.name}</span>
-                  {ent.entity_type && <Badge tone="accent">{ent.entity_type}</Badge>}
-                </div>
+              <VirtualMatrixRowSlot
+                key={ent.id}
+                start={vRow.start}
+                height={vRow.size}
+                isGroup={false}
+              >
+                <ContextMenu
+                  items={hideMenu(
+                    'row',
+                    ent.name,
+                    () => setHiddenEntityIds([...hiddenEntityIds, ent.id]),
+                    matrixHiddenCount,
+                    showAllMatrix,
+                  )}
+                >
+                  <div className="org-matrix__ent-cell" title={ent.rel_path}>
+                    <span className="org-matrix__ent-name">{ent.name}</span>
+                    {ent.entity_type && <Badge tone="accent">{ent.entity_type}</Badge>}
+                  </div>
+                </ContextMenu>
                 {columns.map((col, cIdx) => {
                   const cellTasks = lookupCellTasks(ent.id, col.department.id, col.taskName);
                   const primary = cellTasks[0];
                   const selected = isCellInSelection(eIdx, cIdx);
-                  const activeTask = primary && primary.id === selectedTaskId;
-                  const rollup = computeRollupStatus(cellTasks.map((t) => t.status));
-                  const assignees = cellTasks.flatMap((t) => t.assignments ?? []).slice(0, 2);
+                  const activeTask = cellTasks.some((t) => t.id === selectedTaskId);
+                  const shown = cellTasks.slice(0, MATRIX_MAX_CARDS);
+                  const overflow = cellTasks.length - shown.length;
                   const dueTooltip = cellTasks
                     .map((t) => `${t.task_code}: ${t.status} (Due ${t.ideal_finish_date ?? '—'})`)
                     .join('\n');
@@ -591,26 +668,28 @@ export function DepartmentMatrixView({
                       }}
                     >
                       {cellTasks.length === 0 ? (
-                        <Text size="sm" variant="muted">
-                          —
-                        </Text>
+                        <span className="org-matrix__empty">—</span>
                       ) : (
-                        <>
-                          <StatusChip status={rollup} compact />
-                          {primary?.priority && primary.priority !== 'normal' && (
-                            <PriorityMarker priority={primary.priority} />
-                          )}
-                          <div className="org-matrix__cell-avs">
-                            {assignees.map((a) => (
-                              <Avatar
-                                key={`${a.user_id}-${a.assignment_role}`}
-                                username={a.username}
-                                fullName={a.full_name}
-                                size="sm"
-                              />
-                            ))}
+                        shown.map((t, i) => (
+                          <div key={t.id} className="org-matrix__card-slot">
+                            <TaskCard
+                              task={t}
+                              compact
+                              hideEntity
+                              hideDepartment
+                              studio={studioOf(t)}
+                              selected={t.id === selectedTaskId}
+                              onSelect={() => {
+                                setAnchorCoord({ row: eIdx, col: cIdx });
+                                setRangeEndCoord(null);
+                                onSelectTask(t.id);
+                              }}
+                            />
+                            {i === shown.length - 1 && overflow > 0 && (
+                              <span className="org-matrix__card-more">+{overflow} more</span>
+                            )}
                           </div>
-                        </>
+                        ))
                       )}
                     </div>
                   );
@@ -631,13 +710,18 @@ export function DepartmentMatrixView({
             <Button onClick={() => setPasteOpen(false)} disabled={busyBulk}>
               Cancel
             </Button>
-            <Button onClick={() => void runPreview(pasteTsv)} disabled={busyBulk || !pasteTsv.trim()}>
+            <Button
+              onClick={() => void runPreview(pasteTsv)}
+              disabled={busyBulk || !pasteTsv.trim()}
+            >
               Preview Changes
             </Button>
             <Button
               variant="primary"
               onClick={() => void handleApplyPaste()}
-              disabled={busyBulk || !previewResp || previewResp.error_count > 0 || pendingRows.length === 0}
+              disabled={
+                busyBulk || !previewResp || previewResp.error_count > 0 || pendingRows.length === 0
+              }
             >
               Apply ({previewResp?.ok_count ?? 0})
             </Button>
@@ -663,7 +747,8 @@ export function DepartmentMatrixView({
           {previewResp && (
             <Stack gap="1">
               <Banner severity={previewResp.error_count > 0 ? 'danger' : 'success'}>
-                Preview: {previewResp.ok_count} valid, {previewResp.error_count} error(s) (all-or-nothing)
+                Preview: {previewResp.ok_count} valid, {previewResp.error_count} error(s)
+                (all-or-nothing)
               </Banner>
               <div className="org-matrix__preview-list">
                 {(previewResp.results ?? []).map((r) => (

@@ -58,6 +58,9 @@ function savePrefs(projectUuid: string | null, prefs: PersistedEntitiesPrefs): v
 }
 
 interface EntitiesStoreState extends PersistedEntitiesPrefs {
+  /** The selected task is shown in the right side panel, in place of the annotations. */
+  taskPanelOpen: boolean;
+  setTaskPanelOpen: (open: boolean) => void;
   projectUuid: string | null;
   entitiesMaximized: boolean;
   setSelectedEntity: (entityId: string | null) => void;
@@ -114,6 +117,8 @@ export const useEntitiesStore = create<EntitiesStoreState>((set, get) => {
       patchAndPersist({ selectedEntityId, selectedDeptId: null, selectedTaskId: null }),
     setSelectedDept: (selectedDeptId) => patchAndPersist({ selectedDeptId }),
     setSelectedTask: (selectedTaskId) => patchAndPersist({ selectedTaskId }),
+    taskPanelOpen: false,
+    setTaskPanelOpen: (taskPanelOpen) => set({ taskPanelOpen }),
     setCurrentFolder: (currentFolder) => patchAndPersist({ currentFolder }),
     setLayoutPreset: (layoutPreset) => patchAndPersist({ layoutPreset }),
     toggleMaximized: () => set((s) => ({ entitiesMaximized: !s.entitiesMaximized })),

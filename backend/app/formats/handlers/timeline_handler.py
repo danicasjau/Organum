@@ -2,10 +2,10 @@ from __future__ import annotations
 
 import asyncio
 import re
-import xml.etree.ElementTree as ET
 from pathlib import Path
 from typing import Any
 
+import defusedxml.ElementTree as ET  # noqa: N817 - same name as the stdlib module it replaces
 import opentimelineio as otio
 
 from app.formats.base import FormatHandler, InspectionDocument, ProbeResult

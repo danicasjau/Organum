@@ -27,6 +27,13 @@ export interface SliderProps {
   ariaLabel?: string;
   inputAriaLabel?: string;
   className?: string;
+  /**
+   * How the numeric value is shown. 'input' (default) renders the numeric
+   * field beside the track; 'overlay' drops the field, lets the track take
+   * the full width and prints the float value inside it (double-click resets
+   * to baselineValue).
+   */
+  valueDisplay?: 'input' | 'overlay';
 }
 
 function toNorm(val: number, min: number, max: number, log: boolean): number {
@@ -48,6 +55,13 @@ function fromNorm(t: number, min: number, max: number, log: boolean): number {
     return Math.exp(lMin + clamped * (lMax - lMin));
   }
   return min + clamped * (max - min);
+}
+
+/* Tick marks every 10% and labels at 0/25/50/75/100 under the trough. */
+const TICK_STEPS = [0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100];
+const LABEL_STEPS = [0, 25, 50, 75, 100];
+function formatTick(v: number): string {
+  return Number.isInteger(v) ? String(v) : v.toFixed(Math.abs(v) < 10 ? 2 : 1);
 }
 
 export function Slider({
@@ -73,6 +87,7 @@ export function Slider({
   ariaLabel = 'Slider',
   inputAriaLabel,
   className,
+  valueDisplay = 'input',
 }: SliderProps) {
   const trackRef = useRef<HTMLDivElement>(null);
   const fillRef = useRef<HTMLDivElement>(null);
@@ -143,6 +158,8 @@ export function Slider({
       data-error={error ? 'true' : undefined}
       data-dirty={isDirty ? 'true' : undefined}
       data-force-state={forceState}
+      data-ticks={showTicks ? 'true' : undefined}
+      data-value-display={valueDisplay === 'overlay' ? 'overlay' : undefined}
       className={cn('org-slider', className)}
     >
       <div
@@ -154,26 +171,48 @@ export function Slider({
         aria-valuemax={max}
         aria-valuenow={value}
         aria-disabled={disabled}
+        aria-valuetext={`${value.toFixed(precision)}${unit ?? ''}`}
         className="org-slider__track-area"
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
         onKeyDown={handleKeyDown}
+        onDoubleClick={
+          valueDisplay === 'overlay' && baselineValue !== undefined && !disabled
+            ? () => (onReset ? onReset() : onChange(baselineValue))
+            : undefined
+        }
       >
         <div className="org-slider__groove">
           <div ref={fillRef} className="org-slider__fill" />
         </div>
         {showTicks && (
           <div className="org-slider__ticks" aria-hidden="true">
-            <span className="org-slider__tick" />
-            <span className="org-slider__tick" />
-            <span className="org-slider__tick" />
-            <span className="org-slider__tick" />
-            <span className="org-slider__tick" />
+            {TICK_STEPS.map((t) => (
+              <span key={t} className="org-slider__tick" data-major={t % 25 === 0 ? 'true' : undefined} />
+            ))}
+          </div>
+        )}
+        {showTicks && (
+          <div className="org-slider__tick-labels" aria-hidden="true">
+            {LABEL_STEPS.map((p) => (
+              <span key={p} className="org-slider__tick-label" data-pos={p}>
+                {formatTick(min + ((max - min) * p) / 100)}
+              </span>
+            ))}
           </div>
         )}
         <div ref={thumbRef} className="org-slider__thumb" />
+        {valueDisplay === 'overlay' && (
+          <span className="org-slider__value" aria-hidden="true">
+            <span className="org-slider__value-text">
+              {(mode === 'int' ? Math.round(value) : value).toFixed(mode === 'int' ? 0 : precision)}
+              {unit}
+            </span>
+          </span>
+        )}
       </div>
+      {valueDisplay === 'input' && (
       <div className="org-slider__field org-vtopbar__num">
         <NumberField
           label={label}
@@ -195,6 +234,7 @@ export function Slider({
           ariaLabel={inputAriaLabel ?? `${ariaLabel} numeric input`}
         />
       </div>
+      )}
     </div>
   );
 }

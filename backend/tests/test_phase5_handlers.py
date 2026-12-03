@@ -8,8 +8,8 @@ import pytest
 from httpx import AsyncClient
 from PIL import Image
 
-from scripts.make_demo_data import _write_pdf
 from tests.conftest import make_entity_product_dir, reconcile_files_map
+from tests.fixtures.media import write_pdf
 
 
 def _write_test_oiio_assets(prod_root: Path) -> None:
@@ -45,7 +45,7 @@ def _write_test_oiio_assets(prod_root: Path) -> None:
     bad_tex.write_bytes(b"NOT_A_VALID_TEX_FORMAT_12345")
 
     doc_dir = make_entity_product_dir(prod_root, "robot", "Modeling", "brief", "v0001")
-    _write_pdf(doc_dir / "review_brief.pdf")
+    write_pdf(doc_dir / "review_brief.pdf")
 
     data_dir = make_entity_product_dir(prod_root, "robot", "Compositing", "data", "v0001")
     (data_dir / "metrics.csv").write_text(

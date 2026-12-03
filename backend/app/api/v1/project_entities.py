@@ -84,9 +84,16 @@ from app.services.permissions import (
 from app.services.reconcile_service import _discover_production_tree, reconcile_project
 from app.services.rules_engine import run_trigger_rules
 from app.services.streaming import build_ranged_file_response
+from app.services.visibility import folder_hidden
 from app.storage.base import StorageBackend
 
 router = APIRouter(tags=["entities"])
+
+
+def _assert_folder_visible(auth: AuthContext, rel_path: str | None) -> None:
+    rel = (rel_path or "").replace("\\", "/").strip("/")
+    if rel and folder_hidden(rel, auth.hidden_folders):
+        raise NotFoundError("folder", rel)
 
 
 def _client_file_summary_out(f: FileEntry) -> ClientFileSummaryOut:
@@ -551,7 +558,11 @@ async def list_entities(
         project_uuid=ctx.uuid,
         project_name=ctx.name,
         entities=out_entities,
-        plain_folders=discovery.plain_folders if discovery is not None else [],
+        plain_folders=[
+            f for f in discovery.plain_folders if not folder_hidden(f, auth.hidden_folders)
+        ]
+        if discovery is not None
+        else [],
         available_types=available_types,
         available_tags=sorted(all_tags),
         next_cursor=next_cursor,
@@ -562,10 +573,11 @@ async def list_entities(
 @router.post("/entities", response_model=EntityOut, status_code=201)
 async def create_entity(
     payload: EntityCreateRequest,
-    _auth: Annotated[AuthContext, Depends(require("entity.manage", write=True))],
+    _auth: Annotated[AuthContext, Depends(require("entity.create", write=True))],
     ctx: Annotated[ProjectContext, Depends(get_project_context)],
     db: Annotated[AsyncSession, Depends(get_db)],
 ) -> EntityOut:
+    _assert_folder_visible(_auth, payload.parent_rel_path)
     ent = await create_entity_atomic(
         db,
         ctx,
@@ -589,10 +601,11 @@ async def create_entity(
 async def patch_entity(
     entity_id: UUID,
     payload: EntityUpdateRequest,
-    _auth: Annotated[AuthContext, Depends(require("entity.manage", write=True))],
+    _auth: Annotated[AuthContext, Depends(require("entity.modify", write=True))],
     ctx: Annotated[ProjectContext, Depends(get_project_context)],
     db: Annotated[AsyncSession, Depends(get_db)],
 ) -> EntityOut:
+    _assert_folder_visible(_auth, payload.parent_rel_path)
     fields = payload.model_fields_set
     await update_entity(
         db,
@@ -612,7 +625,7 @@ async def patch_entity(
 @router.delete("/entities/{entity_id}", status_code=204)
 async def delete_entity(
     entity_id: UUID,
-    _auth: Annotated[AuthContext, Depends(require("entity.manage", write=True))],
+    _auth: Annotated[AuthContext, Depends(require("entity.modify", write=True))],
     ctx: Annotated[ProjectContext, Depends(get_project_context)],
     db: Annotated[AsyncSession, Depends(get_db)],
 ) -> Response:
@@ -623,9 +636,10 @@ async def delete_entity(
 @router.post("/folders", status_code=201)
 async def create_folder(
     payload: FolderCreateRequest,
-    _auth: Annotated[AuthContext, Depends(require("entity.manage", write=True))],
+    _auth: Annotated[AuthContext, Depends(require("entity.create", write=True))],
     ctx: Annotated[ProjectContext, Depends(get_project_context)],
 ) -> dict[str, str]:
+    _assert_folder_visible(_auth, payload.parent_rel_path)
     rel_path = await create_plain_folder(ctx, payload.parent_rel_path, payload.name)
     return {"rel_path": rel_path}
 
@@ -633,11 +647,12 @@ async def create_folder(
 @router.post("/folders/promote", response_model=EntityOut)
 async def promote_folder_body(
     payload: FolderPromoteRequest,
-    _auth: Annotated[AuthContext, Depends(require("entity.manage", write=True))],
+    _auth: Annotated[AuthContext, Depends(require("entity.create", write=True))],
     ctx: Annotated[ProjectContext, Depends(get_project_context)],
     db: Annotated[AsyncSession, Depends(get_db)],
     registry: Annotated[FormatRegistry, Depends(get_format_registry)],
 ) -> EntityOut:
+    _assert_folder_visible(_auth, payload.rel_path)
     ent = await promote_folder_to_entity(db, ctx, registry, payload.rel_path)
     loaded = await _load_entity_full(db, ent.id)
     return await _entity_to_out(db, loaded)
@@ -646,11 +661,12 @@ async def promote_folder_body(
 @router.post("/folders/{rel_path:path}/promote", response_model=EntityOut)
 async def promote_folder_path(
     rel_path: str,
-    _auth: Annotated[AuthContext, Depends(require("entity.manage", write=True))],
+    _auth: Annotated[AuthContext, Depends(require("entity.create", write=True))],
     ctx: Annotated[ProjectContext, Depends(get_project_context)],
     db: Annotated[AsyncSession, Depends(get_db)],
     registry: Annotated[FormatRegistry, Depends(get_format_registry)],
 ) -> EntityOut:
+    _assert_folder_visible(_auth, rel_path)
     ent = await promote_folder_to_entity(db, ctx, registry, rel_path)
     loaded = await _load_entity_full(db, ent.id)
     return await _entity_to_out(db, loaded)
@@ -660,7 +676,7 @@ async def promote_folder_path(
 async def put_entity_tags(
     entity_id: UUID,
     payload: EntityTagsPutRequest,
-    _auth: Annotated[AuthContext, Depends(require("entity.manage", write=True))],
+    _auth: Annotated[AuthContext, Depends(require("entity.modify", write=True))],
     db: Annotated[AsyncSession, Depends(get_db)],
 ) -> list[str]:
     ent = await db.get(Entity, entity_id)
@@ -707,7 +723,7 @@ async def get_entity_data(
 async def put_entity_data(
     entity_id: UUID,
     payload: EntityDataPutRequest,
-    _auth: Annotated[AuthContext, Depends(require("entity.manage", write=True))],
+    _auth: Annotated[AuthContext, Depends(require("entity.modify", write=True))],
     db: Annotated[AsyncSession, Depends(get_db)],
 ) -> list[EntityDataItem]:
     rows = await replace_entity_data(
@@ -729,7 +745,7 @@ async def put_entity_data(
 async def put_entity_thumbnail(
     entity_id: UUID,
     payload: EntityThumbnailPutRequest,
-    _auth: Annotated[AuthContext, Depends(require("entity.manage", write=True))],
+    _auth: Annotated[AuthContext, Depends(require("entity.modify", write=True))],
     db: Annotated[AsyncSession, Depends(get_db)],
 ) -> EntityOut:
     ent = await _load_entity_full(db, entity_id)
@@ -792,7 +808,7 @@ async def get_entity_thumbnail_image(
 async def add_entity_department(
     entity_id: UUID,
     payload: EntityDepartmentAddRequest,
-    _auth: Annotated[AuthContext, Depends(require("entity.manage", write=True))],
+    _auth: Annotated[AuthContext, Depends(require("entity.modify", write=True))],
     ctx: Annotated[ProjectContext, Depends(get_project_context)],
     db: Annotated[AsyncSession, Depends(get_db)],
 ) -> EntityDepartmentOut:
@@ -812,7 +828,7 @@ async def add_entity_department(
 @router.delete("/entity-departments/{ed_id}", status_code=204)
 async def remove_entity_department(
     ed_id: UUID,
-    _auth: Annotated[AuthContext, Depends(require("entity.manage", write=True))],
+    _auth: Annotated[AuthContext, Depends(require("entity.modify", write=True))],
     db: Annotated[AsyncSession, Depends(get_db)],
 ) -> Response:
     await detach_entity_department(db, ed_id)

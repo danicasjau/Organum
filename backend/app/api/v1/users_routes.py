@@ -8,7 +8,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, File, Request, Response, UploadFile
 from PIL import Image
-from sqlalchemy import delete, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -22,6 +22,7 @@ from app.core.security import (
     require_not_archived,
 )
 from app.models.app_db import UserProjectIndex
+from app.models.identity import Account, ProjectMember
 from app.models.project_db import Department
 from app.models.user import Company, CompanyDepartment, Role, User, UserDepartment
 from app.schemas.api import (
@@ -36,13 +37,14 @@ from app.schemas.api import (
     UserResetPasswordRequest,
     UserUpdateRequest,
 )
+from app.services import identity_service as ids
 from app.services.auth_service import (
     hash_password,
-    revoke_all_user_sessions,
     validate_password,
     write_audit,
 )
 from app.services.permissions import AuthContext, sync_user_project_index
+from app.services.resolver import ROLE_POWER, can_edit_account, can_grant
 
 router = APIRouter(tags=["users", "companies"])
 
@@ -115,6 +117,7 @@ def _company_to_out(comp: Company) -> CompanyOut:
         color=comp.color,
         notes=comp.notes,
         department_ids=sorted([cd.department_id for cd in comp.departments], key=str),
+        logo_file=comp.logo_file,
         created_at=comp.created_at,
         updated_at=comp.updated_at,
     )
@@ -190,10 +193,10 @@ async def create_user(
         comp = await db.get(Company, payload.company_id)
         if comp is None:
             raise NotFoundError("company", str(payload.company_id))
-        if comp.kind != "external":
+        if comp.kind not in ("external", "client"):
             raise AppError(
                 "invalid_user",
-                "Client users must belong to a company with kind 'external'",
+                "Client users must belong to a client or external company",
                 status_code=400,
             )
     elif payload.company_id is not None:
@@ -201,12 +204,44 @@ async def create_user(
         if comp is None:
             raise NotFoundError("company", str(payload.company_id))
 
+    power = ROLE_POWER.get(target_role.name, 30)
+    if not can_grant(auth.account.role, auth.account.power, target_role.name, power):
+        raise AppError(
+            "forbidden", "You cannot grant a role or power above your own", status_code=403
+        )
     validate_password(payload.password, uname)
+    taken = await app_db.execute(select(Account.id).where(Account.username == uname))
+    if taken.first() is not None:
+        raise ConflictError(
+            f"Account '{uname}' already exists: add it to this project from the Users panel"
+        )
+    account = Account(
+        username=uname,
+        display_name=payload.full_name.strip() or uname,
+        email=payload.email.strip() if payload.email else None,
+        password_hash=hash_password(payload.password),
+        role=target_role.name,
+        power=power,
+        must_change_password=payload.must_change_password,
+    )
+    app_db.add(account)
+    await app_db.flush()
+    app_db.add(ProjectMember(project_uuid=ctx.uuid, account_id=account.id, extra_permissions={}))
+    await ids.audit(
+        app_db,
+        auth.account.id,
+        "user.created",
+        "user",
+        account.id,
+        {"username": uname, "role": target_role.name},
+        ctx.uuid,
+    )
+    await app_db.commit()
     user = User(
         username=uname,
         full_name=payload.full_name.strip() or uname,
         email=payload.email.strip() if payload.email else None,
-        password_hash=hash_password(payload.password),
+        password_hash=ids.UNUSABLE_PASSWORD,
         role_id=target_role.id,
         company_id=payload.company_id,
         daily_capacity_hours=payload.daily_capacity_hours,
@@ -273,8 +308,23 @@ async def update_user(
     if user is None:
         raise NotFoundError("user", str(user_id))
     target_role = await db.get(Role, user.role_id)
+    account = await ids.account_for_local(app_db, user)
 
     fields = payload.model_fields_set
+    if (
+        not is_self
+        and account is not None
+        and not can_edit_account(auth.account.power, account.power)
+    ):
+        raise AppError(
+            "forbidden", "You cannot edit someone with equal or higher power", status_code=403
+        )
+    if is_self and fields - {"full_name", "email", "timezone", "daily_capacity_hours"} - {
+        k for k in fields if getattr(payload, k) == getattr(user, k, None)
+    }:
+        raise AppError(
+            "forbidden", "You cannot change your own role, studio or status", status_code=403
+        )
     # Self-edit only allows safe profile fields unless user also has user.manage
     if not can_manage:
         forbidden_self = fields - {"full_name", "email", "timezone"}
@@ -308,6 +358,30 @@ async def update_user(
             raise AppError(
                 "forbidden", "Only administrators can assign admin role", status_code=403
             )
+        if not is_self and new_role.id != user.role_id:
+            if not can_grant(auth.account.role, auth.account.power, new_role.name, 0):
+                raise AppError(
+                    "forbidden", "You cannot grant a role above your own", status_code=403
+                )
+            member = (
+                await ids.get_member(app_db, ctx.uuid, account.id) if account is not None else None
+            )
+            if account is None or member is None or ids.is_super(account.role):
+                raise AppError(
+                    "forbidden",
+                    "Change this role from the global Users panel",
+                    status_code=403,
+                )
+            if ROLE_POWER.get(new_role.name, 0) > ROLE_POWER.get(account.role, 0) or ids.is_super(
+                new_role.name
+            ):
+                # A project override may only narrow: raising the role is a global change.
+                raise AppError(
+                    "forbidden",
+                    "A project role cannot exceed the person's global role",
+                    status_code=403,
+                )
+            member.role_override = None if new_role.name == account.role else new_role.name
         user.role_id = new_role.id
 
     if "company_id" in fields:
@@ -319,7 +393,7 @@ async def update_user(
 
     if new_role and new_role.name == "client":
         comp = await db.get(Company, user.company_id) if user.company_id else None
-        if comp is None or comp.kind != "external":
+        if comp is None or comp.kind not in ("external", "client"):
             raise AppError(
                 "invalid_user",
                 "Client users must belong to an external company",
@@ -335,9 +409,37 @@ async def update_user(
         if user.is_active != payload.is_active:
             action = "user.activated" if payload.is_active else "user.deactivated"
         user.is_active = payload.is_active
-        if not payload.is_active:
-            await revoke_all_user_sessions(db, user.id)
+        if account is not None and account.active != payload.is_active:
+            if (
+                not auth.is_super
+                and await app_db.scalar(
+                    select(func.count()).where(ProjectMember.account_id == account.id)
+                )
+                != 1
+            ):
+                raise AppError(
+                    "forbidden",
+                    "This person works on other projects: remove them from this one instead",
+                    status_code=403,
+                )
+            account.active = payload.is_active
+            if not payload.is_active:
+                await ids.revoke_sessions(app_db, account.id)
 
+    if account is not None:
+        if fields & {"full_name", "email"}:
+            account.display_name = user.full_name
+            account.email = user.email
+        await ids.audit(
+            app_db,
+            auth.account.id,
+            action,
+            "user",
+            account.id,
+            {"fields": sorted(fields)},
+            ctx.uuid,
+        )
+        await app_db.commit()
     await write_audit(
         db,
         user_id=auth.user.id,
@@ -371,11 +473,22 @@ async def reset_user_password(
             "forbidden", "Only administrators can reset an admin password", status_code=403
         )
 
+    account = await ids.account_for_local(app_db, user)
+    if account is None:
+        raise NotFoundError("account", user.username)
+    if not can_edit_account(auth.account.power, account.power):
+        raise AppError(
+            "forbidden", "You cannot edit someone with equal or higher power", status_code=403
+        )
     validate_password(payload.new_password, user.username)
-    user.password_hash = hash_password(payload.new_password)
-    user.must_change_password = payload.must_change_password
-    user.has_initial_password = False
-    await revoke_all_user_sessions(db, user.id)
+    account.password_hash = hash_password(payload.new_password)
+    # An administrator-set password is always temporary.
+    account.must_change_password = True
+    account.has_initial_password = False
+    user.must_change_password = True
+    await ids.revoke_sessions(app_db, account.id)
+    await ids.audit(app_db, auth.account.id, "auth.password_reset", "user", account.id)
+    await app_db.commit()
 
     await write_audit(
         db,
@@ -604,6 +717,125 @@ async def update_company(
     await db.commit()
     await db.refresh(comp)
     return _company_to_out(comp)
+
+
+def _company_logos_dir(ctx: ProjectContext) -> Path:
+    d = (ctx.pipeline_dir / "company_logos").resolve()
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+async def _load_company(db: AsyncSession, company_id: UUID) -> Company:
+    comp = (
+        await db.execute(
+            select(Company)
+            .where(Company.id == company_id)
+            .options(selectinload(Company.departments))
+        )
+    ).scalar_one_or_none()
+    if comp is None:
+        raise NotFoundError("company", str(company_id))
+    return comp
+
+
+@router.post("/companies/{company_id}/logo", response_model=CompanyOut)
+async def upload_company_logo(
+    company_id: UUID,
+    request: Request,
+    auth: Annotated[AuthContext, Depends(require("user.manage", write=True))],
+    ctx: Annotated[ProjectContext, Depends(get_project_context)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+    file: UploadFile = File(...),
+) -> CompanyOut:
+    """Upload a logo/avatar for a studio, client or group (any image, stored as a PNG)."""
+    comp = await _load_company(db, company_id)
+    raw = await file.read(_MAX_AVATAR_BYTES + 1)
+    if len(raw) > _MAX_AVATAR_BYTES:
+        raise AppError("file_too_large", "Logo exceeds 2 MB limit", status_code=400)
+    logos_dir = _company_logos_dir(ctx)
+    dest = (logos_dir / f"{company_id}.png").resolve()
+    try:
+        dest.relative_to(logos_dir)
+    except ValueError as exc:
+        raise AppError("invalid_path", "Invalid logo path", status_code=400) from exc
+
+    def _convert_and_save() -> None:
+        try:
+            with Image.open(io.BytesIO(raw)) as im:
+                rgba = im.convert("RGBA")
+                rgba.thumbnail((256, 256), Image.Resampling.LANCZOS)
+                rgba.save(dest, format="PNG")
+        except Exception as exc:
+            raise AppError(
+                "invalid_image", f"Unsupported logo image: {exc}", status_code=400
+            ) from exc
+
+    await asyncio.to_thread(_convert_and_save)
+    comp.logo_file = f"{company_id}.png"
+    await write_audit(
+        db,
+        user_id=auth.user.id,
+        action="company.logo_updated",
+        target_type="company",
+        target_id=str(comp.id),
+        ip=client_ip_from_request(request),
+        detail={},
+    )
+    await db.commit()
+    return _company_to_out(await _load_company(db, company_id))
+
+
+@router.get("/companies/{company_id}/logo")
+async def get_company_logo(
+    company_id: UUID,
+    auth: Annotated[AuthContext, Depends(get_project_auth)],
+    ctx: Annotated[ProjectContext, Depends(get_project_context)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+) -> Response:
+    _ = auth
+    comp = await db.get(Company, company_id)
+    if comp is None or not comp.logo_file:
+        raise NotFoundError("logo", str(company_id))
+    logos_dir = _company_logos_dir(ctx)
+    candidate = (logos_dir / Path(comp.logo_file).name).resolve()
+    try:
+        candidate.relative_to(logos_dir)
+    except ValueError as exc:
+        raise NotFoundError("logo", str(company_id)) from exc
+    if not candidate.is_file():
+        raise NotFoundError("logo", str(company_id))
+    return Response(
+        content=await asyncio.to_thread(candidate.read_bytes),
+        media_type="image/png",
+        headers={"Cache-Control": "private, max-age=300"},
+    )
+
+
+@router.delete("/companies/{company_id}/logo", response_model=CompanyOut)
+async def delete_company_logo(
+    company_id: UUID,
+    request: Request,
+    auth: Annotated[AuthContext, Depends(require("user.manage", write=True))],
+    ctx: Annotated[ProjectContext, Depends(get_project_context)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+) -> CompanyOut:
+    comp = await _load_company(db, company_id)
+    if comp.logo_file:
+        candidate = (_company_logos_dir(ctx) / Path(comp.logo_file).name).resolve()
+        if candidate.is_file():
+            await asyncio.to_thread(candidate.unlink)
+        comp.logo_file = None
+        await write_audit(
+            db,
+            user_id=auth.user.id,
+            action="company.logo_removed",
+            target_type="company",
+            target_id=str(comp.id),
+            ip=client_ip_from_request(request),
+            detail={},
+        )
+        await db.commit()
+    return _company_to_out(await _load_company(db, company_id))
 
 
 @router.delete("/companies/{company_id}", status_code=204)

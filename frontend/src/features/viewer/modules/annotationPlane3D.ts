@@ -5,6 +5,8 @@ export interface Stroke3D {
   id: string;
   tool: 'free' | 'closed' | 'rect' | 'ellipse';
   color: string;
+  /** 0–1; absent on older strokes (= opaque). */
+  opacity?: number;
   sizePx: number;
   worldWidth: number;
   closedFill?: boolean;

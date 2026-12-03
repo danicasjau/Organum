@@ -1,0 +1,169 @@
+@layer components {
+  .org-vgrid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 34em), 1fr));
+    gap: var(--space-4);
+  }
+
+  .org-vchart {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+    min-width: 0;
+    margin: 0;
+    padding: var(--space-4);
+    border: 1px solid var(--border);
+    background: var(--bg-panel);
+  }
+
+  .org-vchart figcaption {
+    font-weight: 600;
+  }
+
+  .org-vchart__empty,
+  .org-vchart__read,
+  .org-vlegend {
+    margin: 0;
+    color: var(--text-dim);
+  }
+
+  .org-vchart__read strong {
+    color: var(--text);
+  }
+
+  .org-vlegend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-4);
+  }
+
+  .org-vlegend__item {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+  }
+
+  .org-vlegend__key {
+    width: 0.8em;
+    height: 0.8em;
+    border-radius: var(--radius-xs);
+    background: var(--ink);
+  }
+
+  .org-vgroup {
+    display: grid;
+    grid-template-columns: 11em minmax(0, 1fr);
+    gap: var(--space-3);
+    align-items: center;
+  }
+
+  .org-vgroup__label {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .org-vgroup__bars {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    padding-right: 4.5em;
+  }
+
+  .org-vbar {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    min-height: 1.5em;
+  }
+
+  .org-vbar__fill {
+    flex: none;
+    width: var(--len);
+    height: 1em;
+    border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+    background: var(--ink);
+  }
+
+  .org-vbar:hover .org-vbar__fill,
+  .org-vbar:focus-visible .org-vbar__fill {
+    filter: brightness(var(--hover-brightness));
+  }
+
+  .org-vbar__value {
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+
+  .org-vsvg {
+    width: 100%;
+    height: auto;
+  }
+
+  .org-vsvg__grid {
+    stroke: var(--border);
+    stroke-width: 1;
+  }
+
+  .org-vsvg__cross {
+    stroke: var(--text-dim);
+    stroke-width: 1;
+  }
+
+  .org-vsvg__tick {
+    fill: var(--text-dim);
+    font-size: var(--font-size-label);
+  }
+
+  .org-vsvg__value {
+    fill: var(--text);
+    font-size: var(--font-size-sm);
+    font-weight: 600;
+  }
+
+  .org-vsvg__col {
+    fill: var(--chart-1);
+  }
+
+  .org-vsvg__col[data-hover='true'] {
+    filter: brightness(var(--hover-brightness));
+  }
+
+  .org-vsvg__line {
+    fill: none;
+    stroke: var(--chart-1);
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    stroke-width: 2;
+  }
+
+  .org-vsvg__dot {
+    fill: var(--chart-1);
+    stroke: var(--bg-panel);
+    stroke-width: 2;
+  }
+
+  .org-vtiles {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(11em, 1fr));
+    gap: var(--space-4);
+  }
+
+  .org-vtile {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+    padding: var(--space-4);
+    border: 1px solid var(--border);
+    background: var(--bg-panel);
+  }
+
+  .org-vtile span {
+    color: var(--text-dim);
+  }
+
+  .org-vtile strong {
+    font-size: 1.6em;
+    font-weight: 600;
+  }
+}

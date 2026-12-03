@@ -6,6 +6,7 @@ import {
   type AuthMeOut,
   type BootstrapInfoOut,
 } from '../../lib/api/client';
+import { v04 } from '../../lib/api/v04';
 import { useEntitiesStore } from '../entities/entitiesStore';
 import { useProjectStore } from '../project/projectStore';
 import { useTasksStore } from '../tasks/tasksStore';
@@ -123,7 +124,7 @@ export const useAuthStore = create<AuthStoreState>((set, get) => {
       queryClearer?.('cancel');
       try {
         if (cur) {
-          await apiClient.logout(cur.project_uuid);
+          await v04.logout();
         }
       } catch {
         // ignore network failures on logout
@@ -133,6 +134,10 @@ export const useAuthStore = create<AuthStoreState>((set, get) => {
     },
   };
 });
+
+/** The session, once usable: background loads wait until a forced password change is done. */
+export const selectReadyAuth = (s: { auth: AuthMeOut | null }): AuthMeOut | null =>
+  s.auth && !s.auth.user.must_change_password ? s.auth : null;
 
 export function hasPerm(permissions: Record<string, string> | undefined, key: string): boolean {
   if (!permissions) return false;

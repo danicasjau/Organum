@@ -1,9 +1,17 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useVirtualizer } from '@tanstack/react-virtual';
-import { useMemo, useRef, useState, type MouseEvent } from 'react';
+import {
+  useMemo,
+  useRef,
+  useState,
+  type ComponentProps,
+  type DragEvent,
+  type MouseEvent,
+} from 'react';
 import {
   Badge,
   Button,
+  ConfirmDialog,
   ContextMenu,
   Icon,
   Inline,
@@ -13,6 +21,7 @@ import {
   Stack,
   Text,
   useToast,
+  type MenuEntry,
 } from '../../components/ui';
 import { useCssVarRef } from '../../components/ui/_internal/useCssVar';
 import {
@@ -23,7 +32,7 @@ import {
 } from '../../lib/api/client';
 import { hasPerm, useAuthStore } from '../auth/authStore';
 import { useProjectStore } from '../project/projectStore';
-import { type EntitySortMode, useEntitiesStore } from './entitiesStore';
+import { useEntitiesStore } from './entitiesStore';
 import {
   ConfirmTrashDialog,
   CreateEntityDialog,
@@ -31,28 +40,47 @@ import {
   EditEntityDialog,
 } from './EntityDialogs';
 import { EntityLinkPickerDialog } from './EntityLinkDialogs';
+import { useInspectPopupStore } from '../viewer/inspectPopupStore';
 import './EntityColumn.css';
+import { cssColor, v04, type FolderRow } from '../../lib/api/v04';
+import { AccessDialog, type AccessTarget } from '../project/AccessDialog';
+import { ShareDialog } from '../share/ShareDialog';
+
+const NO_CAPS: ReadonlyArray<string> = [];
+
+function FolderThumb({ project, row }: { project: string | null; row: FolderRow | undefined }) {
+  const url = project && row ? v04.folderImageUrl(project, row) : null;
+  return (
+    <div className="org-ecol__thumb">
+      {url ? <img src={url} alt="" /> : <Icon name="folder" size="lg" />}
+    </div>
+  );
+}
+
+/** A folder with a colour is painted with it. Forwards what the context menu needs. */
+function FolderCard({ color, ...rest }: ComponentProps<'div'> & { color?: string }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useCssVarRef(ref, '--folder-color', color ? cssColor(color) : 'transparent');
+  return (
+    <div
+      {...rest}
+      ref={ref}
+      role="option"
+      tabIndex={0}
+      aria-selected={false}
+      className="org-ecol__card org-ecol__card--folder"
+      data-colored={color ? 'true' : undefined}
+    />
+  );
+}
 
 type BrowseItem =
   | { kind: 'folder'; id: string; name: string; relPath: string }
   | { kind: 'entity'; id: string; entity: EntityOut };
 
-const SORT_OPTIONS = [
-  { value: 'name_asc', label: 'Name A→Z' },
-  { value: 'name_desc', label: 'Name Z→A' },
-  { value: 'type_asc', label: 'Type' },
-  { value: 'updated_desc', label: 'Recent' },
-];
-
 const EMPTY_DEPARTMENTS: DepartmentOut[] = [];
 
-function VirtualCardRow({
-  start,
-  children,
-}: {
-  start: number;
-  children: React.ReactNode;
-}) {
+function VirtualCardRow({ start, children }: { start: number; children: React.ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
   useCssVarRef(ref, '--ec-offset', `${start}px`);
   return (
@@ -78,6 +106,10 @@ function EntityCard({
   onResetThumb,
   onReveal,
   onDelete,
+  onAccess,
+  onShare,
+  createItems,
+  canModify,
 }: {
   entity: EntityOut;
   selected: boolean;
@@ -94,31 +126,38 @@ function EntityCard({
   onResetThumb: () => void;
   onReveal: () => void;
   onDelete: () => void;
+  onAccess?: () => void;
+  onShare?: () => void;
+  createItems: ReadonlyArray<MenuEntry>;
+  canModify: boolean;
 }) {
   const [imgErr, setImgErr] = useState(false);
+  const showEntity = useInspectPopupStore((s) => s.showEntity);
   const showThumb = Boolean(entity.resolved_thumbnail_file_id) && !imgErr;
 
   return (
     <ContextMenu
       items={[
-        { id: 'edit', label: 'Rename / Edit Tags & Type...', onSelect: onEdit },
-        { id: 'dept', label: 'Add Department...', onSelect: onAddDept },
+        { id: 'show', label: 'Show Entity…', onSelect: () => showEntity(entity) },
+        { id: 'sep-show', label: '', separator: true },
+        ...(canModify
+          ? [
+              { id: 'edit', label: 'Rename / Edit Tags & Type...', onSelect: onEdit },
+              { id: 'dept', label: 'Add Department...', onSelect: onAddDept },
+            ]
+          : []),
+        ...(onShare ? [{ id: 'share', label: 'Share for review…', onSelect: onShare }] : []),
+        ...(onAccess ? [{ id: 'access', label: 'Permissions…', onSelect: onAccess }] : []),
         ...(canLink
           ? [
               {
                 id: 'link-to',
-                label:
-                  multiCount > 1
-                    ? `Link ${multiCount} selected to…`
-                    : 'Link selected to…',
+                label: multiCount > 1 ? `Link ${multiCount} selected to…` : 'Link selected to…',
                 onSelect: onLinkTo,
               },
               {
                 id: 'link-from',
-                label:
-                  multiCount > 1
-                    ? `Link ${multiCount} selected from…`
-                    : 'Link from…',
+                label: multiCount > 1 ? `Link ${multiCount} selected from…` : 'Link from…',
                 onSelect: onLinkFrom,
               },
             ]
@@ -127,8 +166,15 @@ function EntityCard({
           ? [{ id: 'reset-thumb', label: 'Reset Thumbnail to Auto', onSelect: onResetThumb }]
           : []),
         { id: 'reveal', label: 'Reveal in File Manager', onSelect: onReveal },
-        { id: 'sep', label: '', separator: true },
-        { id: 'delete', label: 'Delete Entity...', onSelect: onDelete },
+        ...(createItems.length > 0
+          ? [{ id: 'sep-create', label: '', separator: true }, ...createItems]
+          : []),
+        ...(canModify
+          ? [
+              { id: 'sep', label: '', separator: true },
+              { id: 'delete', label: 'Delete Entity...', onSelect: onDelete },
+            ]
+          : []),
       ]}
     >
       <div
@@ -139,6 +185,11 @@ function EntityCard({
         data-selected={selected ? 'true' : undefined}
         data-multi-selected={multiSelected ? 'true' : undefined}
         className="org-ecol__card"
+        draggable={canModify}
+        onDragStart={(e) => {
+          e.dataTransfer.setData('application/x-organum-entity', entity.id);
+          e.dataTransfer.effectAllowed = 'move';
+        }}
         onClick={onSelect}
         onKeyDown={(e) => {
           if (e.key === 'Enter' || e.key === ' ') {
@@ -199,12 +250,18 @@ export function EntityColumn({
   selectedEntityId,
   onSelectEntity,
   onRequestAddDepartment,
+  maximized = false,
+  onToggleMaximize,
+  onReconcile,
 }: {
   tree: EntityTreeOut | undefined;
   departments: ReadonlyArray<DepartmentOut>;
   selectedEntityId: string | null;
   onSelectEntity: (entityId: string) => void;
   onRequestAddDepartment: (entityId: string) => void;
+  maximized?: boolean;
+  onToggleMaximize?: () => void;
+  onReconcile?: () => void;
 }) {
   const queryClient = useQueryClient();
   const toast = useToast();
@@ -215,8 +272,41 @@ export function EntityColumn({
   const canViewGraph = !isClientRole && hasPerm(auth?.permissions, 'views.graph');
   const currentFolder = useEntitiesStore((s) => s.currentFolder);
   const setCurrentFolder = useEntitiesStore((s) => s.setCurrentFolder);
-  const sortMode = useEntitiesStore((s) => s.sortMode);
-  const setSortMode = useEntitiesStore((s) => s.setSortMode);
+  const canManageEntities = !isClientRole && hasPerm(auth?.permissions, 'entity.manage');
+  const canCreateEntities = !isClientRole && hasPerm(auth?.permissions, 'entity.create');
+  const canModifyEntities = !isClientRole && hasPerm(auth?.permissions, 'entity.modify');
+  const [moving, setMoving] = useState<{ entity: EntityOut; folder: string } | null>(null);
+  const [dropTarget, setDropTarget] = useState<string | null>(null);
+  const { data: entityOptions } = useQuery({
+    queryKey: ['entity-options', activeProjectUuid],
+    queryFn: () => v04.entityOptions(activeProjectUuid ?? ''),
+    enabled: Boolean(activeProjectUuid && canCreateEntities),
+  });
+  /** Props that make a folder (or a breadcrumb) accept an entity dropped on it. */
+  const dropOn = (folder: string) =>
+    canModifyEntities
+      ? {
+          'data-drop': dropTarget === folder ? 'true' : undefined,
+          onDragOver: (e: DragEvent) => {
+            if (!e.dataTransfer.types.includes('application/x-organum-entity')) return;
+            e.preventDefault();
+            e.dataTransfer.dropEffect = 'move';
+            setDropTarget(folder);
+          },
+          onDragLeave: () => setDropTarget((cur) => (cur === folder ? null : cur)),
+          onDrop: (e: DragEvent) => {
+            const id = e.dataTransfer.getData('application/x-organum-entity');
+            setDropTarget(null);
+            const entity = tree?.entities?.find((x) => x.id === id);
+            if (!entity) return;
+            e.preventDefault();
+            const parent = entity.rel_path.includes('/')
+              ? entity.rel_path.slice(0, entity.rel_path.lastIndexOf('/'))
+              : '';
+            if (parent !== folder) setMoving({ entity, folder });
+          },
+        }
+      : {};
 
   const [search, setSearch] = useState('');
   const [filterType, setFilterType] = useState('');
@@ -248,12 +338,12 @@ export function EntityColumn({
   }, [linksGraph]);
 
   const availableTypes = useMemo(() => {
-    const set = new Set<string>(tree?.available_types ?? []);
+    const set = new Set<string>([...(tree?.available_types ?? []), ...(entityOptions?.types ?? [])]);
     for (const e of tree?.entities ?? []) {
       if (e.entity_type) set.add(e.entity_type);
     }
     return Array.from(set).sort();
-  }, [tree]);
+  }, [tree, entityOptions]);
 
   const availableTags = useMemo(() => {
     const set = new Set<string>(tree?.available_tags ?? []);
@@ -277,10 +367,7 @@ export function EntityColumn({
       }
       if (filterType && (e.entity_type ?? '') !== filterType) return false;
       if (filterDept && !e.departments?.some((d) => d.name === filterDept)) return false;
-      if (
-        filterTags.length > 0 &&
-        !filterTags.every((ft) => (e.tags ?? []).includes(ft))
-      ) {
+      if (filterTags.length > 0 && !filterTags.every((ft) => (e.tags ?? []).includes(ft))) {
         return false;
       }
       if (q) {
@@ -293,16 +380,7 @@ export function EntityColumn({
       return true;
     });
 
-    matchingEntities.sort((a, b) => {
-      if (sortMode === 'name_desc') return b.name.localeCompare(a.name);
-      if (sortMode === 'type_asc') {
-        return (a.entity_type ?? '~').localeCompare(b.entity_type ?? '~') || a.name.localeCompare(b.name);
-      }
-      if (sortMode === 'updated_desc') {
-        return String(b.updated_at ?? '').localeCompare(String(a.updated_at ?? ''));
-      }
-      return a.name.localeCompare(b.name);
-    });
+    matchingEntities.sort((a, b) => a.name.localeCompare(b.name));
 
     const folderItems: BrowseItem[] = [];
     if (!isFiltering) {
@@ -318,13 +396,26 @@ export function EntityColumn({
       ...folderItems,
       ...matchingEntities.map((e) => ({ kind: 'entity' as const, id: e.id, entity: e })),
     ];
-  }, [tree, search, filterType, filterDept, filterTags, currentFolder, sortMode]);
+  }, [tree, search, filterType, filterDept, filterTags, currentFolder]);
+
+  const caps = useAuthStore((s) => s.auth?.capabilities) ?? NO_CAPS;
+  const [access, setAccess] = useState<AccessTarget | null>(null);
+  const [sharing, setSharing] = useState<string | null>(null);
+  const { data: folderData } = useQuery({
+    queryKey: ['folders', activeProjectUuid],
+    queryFn: () => v04.folders(activeProjectUuid ?? ''),
+    enabled: Boolean(activeProjectUuid),
+  });
+  const folderRows = useMemo(
+    () => new Map((folderData ?? []).map((f) => [f.rel_path, f])),
+    [folderData],
+  );
 
   const scrollRef = useRef<HTMLDivElement>(null);
   const virtualizer = useVirtualizer({
     count: items.length,
     getScrollElement: () => scrollRef.current,
-    estimateSize: () => 74,
+    estimateSize: () => 88,
     overscan: 6,
     initialRect: { width: 260, height: 500 },
   });
@@ -338,8 +429,46 @@ export function EntityColumn({
     await queryClient.invalidateQueries({ queryKey: ['entities', activeProjectUuid] });
   };
 
-  const activeFilterCount =
-    (filterType ? 1 : 0) + (filterDept ? 1 : 0) + filterTags.length;
+  const activeFilterCount = (filterType ? 1 : 0) + (filterDept ? 1 : 0) + filterTags.length;
+
+  const createItems: MenuEntry[] = canCreateEntities
+    ? [
+        { id: 'new-entity', label: 'New Entity...', onSelect: () => setCreateEntityOpen(true) },
+        { id: 'new-folder', label: 'New Folder...', onSelect: () => setCreateFolderOpen(true) },
+      ]
+    : [];
+
+  const backgroundItems: MenuEntry[] = [
+    ...createItems,
+    ...(onToggleMaximize
+      ? [
+          { id: 'sep-view', label: '', separator: true },
+          {
+            id: 'maximize',
+            label: maximized ? 'Restore Entities Browser' : 'Maximize Entities Browser',
+            shortcut: 'Ctrl+E',
+            onSelect: onToggleMaximize,
+          },
+        ]
+      : []),
+    ...(currentFolder
+      ? [
+          {
+            id: 'reveal-folder',
+            label: 'Reveal Folder in File Manager',
+            onSelect: () => {
+              void apiClient.revealPath(currentFolder, activeProjectUuid);
+            },
+          },
+        ]
+      : []),
+    ...(onReconcile && canManageEntities
+      ? [
+          { id: 'sep-sync', label: '', separator: true },
+          { id: 'reconcile', label: 'Reconcile Project Disk & DB', onSelect: onReconcile },
+        ]
+      : []),
+  ];
 
   return (
     <div
@@ -360,13 +489,25 @@ export function EntityColumn({
       }}
     >
       <div className="org-ecol__toolbar">
-        <SearchField
-          aria-label="Filter entities"
-          placeholder="Search name, tag, type..."
-          value={search}
-          onChange={setSearch}
-        />
-        <Inline gap="1" className="org-ecol__actions">
+        <div className="org-ecol__searchrow">
+          <SearchField
+            aria-label="Filter entities"
+            placeholder="Search name, tag, type..."
+            value={search}
+            onChange={setSearch}
+            className="org-ecol__search"
+          />
+          {canCreateEntities && (
+            <Button
+              size="sm"
+              variant="icon"
+              aria-label="New entity"
+              title={`New entity in 01_Production${currentFolder ? `/${currentFolder}` : ''}`}
+              onClick={() => setCreateEntityOpen(true)}
+            >
+              <Icon name="plus" size="sm" />
+            </Button>
+          )}
           <Popover
             trigger={
               <Button size="sm" variant={activeFilterCount > 0 ? 'primary' : 'default'}>
@@ -442,27 +583,7 @@ export function EntityColumn({
               )}
             </Stack>
           </Popover>
-
-          <Select
-            ariaLabel="Sort entities"
-            value={sortMode}
-            onChange={(v) => setSortMode(v as EntitySortMode)}
-            options={SORT_OPTIONS}
-            filterable={false}
-          />
-
-          <Button size="sm" onClick={() => setCreateFolderOpen(true)} title="New grouping folder">
-            <Icon name="folder-plus" size="sm" /> Folder
-          </Button>
-          <Button
-            size="sm"
-            variant="primary"
-            onClick={() => setCreateEntityOpen(true)}
-            title="Create new entity"
-          >
-            <Icon name="plus" size="sm" /> Entity
-          </Button>
-        </Inline>
+        </div>
 
         <div className="org-ecol__crumbs" aria-label="Folder breadcrumbs">
           <Button
@@ -483,6 +604,7 @@ export function EntityColumn({
             type="button"
             className="org-ecol__crumb"
             data-active={!currentFolder ? 'true' : undefined}
+            {...dropOn('')}
             onClick={() => setCurrentFolder('')}
           >
             01_Production
@@ -496,6 +618,7 @@ export function EntityColumn({
                   type="button"
                   className="org-ecol__crumb"
                   data-active={i === breadcrumbs.length - 1 ? 'true' : undefined}
+                  {...dropOn(targetPath)}
                   onClick={() => setCurrentFolder(targetPath)}
                 >
                   {seg}
@@ -506,163 +629,209 @@ export function EntityColumn({
         </div>
       </div>
 
-      <div
-        ref={scrollRef}
-        role="listbox"
-        aria-label="Entities list"
-        tabIndex={0}
-        className="org-ecol__list"
-      >
-        {items.length === 0 ? (
-          <Stack padding="3" gap="1">
-            <Text size="sm" variant="muted">
-              No entities match the current folder or filter.
-            </Text>
-          </Stack>
-        ) : (
-          <div ref={innerRef} className="org-ecol__vinner">
-            {virtualizer.getVirtualItems().map((vRow) => {
-              const item = items[vRow.index];
-              if (!item) return null;
-              return (
-                <VirtualCardRow key={item.id} start={vRow.start}>
-                  {item.kind === 'folder' ? (
-                    <ContextMenu
-                      items={[
-                        {
-                          id: 'open',
-                          label: 'Open Folder',
-                          onSelect: () => setCurrentFolder(item.relPath),
-                        },
-                        {
-                          id: 'promote',
-                          label: 'Promote to Entity',
-                          onSelect: async () => {
-                            try {
-                              const ent = await apiClient.promoteFolder(
-                                item.relPath,
-                                activeProjectUuid,
-                              );
-                              await refreshTree();
-                              onSelectEntity(ent.id);
-                              toast.push('success', `Promoted '${ent.name}' to entity`);
-                            } catch (err) {
-                              toast.push(
-                                'danger',
-                                err instanceof Error ? err.message : 'Promote failed',
+      {access && activeProjectUuid && (
+        <AccessDialog
+          key={access.kind === 'folder' ? access.relPath : access.id}
+          project={activeProjectUuid}
+          target={access}
+          onClose={() => setAccess(null)}
+        />
+      )}
+      {sharing && <ShareDialog entityId={sharing} onClose={() => setSharing(null)} />}
+      <ContextMenu items={backgroundItems}>
+        <div
+          ref={scrollRef}
+          role="listbox"
+          aria-label="Entities list"
+          tabIndex={0}
+          className="org-ecol__list"
+        >
+          {items.length === 0 ? (
+            <div className="org-ecol__empty">
+              <Text size="sm" variant="muted">
+                No entities match the current folder or filter.
+              </Text>
+              {canManageEntities && (
+                <Text size="sm" variant="muted">
+                  Right-click to create an entity or folder.
+                </Text>
+              )}
+            </div>
+          ) : (
+            <div ref={innerRef} className="org-ecol__vinner">
+              {virtualizer.getVirtualItems().map((vRow) => {
+                const item = items[vRow.index];
+                if (!item) return null;
+                return (
+                  <VirtualCardRow key={item.id} start={vRow.start}>
+                    {item.kind === 'folder' ? (
+                      <ContextMenu
+                        items={[
+                          {
+                            id: 'open',
+                            label: 'Open Folder',
+                            onSelect: () => setCurrentFolder(item.relPath),
+                          },
+                          ...(caps.includes('folder.permissions')
+                            ? [
+                                {
+                                  id: 'access',
+                                  label: 'Folder settings…',
+                                  onSelect: () => setAccess({ kind: 'folder', relPath: item.relPath }),
+                                },
+                              ]
+                            : []),
+                          {
+                            id: 'promote',
+                            label: 'Promote to Entity',
+                            onSelect: async () => {
+                              try {
+                                const ent = await apiClient.promoteFolder(
+                                  item.relPath,
+                                  activeProjectUuid,
+                                );
+                                await refreshTree();
+                                onSelectEntity(ent.id);
+                                toast.push('success', `Promoted '${ent.name}' to entity`);
+                              } catch (err) {
+                                toast.push(
+                                  'danger',
+                                  err instanceof Error ? err.message : 'Promote failed',
+                                );
+                              }
+                            },
+                          },
+                          {
+                            id: 'reveal',
+                            label: 'Reveal in File Manager',
+                            onSelect: async () => {
+                              await apiClient.revealPath(item.relPath, activeProjectUuid);
+                            },
+                          },
+                          ...(createItems.length > 0
+                            ? [{ id: 'sep-create', label: '', separator: true }, ...createItems]
+                            : []),
+                        ]}
+                      >
+                        <FolderCard
+                          {...dropOn(item.relPath)}
+                          color={folderRows.get(item.relPath)?.color}
+                          onDoubleClick={() => setCurrentFolder(item.relPath)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') setCurrentFolder(item.relPath);
+                          }}
+                        >
+                          <FolderThumb project={activeProjectUuid} row={folderRows.get(item.relPath)} />
+                          <div className="org-ecol__body">
+                            <div className="org-ecol__title-row">
+                              <span className="org-ecol__title">
+                                {folderRows.get(item.relPath)?.display_name || item.name}
+                              </span>
+                              <Badge tone="neutral">
+                                {folderRows.get(item.relPath)?.visibility === 'restricted'
+                                  ? 'Restricted'
+                                  : 'Folder'}
+                              </Badge>
+                            </div>
+                            <Text size="sm" variant="muted">
+                              Double-click to open
+                            </Text>
+                          </div>
+                        </FolderCard>
+                      </ContextMenu>
+                    ) : (
+                      <EntityCard
+                        entity={item.entity}
+                        selected={item.entity.id === selectedEntityId}
+                        multiSelected={multiSelectedIds.includes(item.entity.id)}
+                        multiCount={
+                          multiSelectedIds.includes(item.entity.id) ? multiSelectedIds.length : 1
+                        }
+                        linkCount={linkCounts.get(item.entity.id) ?? 0}
+                        canLink={canLinkEntities}
+                        projectUuid={activeProjectUuid}
+                        onSelect={(e) => {
+                          const eid = item.entity.id;
+                          if (e.ctrlKey || e.metaKey) {
+                            setMultiSelectedIds((prev) =>
+                              prev.includes(eid) ? prev.filter((x) => x !== eid) : [...prev, eid],
+                            );
+                          } else if (e.shiftKey && selectedEntityId) {
+                            const entItems = items.filter(
+                              (it): it is Extract<BrowseItem, { kind: 'entity' }> =>
+                                it.kind === 'entity',
+                            );
+                            const iA = entItems.findIndex(
+                              (it) => it.entity.id === selectedEntityId,
+                            );
+                            const iB = entItems.findIndex((it) => it.entity.id === eid);
+                            if (iA >= 0 && iB >= 0) {
+                              const lo = Math.min(iA, iB);
+                              const hi = Math.max(iA, iB);
+                              setMultiSelectedIds(
+                                entItems.slice(lo, hi + 1).map((it) => it.entity.id),
                               );
                             }
-                          },
-                        },
-                        {
-                          id: 'reveal',
-                          label: 'Reveal in File Manager',
-                          onSelect: async () => {
-                            await apiClient.revealPath(item.relPath, activeProjectUuid);
-                          },
-                        },
-                      ]}
-                    >
-                      <div
-                        role="option"
-                        tabIndex={0}
-                        aria-selected={false}
-                        className="org-ecol__card org-ecol__card--folder"
-                        onDoubleClick={() => setCurrentFolder(item.relPath)}
-                        onKeyDown={(e) => {
-                          if (e.key === 'Enter') setCurrentFolder(item.relPath);
-                        }}
-                      >
-                        <div className="org-ecol__thumb">
-                          <Icon name="folder" size="lg" />
-                        </div>
-                        <div className="org-ecol__body">
-                          <div className="org-ecol__title-row">
-                            <span className="org-ecol__title">{item.name}</span>
-                            <Badge tone="neutral">Folder</Badge>
-                          </div>
-                          <Text size="sm" variant="muted">
-                            Double-click to open • Right-click to Promote
-                          </Text>
-                        </div>
-                      </div>
-                    </ContextMenu>
-                  ) : (
-                    <EntityCard
-                      entity={item.entity}
-                      selected={item.entity.id === selectedEntityId}
-                      multiSelected={multiSelectedIds.includes(item.entity.id)}
-                      multiCount={
-                        multiSelectedIds.includes(item.entity.id)
-                          ? multiSelectedIds.length
-                          : 1
-                      }
-                      linkCount={linkCounts.get(item.entity.id) ?? 0}
-                      canLink={canLinkEntities}
-                      projectUuid={activeProjectUuid}
-                      onSelect={(e) => {
-                        const eid = item.entity.id;
-                        if (e.ctrlKey || e.metaKey) {
-                          setMultiSelectedIds((prev) =>
-                            prev.includes(eid) ? prev.filter((x) => x !== eid) : [...prev, eid],
-                          );
-                        } else if (e.shiftKey && selectedEntityId) {
-                          const entItems = items.filter(
-                            (it): it is Extract<BrowseItem, { kind: 'entity' }> =>
-                              it.kind === 'entity',
-                          );
-                          const iA = entItems.findIndex((it) => it.entity.id === selectedEntityId);
-                          const iB = entItems.findIndex((it) => it.entity.id === eid);
-                          if (iA >= 0 && iB >= 0) {
-                            const lo = Math.min(iA, iB);
-                            const hi = Math.max(iA, iB);
-                            setMultiSelectedIds(
-                              entItems.slice(lo, hi + 1).map((it) => it.entity.id),
-                            );
+                          } else {
+                            setMultiSelectedIds([eid]);
                           }
-                        } else {
-                          setMultiSelectedIds([eid]);
+                          onSelectEntity(eid);
+                        }}
+                        onEdit={() => setEditingEntity(item.entity)}
+                        onAddDept={() => onRequestAddDepartment(item.entity.id)}
+                        onLinkTo={() => {
+                          const ids =
+                            multiSelectedIds.includes(item.entity.id) && multiSelectedIds.length > 0
+                              ? multiSelectedIds
+                              : [item.entity.id];
+                          const anchors = (tree?.entities ?? []).filter((e) => ids.includes(e.id));
+                          setBulkLinkState({ anchors, direction: 'used_in' });
+                        }}
+                        onLinkFrom={() => {
+                          const ids =
+                            multiSelectedIds.includes(item.entity.id) && multiSelectedIds.length > 0
+                              ? multiSelectedIds
+                              : [item.entity.id];
+                          const anchors = (tree?.entities ?? []).filter((e) => ids.includes(e.id));
+                          setBulkLinkState({ anchors, direction: 'uses' });
+                        }}
+                        onResetThumb={async () => {
+                          await apiClient.putEntityThumbnail(
+                            item.entity.id,
+                            { source: 'auto', file_id: null },
+                            activeProjectUuid,
+                          );
+                          await refreshTree();
+                        }}
+                        onReveal={async () => {
+                          await apiClient.revealPath(item.entity.rel_path, activeProjectUuid);
+                        }}
+                        onDelete={() => setDeletingEntity(item.entity)}
+                        onAccess={
+                          caps.includes('folder.permissions')
+                            ? () =>
+                                setAccess({
+                                  kind: 'entity',
+                                  id: item.entity.id,
+                                  name: item.entity.name,
+                                  document: (item.entity.entity_type ?? '').toLowerCase() === 'document',
+                                })
+                            : undefined
                         }
-                        onSelectEntity(eid);
-                      }}
-                      onEdit={() => setEditingEntity(item.entity)}
-                      onAddDept={() => onRequestAddDepartment(item.entity.id)}
-                      onLinkTo={() => {
-                        const ids =
-                          multiSelectedIds.includes(item.entity.id) && multiSelectedIds.length > 0
-                            ? multiSelectedIds
-                            : [item.entity.id];
-                        const anchors = (tree?.entities ?? []).filter((e) => ids.includes(e.id));
-                        setBulkLinkState({ anchors, direction: 'used_in' });
-                      }}
-                      onLinkFrom={() => {
-                        const ids =
-                          multiSelectedIds.includes(item.entity.id) && multiSelectedIds.length > 0
-                            ? multiSelectedIds
-                            : [item.entity.id];
-                        const anchors = (tree?.entities ?? []).filter((e) => ids.includes(e.id));
-                        setBulkLinkState({ anchors, direction: 'uses' });
-                      }}
-                      onResetThumb={async () => {
-                        await apiClient.putEntityThumbnail(
-                          item.entity.id,
-                          { source: 'auto', file_id: null },
-                          activeProjectUuid,
-                        );
-                        await refreshTree();
-                      }}
-                      onReveal={async () => {
-                        await apiClient.revealPath(item.entity.rel_path, activeProjectUuid);
-                      }}
-                      onDelete={() => setDeletingEntity(item.entity)}
-                    />
-                  )}
-                </VirtualCardRow>
-              );
-            })}
-          </div>
-        )}
-      </div>
+                        onShare={
+                          caps.includes('share.create') ? () => setSharing(item.entity.id) : undefined
+                        }
+                        createItems={createItems}
+                        canModify={canModifyEntities}
+                      />
+                    )}
+                  </VirtualCardRow>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      </ContextMenu>
 
       <CreateEntityDialog
         open={createEntityOpen}
@@ -671,6 +840,7 @@ export function EntityColumn({
         departments={departments}
         availableTypes={availableTypes}
         availableTags={availableTags}
+        presets={entityOptions?.presets}
         onCreate={async (payload) => {
           try {
             const created = await apiClient.createEntity(payload, activeProjectUuid);
@@ -747,6 +917,34 @@ export function EntityColumn({
         }}
       />
 
+      <ConfirmDialog
+        open={moving !== null}
+        onOpenChange={(o) => !o && setMoving(null)}
+        title="Move entity"
+        confirmLabel="Move"
+        danger={false}
+        onConfirm={async () => {
+          if (!moving) return;
+          try {
+            await apiClient.updateEntity(
+              moving.entity.id,
+              { parent_rel_path: moving.folder },
+              activeProjectUuid,
+            );
+            await refreshTree();
+            toast.push('success', `Moved '${moving.entity.name}' to 01_Production/${moving.folder}`);
+          } catch (err) {
+            toast.push('danger', err instanceof Error ? err.message : 'Move failed');
+          }
+        }}
+      >
+        <Text>
+          Move <strong>{moving?.entity.name}</strong> into{' '}
+          <strong>01_Production{moving?.folder ? `/${moving.folder}` : ''}</strong>? Its folder and
+          every file in it (departments, tasks, versions) move to the new path.
+        </Text>
+      </ConfirmDialog>
+
       <EntityLinkPickerDialog
         open={bulkLinkState !== null}
         onOpenChange={(o) => {
@@ -759,4 +957,3 @@ export function EntityColumn({
     </div>
   );
 }
-
