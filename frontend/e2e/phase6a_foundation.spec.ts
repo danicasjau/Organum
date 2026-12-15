@@ -24,7 +24,7 @@ test.describe('Phase 6A Foundation — Projects, Settings, Departments & PanelSw
     try {
       await loginAs(page, 'qa_admin', PASSWORD, { targetPath: '/entities' });
       await expect(page).toHaveURL(/\/entities/);
-      await expect(page.locator('[data-ui="brand-wordmark"]')).toBeVisible();
+      await expect(page.locator('.org-topbar .org-projectlink')).toBeVisible();
       await expect(page.getByRole('link', { name: 'ENTITIES', exact: true })).toBeVisible();
 
       // Demo project entity loaded by default on startup + default viewer loaded

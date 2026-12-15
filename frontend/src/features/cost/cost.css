@@ -178,17 +178,30 @@
 @layer components {
   /* Cost and Review links fill the workspace and scroll inside it. */
   .org-topbar-page {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-width: 0;
     height: 100%;
     overflow: auto;
     padding: var(--space-4);
   }
 
-  .org-cost-company {
+  /* Cost: the tabs in a column on the left, the selected tab beside them. */
+  .org-cost-shell > .org-sidenav {
+    flex: none;
+  }
+
+  .org-topbar-page:has(> .org-cost-shell) {
+    padding: 0;
+  }
+
+  .org-cost-studio {
     padding-top: var(--space-3);
     border-top: var(--border-w-strong) solid var(--zone-accent);
   }
 
-  .org-cost-company__title {
+  .org-cost-studio__title {
     margin: 0;
     color: var(--text);
     font-size: var(--font-size-lg);

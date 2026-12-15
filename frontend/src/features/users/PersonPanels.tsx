@@ -1,65 +1,14 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRef } from 'react';
-import {
-  Button,
-  Checkbox,
-  Panel,
-  SegmentedControl,
-  Select,
-  Text,
-  TextField,
-  useToast,
-} from '../../components/ui';
+import { Button, Panel, Select, Text, TextField, useToast } from '../../components/ui';
 import { apiClient } from '../../lib/api/client';
-import {
-  errorText,
-  v04,
-  type AccountRow,
-  type FloorRule,
-  type MemberRule,
-} from '../../lib/api/v04';
+import { errorText, v04, type AccountRow, type MemberRule } from '../../lib/api/v04';
 import { hasPerm, useAuthStore } from '../auth/authStore';
 import { ActivationPeriodsEditor } from '../people/ActivationPeriodsEditor';
 import { DepartmentMultiSelect } from '../people/DepartmentMultiSelect';
 import { WorkHoursEditor } from '../people/WorkHoursEditor';
-import { CAPS, RoleOverrideSelect } from '../project/MembersMatrix';
+import { OverrideList, RoleOverrideSelect } from './PermissionOverrides';
 import { useActiveProject } from '../project/projectMode';
-
-export const FLOOR_RULES: ReadonlyArray<[FloorRule, string]> = [
-  ['entity.create', 'Create entities'],
-  ['entity.modify', 'Modify entities'],
-  ['task.modify', 'Modify tasks'],
-];
-
-function FloorChoice({
-  label,
-  value,
-  disabled,
-  onChange,
-}: {
-  label: string;
-  value: MemberRule | undefined;
-  disabled: boolean;
-  onChange: (v: MemberRule | null) => void;
-}) {
-  return (
-    <>
-      <Text>{label}</Text>
-      <SegmentedControl
-        size="sm"
-        ariaLabel={label}
-        disabled={disabled}
-        value={value ?? 'role'}
-        onChange={(v) => onChange(v === 'role' ? null : (v as MemberRule))}
-        options={[
-          { value: 'role', label: 'By role and level', title: 'Role permission and minimum level' },
-          { value: 'allow', label: 'Allow' },
-          { value: 'deny', label: 'Deny' },
-        ]}
-      />
-    </>
-  );
-}
 
 /** What one person can do in the selected project. */
 export function PersonPermissions({ row }: { row: AccountRow }) {
@@ -68,7 +17,10 @@ export function PersonPermissions({ row }: { row: AccountRow }) {
   const card = useActiveProject();
   const member = row.projects.find((p) => p.project_uuid === card?.uuid);
   if (!card || !card.capabilities.includes('user.manage')) return null;
-  const put = async (role_override: string | null, extra_permissions: Record<string, MemberRule>) => {
+  const put = async (
+    role_override: string | null,
+    extra_permissions: Record<string, MemberRule>,
+  ) => {
     try {
       await v04.putMember(card.uuid, row.id, { role_override, extra_permissions });
     } catch (err) {
@@ -80,45 +32,22 @@ export function PersonPermissions({ row }: { row: AccountRow }) {
   return (
     <Panel title={`Permissions in ${card.title}`} collapsible>
       {member ? (
-        <div className="org-xform">
-          <Text>Role here</Text>
-          <RoleOverrideSelect
-            value={member.role_override}
-            disabled={!row.can_edit}
-            onChange={(role) => void put(role, member.extra_permissions)}
-          />
-          {FLOOR_RULES.map(([rule, label]) => (
-            <FloorChoice
-              key={rule}
-              label={label}
-              value={member.extra_permissions[rule]}
+        <>
+          <div className="org-xform">
+            <Text>Role here</Text>
+            <RoleOverrideSelect
+              value={member.role_override}
               disabled={!row.can_edit}
-              onChange={(choice) => {
-                const next = { ...member.extra_permissions };
-                if (choice) next[rule] = choice;
-                else delete next[rule];
-                void put(member.role_override, next);
-              }}
+              onChange={(role) => void put(role, member.extra_permissions)}
             />
-          ))}
-          <Text>Allowed</Text>
-          <div className="org-xpage__bar">
-            {CAPS.map((c) => (
-              <Checkbox
-                key={c}
-                label={c}
-                disabled={!row.can_edit}
-                checked={member.extra_permissions[c] !== 'deny'}
-                onChange={(on) => {
-                  const next = { ...member.extra_permissions };
-                  if (on) delete next[c];
-                  else next[c] = 'deny';
-                  void put(member.role_override, next);
-                }}
-              />
-            ))}
           </div>
-        </div>
+          <OverrideList
+            project={card.uuid}
+            overrides={member.extra_permissions}
+            disabled={!row.can_edit}
+            onChange={(next) => void put(member.role_override, next)}
+          />
+        </>
       ) : (
         <div className="org-xpage__bar">
           <Text variant="muted">Not a member of this project.</Text>
@@ -131,7 +60,7 @@ export function PersonPermissions({ row }: { row: AccountRow }) {
   );
 }
 
-/** Departments, company, working time and capacity of one person in the selected project. */
+/** Departments, studio, working time and capacity of one person in the selected project. */
 export function PersonWork({ row }: { row: AccountRow }) {
   const toast = useToast();
   const queryClient = useQueryClient();
@@ -149,9 +78,9 @@ export function PersonWork({ row }: { row: AccountRow }) {
     queryFn: () => apiClient.listDepartments(project),
     enabled,
   });
-  const { data: companies = [] } = useQuery({
-    queryKey: ['companies', project],
-    queryFn: () => apiClient.listCompanies(project),
+  const { data: studios = [] } = useQuery({
+    queryKey: ['linked-studios', project],
+    queryFn: () => apiClient.listStudios(project),
     enabled,
   });
   const user = users.find((u) => u.username === row.username);
@@ -168,7 +97,7 @@ export function PersonWork({ row }: { row: AccountRow }) {
   };
   return (
     <>
-      <Panel title="Departments and company" collapsible>
+      <Panel title="Departments and studio" collapsible>
         <div className="org-xform">
           <Text>Departments</Text>
           <DepartmentMultiSelect
@@ -178,17 +107,17 @@ export function PersonWork({ row }: { row: AccountRow }) {
             disabled={!canManage}
             onChange={(ids) => void run(() => apiClient.setUserDepartments(user.id, ids, project))}
           />
-          <Text>Company</Text>
+          <Text>Studio</Text>
           <Select
-            ariaLabel="User company"
+            ariaLabel="User studio"
             disabled={!canManage}
-            value={user.company_id ?? ''}
+            value={user.studio_id ?? ''}
             options={[
               { value: '', label: 'None' },
-              ...companies.map((c) => ({ value: c.id, label: `${c.name} (${c.short_code})` })),
+              ...studios.map((c) => ({ value: c.id, label: `${c.name} (${c.kind})` })),
             ]}
             onChange={(id) =>
-              void run(() => apiClient.updateUser(user.id, { company_id: id || null }, project))
+              void run(() => apiClient.updateUser(user.id, { studio_id: id || null }, project))
             }
           />
           <Text>Photo</Text>

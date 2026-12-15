@@ -378,7 +378,7 @@ async def dispatch_safely(app: Any, project_uuid: str, col: Collector, state: An
 
 
 async def cost_alerts(db: AsyncSession, registry: ProjectRegistry) -> None:
-    """Announce red/yellow changes of financing dates to people with access to that company."""
+    """Announce red/yellow changes of financing dates to people with access to that studio."""
     from app.core.security import AccountAuth
     from app.models.cost import CostDate, CostScope
     from app.models.identity import AccountSession

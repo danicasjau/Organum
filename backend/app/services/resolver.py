@@ -1,7 +1,8 @@
 """Pure permission resolution: no I/O, so every rule is unit-testable.
 
 Order: explicit deny > explicit allow > project role override > role default. Grants never exceed
-the role's level cap; Admin and Executive Producer bypass everything.
+the role's level cap; Admin and Executive Producer bypass everything. Who may edit whom follows
+the roles (see `can_edit_account`).
 """
 
 from __future__ import annotations
@@ -13,17 +14,30 @@ HIDDEN, VIEW, COMMENT, EDIT, ADMIN = range(5)
 LEVELS: dict[str, int] = {"view": VIEW, "comment": COMMENT, "edit": EDIT, "admin": ADMIN}
 SUPER_ROLES = frozenset({"admin", "executive_producer"})
 
-ROLE_POWER: dict[str, int] = {
-    "admin": 100,
-    "executive_producer": 95,
-    "producer": 80,
-    "director": 75,
-    "supervisor": 60,
-    "lead": 50,
-    "writer": 40,
-    "artist": 40,
-    "external": 20,
-    "client": 10,
+# Built-in roles, in the order lists show them. Admins add their own (identity.CustomRole).
+SYSTEM_ROLES: tuple[str, ...] = (
+    "admin",
+    "executive_producer",
+    "producer",
+    "director",
+    "supervisor",
+    "lead",
+    "writer",
+    "artist",
+    "external",
+    "client",
+)
+SYSTEM_ROLE_LABELS: dict[str, str] = {
+    "admin": "Admin",
+    "executive_producer": "Executive Producer",
+    "producer": "Producer",
+    "director": "Director",
+    "supervisor": "Supervisor",
+    "lead": "Lead",
+    "writer": "Guionista",
+    "artist": "Artist",
+    "external": "External",
+    "client": "Client",
 }
 
 CAPABILITIES: tuple[str, ...] = (
@@ -63,7 +77,6 @@ class Grant:
     resource_id: str
     effect: str
     level: int = VIEW
-    author_power: int = 0
 
 
 @dataclass(frozen=True)
@@ -115,19 +128,21 @@ def resolve(subject: Subject, chain: Sequence[Node], grants: Iterable[Grant], ca
         key = (node.resource_type, node.resource_id)
         here = [g for g in mine if (g.resource_type, g.resource_id) == key]
         if here:
-            # Two allows conflict: the rule set by the more powerful author wins.
-            top = max(g.author_power for g in here)
-            return min(cap, max(g.level for g in here if g.author_power == top))
+            # Two allows on the same item (role and person): the wider one wins.
+            return min(cap, max(g.level for g in here))
     return cap
 
 
-def can_edit_account(actor_power: int, target_power: int) -> bool:
-    return actor_power > target_power
-
-
-def can_grant(actor_role: str, actor_power: int, role: str, power: int) -> bool:
-    """Never grant a role above one's own, nor more power than one's own."""
-    if role in SUPER_ROLES and actor_role not in SUPER_ROLES:
+def can_edit_account(actor_id: str, actor_role: str, target_id: str, target_role: str) -> bool:
+    """Admins edit anyone, themselves included. Others never edit Admins or Executive Producers,
+    nor their own account (the caller still needs `user.manage`)."""
+    if actor_role == "admin":
+        return True
+    if actor_id == target_id:
         return False
-    own = ROLE_POWER.get(actor_role, 0)
-    return ROLE_POWER.get(role, 0) <= own and 0 <= power <= min(100, actor_power)
+    return target_role not in SUPER_ROLES
+
+
+def can_assign_role(actor_role: str, role: str) -> bool:
+    """Only an Admin gives the Admin or Executive Producer role."""
+    return role not in SUPER_ROLES or actor_role == "admin"

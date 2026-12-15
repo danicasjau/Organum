@@ -14,7 +14,7 @@ import {
 import { apiClient } from '../../lib/api/client';
 import './people.css';
 
-export type ActivationTargetKind = 'department' | 'company' | 'user';
+export type ActivationTargetKind = 'department' | 'studio' | 'user';
 
 /**
  * CR04 §6: "active on the project from … to …" periods for a department, studio or user.

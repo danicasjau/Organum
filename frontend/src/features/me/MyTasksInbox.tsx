@@ -12,7 +12,6 @@ import {
   Select,
   Spinner,
   Stack,
-  StatusChip,
   Text,
   TextField,
   useToast,
@@ -32,6 +31,7 @@ import { TaskTransitionDialog } from '../tasks/TaskTransitionDialog';
 import './MyTasksInbox.css';
 import { DepartmentTag } from '../departments/DepartmentTag';
 import { TaskUnreadDot } from '../reviews/TaskUnreadDot';
+import { StatusMenu } from '../tasks/statusChange';
 
 type CapacityFilter = 'all' | 'artist' | 'lead' | 'supervisor';
 
@@ -198,7 +198,7 @@ export function MyTasksInbox({
             feedbackAt={task.last_feedback_at}
             by={task.last_feedback_by}
           />
-          <StatusChip status={task.status} compact />
+          <StatusMenu task={task} />
           <PriorityMarker priority={task.priority ?? 'normal'} />
           <CapacityBadgeList capacities={caps} />
         </div>

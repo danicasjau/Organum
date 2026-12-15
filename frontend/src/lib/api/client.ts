@@ -40,9 +40,8 @@ export type AuthMeOut = components['schemas']['AuthMeOut'];
 export type UserOut = components['schemas']['UserOut'];
 export type UserCreateRequest = components['schemas']['UserCreateRequest'];
 export type UserUpdateRequest = components['schemas']['UserUpdateRequest'];
-export type CompanyOut = components['schemas']['CompanyOut'];
-export type CompanyCreateRequest = components['schemas']['CompanyCreateRequest'];
-export type CompanyUpdateRequest = components['schemas']['CompanyUpdateRequest'];
+/** A global studio linked to the project, with the project's departments for it. */
+export type LinkedStudioOut = components['schemas']['StudioOut'];
 export type RoleOut = components['schemas']['RoleOut'];
 export type CapacityPermissionsOut = components['schemas']['CapacityPermissionsOut'];
 export type ProjectSettingsOut = components['schemas']['ProjectSettingsOut'];
@@ -53,6 +52,7 @@ export type TaskAssignmentItemIn = components['schemas']['TaskAssignmentItemIn']
 export type TaskListItemOut = components['schemas']['TaskListItemOut'];
 export type TaskListOut = components['schemas']['TaskListOut'];
 export type TaskDetailOut = components['schemas']['TaskDetailOut'];
+export type TransitionImpactOut = components['schemas']['TransitionImpactOut'];
 export type TaskCreateFullRequest = components['schemas']['TaskCreateFullRequest'];
 export type TaskPatchRequest = components['schemas']['TaskPatchRequest'];
 export type TaskTransitionRequest = components['schemas']['TaskTransitionRequest'];
@@ -113,8 +113,8 @@ export type WorkException = components['schemas']['WorkException'];
 export type ActivationPeriodOut = components['schemas']['ActivationPeriodOut'];
 export type ActivationPeriodIn = components['schemas']['ActivationPeriodIn'];
 export type ActivationPeriodUpdate = components['schemas']['ActivationPeriodUpdate'];
-export type CompanyCommentOut = components['schemas']['CompanyCommentOut'];
-export type CompanyMembersOut = components['schemas']['CompanyMembersOut'];
+export type StudioCommentOut = components['schemas']['StudioCommentOut'];
+export type StudioMembersOut = components['schemas']['StudioMembersOut'];
 export type ScheduleWarningOut = components['schemas']['ScheduleWarningOut'];
 export type ConfoColumnOut = components['schemas']['ConfoColumnOut'];
 export type ConfoColumnCreate = components['schemas']['ConfoColumnCreate'];
@@ -153,7 +153,7 @@ export interface TaskListQuery {
   entity_id?: string;
   entity_path_prefix?: string;
   tag?: string;
-  company_id?: string;
+  studio_id?: string;
   user_id?: string;
   role_name?: string;
   my_capacity?: 'artist' | 'lead' | 'supervisor';
@@ -281,12 +281,25 @@ export function registerNotifyAsker(fn: () => Promise<NotifyScope | null>): () =
   };
 }
 
-/** Ask the editor who to notify. Closing the dialog cancels the change. */
-async function notifyHeaders(needed: boolean): Promise<Record<string, string>> {
-  if (!needed || !notifyAsker) return {};
+/**
+ * Ask the editor who to notify, once. Closing the dialog cancels the change.
+ * Returns undefined when nothing needs asking (no change that notifies, or no dialog mounted).
+ */
+export async function askNotify(needed = true): Promise<NotifyScope | undefined> {
+  if (!needed || !notifyAsker) return undefined;
   const scope = await notifyAsker();
   if (scope === null) throw new Error('Change cancelled');
-  return { 'X-Notify': scope };
+  return scope;
+}
+
+/** A scope chosen earlier (one question for several requests) is reused instead of asking again. */
+async function notifyHeaders(
+  needed: boolean,
+  chosen?: NotifyScope,
+): Promise<Record<string, string>> {
+  if (chosen) return { 'X-Notify': chosen };
+  const scope = await askNotify(needed);
+  return scope ? { 'X-Notify': scope } : {};
 }
 
 const hasDates = (p: object) => 'ideal_start_date' in p || 'ideal_finish_date' in p;
@@ -384,7 +397,7 @@ export const apiClient = {
       body: JSON.stringify(payload),
     }),
 
-  // Users & Companies
+  // Users & Studios
   listUsers: (projectUuid?: string | null) =>
     apiFetch<UserOut[]>(`${getProjBase(projectUuid)}/users`),
   createUser: (payload: UserCreateRequest, projectUuid?: string | null) =>
@@ -421,24 +434,6 @@ export const apiClient = {
   },
   userAvatarUrl: (userId: string, projectUuid?: string | null) =>
     `${getProjBase(projectUuid)}/users/${userId}/avatar`,
-
-  uploadCompanyLogo: (companyId: string, file: File, projectUuid?: string | null) => {
-    const fd = new FormData();
-    fd.append('file', file);
-    return apiFetch<CompanyOut>(`${getProjBase(projectUuid)}/companies/${companyId}/logo`, {
-      method: 'POST',
-      body: fd,
-    });
-  },
-  deleteCompanyLogo: (companyId: string, projectUuid?: string | null) =>
-    apiFetch<CompanyOut>(`${getProjBase(projectUuid)}/companies/${companyId}/logo`, {
-      method: 'DELETE',
-    }),
-  /** Logo URL with a cache-buster tied to the stored file (null when there is no logo). */
-  companyLogoUrl: (company: Pick<CompanyOut, 'id' | 'logo_file' | 'updated_at'>, projectUuid?: string | null) =>
-    company.logo_file
-      ? `${getProjBase(projectUuid)}/companies/${company.id}/logo?v=${encodeURIComponent(company.updated_at)}`
-      : null,
 
   // ---- Downloads (Content-Disposition: attachment → browser download panel)
   fileDownloadUrl: (fileId: string, projectUuid?: string | null) =>
@@ -491,32 +486,24 @@ export const apiClient = {
     return res.blob();
   },
 
-  listCompanies: (projectUuid?: string | null) =>
-    apiFetch<CompanyOut[]>(`${getProjBase(projectUuid)}/companies`),
-  createCompany: (payload: CompanyCreateRequest, projectUuid?: string | null) =>
-    apiFetch<CompanyOut>(`${getProjBase(projectUuid)}/companies`, {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    }),
-  updateCompany: (
-    companyId: string,
-    payload: CompanyUpdateRequest,
-    projectUuid?: string | null,
-  ) =>
-    apiFetch<CompanyOut>(`${getProjBase(projectUuid)}/companies/${companyId}`, {
-      method: 'PATCH',
-      body: JSON.stringify(payload),
-    }),
-  deleteCompany: (companyId: string, projectUuid?: string | null) =>
-    apiFetch<void>(`${getProjBase(projectUuid)}/companies/${companyId}`, {
-      method: 'DELETE',
-    }),
-  setCompanyDepartments: (
-    companyId: string,
+  listStudios: (projectUuid?: string | null) =>
+    apiFetch<LinkedStudioOut[]>(`${getProjBase(projectUuid)}/studios`),
+  /** Link an existing global studio to the project (studios are created in the Studios menu). */
+  linkStudio: (studioId: string, projectUuid?: string | null) =>
+    apiFetch<LinkedStudioOut[]>(`${getProjBase(projectUuid)}/studios/${studioId}`, { method: 'PUT' }),
+  unlinkStudio: (studioId: string, projectUuid?: string | null) =>
+    apiFetch<void>(`${getProjBase(projectUuid)}/studios/${studioId}`, { method: 'DELETE' }),
+  /** Logo of a studio (global), with a cache-buster; null when it has none. */
+  studioLogoUrl: (studio: Pick<LinkedStudioOut, 'id' | 'has_logo' | 'logo_version'>) =>
+    studio.has_logo
+      ? `/api/v1/directory/studios/${studio.id}/logo?v=${encodeURIComponent(studio.logo_version ?? '')}`
+      : null,
+  setStudioDepartments: (
+    studioId: string,
     departmentIds: string[],
     projectUuid?: string | null,
   ) =>
-    apiFetch<CompanyOut>(`${getProjBase(projectUuid)}/companies/${companyId}/departments`, {
+    apiFetch<LinkedStudioOut>(`${getProjBase(projectUuid)}/studios/${studioId}/departments`, {
       method: 'PUT',
       body: JSON.stringify({ department_ids: departmentIds }),
     }),
@@ -524,30 +511,9 @@ export const apiClient = {
   // Roles, Capacities, Project Settings, Audit, Task Assignments & Client Shares
   listRoles: (projectUuid?: string | null) =>
     apiFetch<RoleOut[]>(`${getProjBase(projectUuid)}/roles`),
-  createRole: (
-    payload: { name: string; label: string; rank?: number },
-    projectUuid?: string | null,
-  ) =>
-    apiFetch<RoleOut>(`${getProjBase(projectUuid)}/roles`, {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    }),
-  updateRole: (
-    roleId: string,
-    payload: { label?: string; rank?: number },
-    projectUuid?: string | null,
-  ) =>
-    apiFetch<RoleOut>(`${getProjBase(projectUuid)}/roles/${roleId}`, {
-      method: 'PATCH',
-      body: JSON.stringify(payload),
-    }),
-  deleteRole: (roleId: string, projectUuid?: string | null) =>
-    apiFetch<void>(`${getProjBase(projectUuid)}/roles/${roleId}`, {
-      method: 'DELETE',
-    }),
   putRolePermissions: (
     roleId: string,
-    permissions: Record<string, 'all' | 'company' | 'mine' | 'shared' | 'none'>,
+    permissions: Record<string, 'all' | 'studio' | 'mine' | 'shared' | 'none'>,
     projectUuid?: string | null,
   ) =>
     apiFetch<RoleOut>(`${getProjBase(projectUuid)}/roles/${roleId}/permissions`, {
@@ -670,10 +636,11 @@ export const apiClient = {
     taskId: string,
     assignments: TaskAssignmentItemIn[],
     projectUuid?: string | null,
+    notify?: NotifyScope,
   ) =>
     apiFetch<TaskAssignmentOut[]>(`${getProjBase(projectUuid)}/tasks/${taskId}/assignments`, {
       method: 'PUT',
-      headers: await notifyHeaders(true),
+      headers: await notifyHeaders(true, notify),
       body: JSON.stringify({ assignments }),
     }),
   putTaskShares: (
@@ -684,13 +651,13 @@ export const apiClient = {
     apiFetch<string[]>(`${getProjBase(projectUuid)}/tasks/${taskId}/shares`, {
       method: 'PUT',
       body: JSON.stringify(
-        Array.isArray(payload) ? { company_ids: payload } : payload,
+        Array.isArray(payload) ? { studio_ids: payload } : payload,
       ),
     }),
-  putVersionShares: (versionId: string, companyIds: string[], projectUuid?: string | null) =>
+  putVersionShares: (versionId: string, studioIds: string[], projectUuid?: string | null) =>
     apiFetch<string[]>(`${getProjBase(projectUuid)}/versions/${versionId}/shares`, {
       method: 'PUT',
-      body: JSON.stringify({ company_ids: companyIds }),
+      body: JSON.stringify({ studio_ids: studioIds }),
     }),
 
   // Phase 7B/7C Tasks, Workflow, Comments, Reviews, TimeLogs, Bulk, MyTasks & Entity Links
@@ -710,12 +677,22 @@ export const apiClient = {
     }),
   getTask: (taskId: string, projectUuid?: string | null) =>
     apiFetch<TaskDetailOut | ClientTaskDetailOut>(`${getProjBase(projectUuid)}/tasks/${taskId}`),
-  patchTask: async (taskId: string, payload: TaskPatchRequest, projectUuid?: string | null) =>
+  patchTask: async (
+    taskId: string,
+    payload: TaskPatchRequest,
+    projectUuid?: string | null,
+    notify?: NotifyScope,
+  ) =>
     apiFetch<TaskDetailOut>(`${getProjBase(projectUuid)}/tasks/${taskId}`, {
       method: 'PATCH',
-      headers: await notifyHeaders(hasDates(payload)),
+      headers: await notifyHeaders(hasDates(payload), notify),
       body: JSON.stringify(payload),
     }),
+  /** Dependent tasks a move would leave with an unmet dependency (to warn first). */
+  transitionImpact: (taskId: string, to: string, projectUuid?: string | null) =>
+    apiFetch<TransitionImpactOut[]>(
+      `${getProjBase(projectUuid)}/tasks/${taskId}/transition-impact?to=${encodeURIComponent(to)}`,
+    ),
   transitionTask: (
     taskId: string,
     payload: TaskTransitionRequest,
@@ -884,22 +861,22 @@ export const apiClient = {
     apiFetch<ScheduleWarningOut[]>(
       `${getProjBase(projectUuid)}/schedule/warnings${taskId ? `?task_id=${taskId}` : ''}`,
     ),
-  listCompanyComments: (companyId: string, projectUuid?: string | null) =>
-    apiFetch<CompanyCommentOut[]>(`${getProjBase(projectUuid)}/companies/${companyId}/comments`),
-  addCompanyComment: (companyId: string, body: string, projectUuid?: string | null) =>
-    apiFetch<CompanyCommentOut>(`${getProjBase(projectUuid)}/companies/${companyId}/comments`, {
+  listStudioComments: (studioId: string, projectUuid?: string | null) =>
+    apiFetch<StudioCommentOut[]>(`${getProjBase(projectUuid)}/studios/${studioId}/comments`),
+  addStudioComment: (studioId: string, body: string, projectUuid?: string | null) =>
+    apiFetch<StudioCommentOut>(`${getProjBase(projectUuid)}/studios/${studioId}/comments`, {
       method: 'POST',
       body: JSON.stringify({ body }),
     }),
-  deleteCompanyComment: (companyId: string, commentId: string, projectUuid?: string | null) =>
+  deleteStudioComment: (studioId: string, commentId: string, projectUuid?: string | null) =>
     apiFetch<void>(
-      `${getProjBase(projectUuid)}/companies/${companyId}/comments/${commentId}`,
+      `${getProjBase(projectUuid)}/studios/${studioId}/comments/${commentId}`,
       { method: 'DELETE' },
     ),
-  getCompanyMembers: (companyId: string, projectUuid?: string | null) =>
-    apiFetch<CompanyMembersOut>(`${getProjBase(projectUuid)}/companies/${companyId}/members`),
-  putCompanyMembers: (companyId: string, userIds: string[], projectUuid?: string | null) =>
-    apiFetch<CompanyMembersOut>(`${getProjBase(projectUuid)}/companies/${companyId}/members`, {
+  getStudioMembers: (studioId: string, projectUuid?: string | null) =>
+    apiFetch<StudioMembersOut>(`${getProjBase(projectUuid)}/studios/${studioId}/members`),
+  putStudioMembers: (studioId: string, userIds: string[], projectUuid?: string | null) =>
+    apiFetch<StudioMembersOut>(`${getProjBase(projectUuid)}/studios/${studioId}/members`, {
       method: 'PUT',
       body: JSON.stringify({ user_ids: userIds }),
     }),
@@ -1013,7 +990,7 @@ export const apiClient = {
       date_from?: string;
       date_to?: string;
       department_id?: string;
-      company_id?: string;
+      studio_id?: string;
     },
     projectUuid?: string | null,
   ) => {
@@ -1021,7 +998,7 @@ export const apiClient = {
     if (query?.date_from) params.set('date_from', query.date_from);
     if (query?.date_to) params.set('date_to', query.date_to);
     if (query?.department_id) params.set('department_id', query.department_id);
-    if (query?.company_id) params.set('company_id', query.company_id);
+    if (query?.studio_id) params.set('studio_id', query.studio_id);
     const qs = params.toString() ? `?${params.toString()}` : '';
     return apiFetch<WorkloadResponse>(`${getProjBase(projectUuid)}/workload${qs}`);
   },

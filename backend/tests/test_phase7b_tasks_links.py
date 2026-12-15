@@ -24,6 +24,7 @@ from tests.conftest import (
     attach_csrf_hook,
     create_first_admin,
     login_client,
+    post_studio,
     strong_password,
 )
 
@@ -47,7 +48,7 @@ async def _setup_phase7b_project(
     AsyncClient,
     dict[str, dict[str, str]],
 ]:
-    """Bootstrap project, seed companies/users/entities for Phase 7B tests."""
+    """Bootstrap project, seed studios/users/entities for Phase 7B tests."""
     reset_lockouts()
     app_db = tmp_path / "app.db"
     proj_root = tmp_path / "proj_7b"
@@ -80,29 +81,32 @@ async def _setup_phase7b_project(
     depts_by_name = {d["name"]: d["id"] for d in depts_list}
 
     c_int = (
-        await admin.post(
-            f"/api/v1/projects/{proj_uuid}/companies",
+        await post_studio(
+            admin,
+            f"/api/v1/projects/{proj_uuid}/studios",
             json={"name": "Studio Main", "short_code": "MAIN", "kind": "internal"},
         )
     ).json()
     c_cli = (
-        await admin.post(
-            f"/api/v1/projects/{proj_uuid}/companies",
+        await post_studio(
+            admin,
+            f"/api/v1/projects/{proj_uuid}/studios",
             json={"name": "Client Co", "short_code": "CLI", "kind": "external"},
         )
     ).json()
     c_ext = (
-        await admin.post(
-            f"/api/v1/projects/{proj_uuid}/companies",
+        await post_studio(
+            admin,
+            f"/api/v1/projects/{proj_uuid}/studios",
             json={"name": "Vendor Co", "short_code": "VND", "kind": "external"},
         )
     ).json()
     await admin.put(
-        f"/api/v1/projects/{proj_uuid}/companies/{c_int['id']}/departments",
+        f"/api/v1/projects/{proj_uuid}/studios/{c_int['id']}/departments",
         json={"department_ids": list(depts_by_name.values())},
     )
     await admin.put(
-        f"/api/v1/projects/{proj_uuid}/companies/{c_ext['id']}/departments",
+        f"/api/v1/projects/{proj_uuid}/studios/{c_ext['id']}/departments",
         json={"department_ids": [depts_by_name["Lookdev"]]},
     )
 
@@ -124,7 +128,7 @@ async def _setup_phase7b_project(
                 "email": f"{uname}@test.local",
                 "password": USER_PW,
                 "role_id": roles_by_name[rname],
-                "company_id": cid,
+                "studio_id": cid,
                 "must_change_password": False,
             },
         )
@@ -134,7 +138,7 @@ async def _setup_phase7b_project(
     meta_info: dict[str, dict[str, str]] = {
         "roles": roles_by_name,
         "depts": depts_by_name,
-        "companies": {"int": c_int["id"], "cli": c_cli["id"], "ext": c_ext["id"]},
+        "studios": {"int": c_int["id"], "cli": c_cli["id"], "ext": c_ext["id"]},
         "users": users_created,
     }
     return app, proj_uuid, proj_root, admin, meta_info
@@ -163,7 +167,6 @@ async def test_phase7b_workflow_dependencies_comments_and_client_isolation(tmp_p
                 "needs_client_review": False,
                 "default_priority": "high",
                 "default_bid_hours": 16.0,
-                "default_complexity": 3,
             },
         )
         assert dt_res.status_code == 201
@@ -234,7 +237,7 @@ async def test_phase7b_workflow_dependencies_comments_and_client_isolation(tmp_p
         )
         await admin.put(
             f"/api/v1/projects/{proj_uuid}/tasks/{light_task['id']}/shares",
-            json={"company_ids": [meta["companies"]["cli"]]},
+            json={"studio_ids": [meta["studios"]["cli"]]},
         )
 
         # Director capacity isolation test: cannot edit sculpt_task, CAN edit light_task (SUP)
@@ -503,7 +506,7 @@ async def test_phase7b_workflow_dependencies_comments_and_client_isolation(tmp_p
                 "dry_run": False,
                 "rows": [
                     {"task_id": pass2_id, "priority": "stopper"},
-                    {"task_id": sculpt_task["id"], "status": "WTG"},  # illegal transition!
+                    {"task_id": sculpt_task["id"], "status": "NOPE"},  # unknown status!
                 ],
             },
         )

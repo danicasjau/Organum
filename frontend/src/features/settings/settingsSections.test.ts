@@ -25,6 +25,7 @@ describe('combined settings', () => {
       expect(shown).not.toContain(id);
     }
     expect(shown).toContain('appearance');
+    expect(shown).toContain('credits');
   });
   it('cost and review links left Settings for the topbar', () => {
     expect(ids({ ...artist, isSuper: true })).not.toContain('cost');
@@ -34,7 +35,10 @@ describe('combined settings', () => {
     );
     expect(settingsSectionMovedTo('share', '')).toBe('/share');
     expect(settingsSectionMovedTo('accounts', '')).toBeNull();
-    expect(ids({ ...artist, isClient: true, capabilities: ['share.create'] })).toEqual(['appearance']);
+    expect(ids({ ...artist, isClient: true, capabilities: ['share.create'] })).toEqual([
+      'appearance',
+      'credits',
+    ]);
   });
   it('the raw database is for Admin only, even for an Executive Producer', () => {
     const ep = { ...artist, isSuper: true, permissions: { 'admin.db': 'all' } };
@@ -58,7 +62,7 @@ describe('combined settings', () => {
     const panelOf = (id: string) =>
       SETTINGS_PANELS.find((p) => p.sections.some((s) => s.id === id))?.id;
     for (const id of ['members', 'roles', 'capabilities', 'time']) expect(panelOf(id)).toBe('users');
-    for (const id of ['studios', 'project_studios']) expect(panelOf(id)).toBe(panelOf('companies'));
+    for (const id of ['studios', 'project_studios']) expect(panelOf(id)).toBe(panelOf('linked_studios'));
     const all = SETTINGS_PANELS.flatMap((p) => p.sections.map((s) => s.id));
     expect(new Set(all).size).toBe(all.length);
     expect(visiblePanels(artist).every((p) => p.sections.length > 0)).toBe(true);

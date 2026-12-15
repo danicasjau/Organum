@@ -14,14 +14,14 @@ import { useCssVarRef } from '../../components/ui/_internal/useCssVar';
 import type { MilestoneLike } from './scheduleModel';
 import './schedule.css';
 
-export type MilestoneTargetKind = 'none' | 'department' | 'user' | 'entity' | 'task' | 'company';
+export type MilestoneTargetKind = 'none' | 'department' | 'user' | 'entity' | 'task' | 'studio';
 
 export interface MilestoneTargets {
   department: SelectOption[];
   user: SelectOption[];
   entity: SelectOption[];
   task: SelectOption[];
-  company: SelectOption[];
+  studio: SelectOption[];
 }
 
 const TARGET_KINDS: ReadonlyArray<{ value: MilestoneTargetKind; label: string }> = [
@@ -30,7 +30,7 @@ const TARGET_KINDS: ReadonlyArray<{ value: MilestoneTargetKind; label: string }>
   { value: 'user', label: 'User' },
   { value: 'entity', label: 'Entity' },
   { value: 'task', label: 'Task' },
-  { value: 'company', label: 'Studio / company' },
+  { value: 'studio', label: 'Studio / studio' },
 ];
 
 export interface MilestoneDraftValues {

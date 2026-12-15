@@ -113,7 +113,6 @@ async def create_task_unified(
     needs_sup_review: bool | None = None,
     needs_client_review: bool | None = None,
     bid_hours: float | None = None,
-    complexity_rating: int | None = None,
     ideal_start_date: date | None = None,
     ideal_finish_date: date | None = None,
     has_unmet_dependencies: bool = False,
@@ -194,13 +193,6 @@ async def create_task_unified(
         if bid_hours is not None
         else (default_task.default_bid_hours if default_task else None)
     )
-    eff_comp = (
-        complexity_rating
-        if complexity_rating is not None
-        else (default_task.default_complexity if default_task else None)
-    )
-    if eff_comp is not None and not (1 <= eff_comp <= 5):
-        raise AppError("validation_error", "complexity_rating must be between 1 and 5", 400)
 
     initial_status = "WTG" if has_unmet_dependencies else "RDY"
     task = Task(
@@ -219,7 +211,6 @@ async def create_task_unified(
         needs_lead_review=eff_lead,
         needs_sup_review=eff_sup,
         needs_client_review=eff_client,
-        complexity_rating=eff_comp,
         ideal_start_date=ideal_start_date,
         ideal_finish_date=ideal_finish_date,
         bid_hours=eff_bid,
@@ -495,6 +486,41 @@ async def reevaluate_downstream_wtg(db: AsyncSession, upstream_task_id: UUID) ->
     return await reevaluate_wtg_for_tasks(db, down_ids)
 
 
+async def downstream_impact(
+    db: AsyncSession, task: Task, target_status: str
+) -> list[tuple[Task, str]]:
+    """Tasks whose dependency on `task` is met now and would not be after moving it to
+    target_status: (task, "blocked") for one not started yet, (task, "conflict") for one already
+    under way. Their status is not changed: they show as blocked / in dependency conflict."""
+    deps = (
+        (await db.execute(select(TaskDependency).where(TaskDependency.upstream_task_id == task.id)))
+        .scalars()
+        .all()
+    )
+    has_version = task.latest_version_id is not None
+    broken = [
+        d
+        for d in deps
+        if is_dependency_satisfied(task.status, has_version, d.threshold)
+        and not is_dependency_satisfied(target_status, has_version, d.threshold)
+    ]
+    if not broken:
+        return []
+    downs = {
+        t.id: t
+        for t in (
+            await db.execute(select(Task).where(Task.id.in_({d.task_id for d in broken})))
+        ).scalars()
+    }
+    out: list[tuple[Task, str]] = []
+    for t in sorted(downs.values(), key=lambda x: x.task_code or ""):
+        if t.status == "RDY":
+            out.append((t, "blocked"))
+        elif t.status != "WTG":
+            out.append((t, "conflict"))
+    return out
+
+
 async def compute_blocked_upstream_map(db: AsyncSession, task_ids: list[UUID]) -> dict[UUID, bool]:
     """Compute whether each task has at least one currently unmet upstream dependency."""
     result = {tid: False for tid in task_ids}
@@ -712,17 +738,17 @@ async def execute_task_transition(
             task.approved_version_id = chosen_ver_id
 
     if res.auto_share_client and chosen_ver_id is not None:
-        share_companies = list(
-            (await db.execute(select(TaskShare.company_id).where(TaskShare.task_id == task.id)))
+        share_studios = list(
+            (await db.execute(select(TaskShare.studio_id).where(TaskShare.task_id == task.id)))
             .scalars()
             .all()
         )
-        for comp_id in share_companies:
+        for studio_id in share_studios:
             existing_vs = (
                 await db.execute(
                     select(VersionShare).where(
                         VersionShare.version_id == chosen_ver_id,
-                        VersionShare.company_id == comp_id,
+                        VersionShare.studio_id == studio_id,
                     )
                 )
             ).scalar_one_or_none()
@@ -730,7 +756,7 @@ async def execute_task_transition(
                 db.add(
                     VersionShare(
                         version_id=chosen_ver_id,
-                        company_id=comp_id,
+                        studio_id=studio_id,
                         shared_by=auth.user.id,
                     )
                 )

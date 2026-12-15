@@ -188,7 +188,7 @@ describe('milestone lateness', () => {
     expect(lateTaskIds({ ...m, target_kind: 'entity', target_id: 'e2' }, tasks)).toEqual([]);
     expect(lateTaskIds({ ...m, target_kind: 'user', target_id: 'u1' }, tasks)).toEqual(['t1']);
     expect(
-      lateTaskIds({ ...m, target_kind: 'company', target_id: 'c1' }, tasks, new Map([['u1', 'c1']])),
+      lateTaskIds({ ...m, target_kind: 'studio', target_id: 'c1' }, tasks, new Map([['u1', 'c1']])),
     ).toEqual(['t1']);
     expect(lateTaskIds({ ...m, target_kind: 'task', target_id: 't2' }, tasks)).toEqual([]);
   });

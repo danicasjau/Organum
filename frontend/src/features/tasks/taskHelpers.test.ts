@@ -55,7 +55,6 @@ describe('taskHelpers', () => {
       project_uuid: 'p1',
       project_status: 'active',
       account_id: 'acc',
-      power: 50,
       is_super: false,
       capabilities: [],
       user: {

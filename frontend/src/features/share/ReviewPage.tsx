@@ -15,107 +15,23 @@ import {
   Topbar,
 } from '../../components/ui';
 import { ApiHttpError } from '../../lib/api/client';
-import { errorText, v04, type GuestView, type ShareItem } from '../../lib/api/v04';
+import {
+  errorText,
+  v04,
+  type GuestView,
+  type ReviewStroke,
+  type ShareComment,
+} from '../../lib/api/v04';
+import {
+  canDrawOn,
+  PenBar,
+  REVIEW_PEN_COLORS,
+  ReviewCommentCard,
+  ReviewMedia,
+} from './ReviewMedia';
 import '../auth/AuthPages.css';
 import '../project/project.css';
 import './review.css';
-
-function PdfPage({ url, onPage }: { url: string; onPage: (n: number) => void }) {
-  const canvas = useRef<HTMLCanvasElement>(null);
-  const [page, setPage] = useState(1);
-  const [count, setCount] = useState(0);
-  const [error, setError] = useState<string | null>(null);
-  useEffect(() => {
-    let stale = false;
-    let cleanup: (() => void) | undefined;
-    void (async () => {
-      try {
-        const pdfjs = await import('pdfjs-dist');
-        pdfjs.GlobalWorkerOptions.workerSrc = new URL(
-          'pdfjs-dist/build/pdf.worker.min.mjs',
-          import.meta.url,
-        ).toString();
-        const doc = await pdfjs.getDocument({ url, withCredentials: true }).promise;
-        cleanup = () => void doc.destroy();
-        if (stale) return cleanup();
-        setCount(doc.numPages);
-        const p = await doc.getPage(page);
-        const viewport = p.getViewport({ scale: 1.4 });
-        const el = canvas.current;
-        const ctx = el?.getContext('2d');
-        if (!el || !ctx || stale) return;
-        el.width = viewport.width;
-        el.height = viewport.height;
-        await p.render({ canvasContext: ctx, canvas: el, viewport }).promise;
-      } catch (e) {
-        if (!stale) setError(errorText(e));
-      }
-    })();
-    onPage(page);
-    return () => {
-      stale = true;
-      cleanup?.();
-    };
-  }, [url, page, onPage]);
-  if (error) return <Banner severity="danger">{error}</Banner>;
-  return (
-    <>
-      <div className="org-xpage__bar">
-        <Button size="sm" disabled={page <= 1} onClick={() => setPage(page - 1)}>
-          Previous page
-        </Button>
-        <Text>
-          {page} / {count || '…'}
-        </Text>
-        <Button size="sm" disabled={page >= count} onClick={() => setPage(page + 1)}>
-          Next page
-        </Button>
-      </div>
-      <canvas ref={canvas} className="org-review-media" />
-    </>
-  );
-}
-
-function TextItem({ url }: { url: string }) {
-  const [text, setText] = useState('');
-  useEffect(() => {
-    let stale = false;
-    fetch(url, { credentials: 'include' })
-      .then((r) => (r.ok ? r.text() : 'This file cannot be shown.'))
-      .then((t) => !stale && setText(t))
-      .catch(() => !stale && setText('This file cannot be shown.'));
-    return () => {
-      stale = true;
-    };
-  }, [url]);
-  return <pre className="org-review-text">{text}</pre>;
-}
-
-function Media({
-  token,
-  item,
-  video,
-  onPage,
-}: {
-  token: string;
-  item: ShareItem;
-  video: React.RefObject<HTMLVideoElement | null>;
-  onPage: (n: number) => void;
-}) {
-  const url = v04.guestMedia(token, item.id, 'view');
-  switch (item.kind) {
-    case 'video':
-      return <video ref={video} className="org-review-media" src={url} controls />;
-    case 'audio':
-      return <audio src={url} controls />;
-    case 'pdf':
-      return <PdfPage key={item.id} url={url} onPage={onPage} />;
-    case 'text':
-      return <TextItem url={url} />;
-    default:
-      return <img className="org-review-media" src={url} alt={item.title} />;
-  }
-}
 
 function Entry({ token, onEnter }: { token: string; onEnter: () => void }) {
   const [password, setPassword] = useState('');
@@ -183,9 +99,6 @@ function Entry({ token, onEnter }: { token: string; onEnter: () => void }) {
   );
 }
 
-const stamp = (s: number) =>
-  `${Math.floor(s / 60)}:${(s % 60).toFixed(1).padStart(4, '0')}`;
-
 /** Guest player. It only ever talks to /api/v1/guest/{token}. */
 export function ReviewPage() {
   const { token = '' } = useParams();
@@ -195,6 +108,10 @@ export function ReviewPage() {
   const [page, setPage] = useState(1);
   const [body, setBody] = useState('');
   const [error, setError] = useState<string | null>(null);
+  const [shown, setShown] = useState<string | null>(null);
+  const [drawing, setDrawing] = useState(false);
+  const [penColor, setPenColor] = useState<string>(REVIEW_PEN_COLORS[0]);
+  const [strokes, setStrokes] = useState<ReviewStroke[]>([]);
   const video = useRef<HTMLVideoElement>(null);
 
   const load = useCallback(async () => {
@@ -211,7 +128,34 @@ export function ReviewPage() {
 
   const item = view?.items.find((i) => i.id === current);
   const related = view?.items.filter((i) => item?.related.includes(i.id)) ?? [];
-  const comments = view?.comments.filter((c) => c.item_id === current) ?? [];
+  const commentsOf = (itemId: string) => view?.comments.filter((c) => c.item_id === itemId) ?? [];
+  const comments = current ? commentsOf(current) : [];
+  const shownComment = comments.find((c) => c.id === shown) ?? null;
+  const openItem = (id: string) => {
+    if (id !== current) {
+      setCurrent(id);
+      setPage(1);
+      setShown(null);
+      setStrokes([]);
+      setDrawing(false);
+    }
+  };
+  /** Show a comment: its drawing over the item, at its time or page. */
+  const show = (c: ShareComment) => {
+    openItem(c.item_id);
+    setShown(c.id);
+    setDrawing(false);
+    if (c.page !== null) setPage(c.page);
+    if (c.time_sec !== null) {
+      const seek = () => {
+        if (!video.current || c.time_sec === null) return;
+        video.current.pause();
+        video.current.currentTime = c.time_sec;
+      };
+      // The video element may only mount after switching item.
+      window.setTimeout(seek, 0);
+    }
+  };
   const post = async () => {
     if (!item || !body.trim()) return;
     setError(null);
@@ -220,13 +164,18 @@ export function ReviewPage() {
         body: body.trim(),
         time_sec: item.kind === 'video' ? (video.current?.currentTime ?? 0) : null,
         page: item.kind === 'pdf' ? page : null,
+        drawing: strokes.length > 0 ? strokes : null,
       });
       setBody('');
+      setStrokes([]);
+      setDrawing(false);
       await load();
     } catch (e) {
       setError(errorText(e));
     }
   };
+  // While drawing, only your new strokes are shown; otherwise the comment you picked.
+  const visibleStrokes = drawing || strokes.length > 0 ? strokes : (shownComment?.drawing ?? []);
   return (
     <div className="org-login-shell" data-ui="review-page">
       <Topbar
@@ -242,28 +191,44 @@ export function ReviewPage() {
       {state === 'entry' && <Entry token={token} onEnter={() => void load()} />}
       {state === 'open' && view && (
         <div className="org-review-grid">
-          <nav className="org-xlist" aria-label="Items">
-            {view.items.map((i) => (
-              <button
-                key={i.id}
-                type="button"
-                className="org-xlist__row"
-                data-selected={i.id === current ? 'true' : undefined}
-                aria-current={i.id === current ? 'true' : undefined}
-                onClick={() => {
-                  setCurrent(i.id);
-                  setPage(1);
-                }}
-              >
-                <img
-                  className="org-review-thumb"
-                  src={v04.guestMedia(token, i.id, 'thumbnail')}
-                  alt=""
-                  loading="lazy"
-                />
-                {i.title}
-              </button>
-            ))}
+          <nav className="org-xlist org-review-items" aria-label="Items">
+            {view.items.map((i) => {
+              const open = i.id === current;
+              const list = commentsOf(i.id);
+              return (
+                <div key={i.id}>
+                  <button
+                    type="button"
+                    className="org-xlist__row"
+                    data-selected={open ? 'true' : undefined}
+                    aria-current={open ? 'true' : undefined}
+                    aria-expanded={open}
+                    onClick={() => openItem(i.id)}
+                  >
+                    <img
+                      className="org-review-thumb"
+                      src={v04.guestMedia(token, i.id, 'thumbnail')}
+                      alt=""
+                      loading="lazy"
+                    />
+                    {i.title}
+                    {list.length > 0 && <Badge tone="neutral">{list.length}</Badge>}
+                  </button>
+                  {open && list.length > 0 && (
+                    <div className="org-review-item__comments" aria-label={`Comments on ${i.title}`}>
+                      {list.map((c) => (
+                        <ReviewCommentCard
+                          key={c.id}
+                          comment={c}
+                          selected={c.id === shown}
+                          onShow={() => show(c)}
+                        />
+                      ))}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
             {view.items.length === 0 && <Text variant="muted">Nothing to review.</Text>}
           </nav>
           <main className="org-xpage">
@@ -271,7 +236,36 @@ export function ReviewPage() {
             {item && (
               <>
                 {item.comment && <Text>{item.comment}</Text>}
-                <Media key={item.id} token={token} item={item} video={video} onPage={setPage} />
+                {view.allow_comments && canDrawOn(item.kind) && (
+                  <PenBar
+                    drawing={drawing}
+                    onToggle={() => {
+                      setDrawing((d) => !d);
+                      setShown(null);
+                      video.current?.pause();
+                    }}
+                    color={penColor}
+                    onColor={setPenColor}
+                    pending={strokes.length}
+                    onClear={() => setStrokes([])}
+                  />
+                )}
+                <ReviewMedia
+                  key={item.id}
+                  kind={item.kind}
+                  url={v04.guestMedia(token, item.id, 'view')}
+                  previewUrl={v04.guestMedia(token, item.id, 'thumbnail')}
+                  title={item.title}
+                  video={video}
+                  page={page}
+                  onPage={(n) => {
+                    setPage(n);
+                    setStrokes([]);
+                  }}
+                  strokes={visibleStrokes}
+                  pen={drawing ? { color: penColor, size: 4 } : null}
+                  onStroke={(st) => setStrokes((prev) => [...prev, st])}
+                />
                 {view.allow_download && (
                   <a className="org-btn" href={v04.guestMedia(token, item.id, 'download')} download>
                     Download {item.filename}
@@ -285,7 +279,7 @@ export function ReviewPage() {
               <>
                 <Text variant="accent">Related</Text>
                 {related.map((r) => (
-                  <Button key={r.id} size="sm" onClick={() => setCurrent(r.id)}>
+                  <Button key={r.id} size="sm" onClick={() => openItem(r.id)}>
                     {r.title}
                   </Button>
                 ))}
@@ -293,26 +287,12 @@ export function ReviewPage() {
             )}
             <Text variant="accent">Comments</Text>
             {comments.map((c) => (
-              <div key={c.id} className="org-xbox">
-                <div className="org-xpage__bar">
-                  <strong>{c.author}</strong>
-                  {c.guest && <Badge tone="info">Guest</Badge>}
-                  {c.time_sec !== null && (
-                    <Button
-                      size="sm"
-                      onClick={() => {
-                        if (video.current && c.time_sec !== null) {
-                          video.current.currentTime = c.time_sec;
-                        }
-                      }}
-                    >
-                      {stamp(c.time_sec)}
-                    </Button>
-                  )}
-                  {c.page !== null && <Text variant="muted">page {c.page}</Text>}
-                </div>
-                <Text>{c.body}</Text>
-              </div>
+              <ReviewCommentCard
+                key={c.id}
+                comment={c}
+                selected={c.id === shown}
+                onShow={() => show(c)}
+              />
             ))}
             {error && <Banner severity="danger">{error}</Banner>}
             {view.allow_comments && item ? (
@@ -320,7 +300,9 @@ export function ReviewPage() {
                 <TextArea
                   aria-label="New comment"
                   placeholder={
-                    item.kind === 'video' ? 'Comment at the current time' : 'Write a comment'
+                    item.kind === 'video'
+                      ? 'Comment at the current time (pause, draw, then write)'
+                      : 'Write a comment'
                   }
                   value={body}
                   onChange={(e) => setBody(e.target.value)}

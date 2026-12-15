@@ -11,7 +11,6 @@ from sqlalchemy import (
     Float,
     ForeignKey,
     Index,
-    Integer,
     String,
     Text,
     Uuid,
@@ -30,7 +29,6 @@ class Role(TimestampMixin, Base):
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
     name: Mapped[str] = mapped_column(String(64), unique=True, index=True, nullable=False)
     label: Mapped[str] = mapped_column(String(128), nullable=False)
-    rank: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     is_system: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
 
     permissions: Mapped[list[RolePermission]] = relationship(
@@ -40,7 +38,7 @@ class Role(TimestampMixin, Base):
 
 
 class RolePermission(Base):
-    """Per-role permission grant and scope ('all'|'company'|'mine'|'shared'|'none')."""
+    """Per-role permission grant and scope ('all'|'studio'|'mine'|'shared'|'none')."""
 
     __tablename__ = "role_permissions"
 
@@ -64,41 +62,41 @@ class CapacityPermission(Base):
     permission_key: Mapped[str] = mapped_column(String(64), primary_key=True)
 
 
-class Company(TimestampMixin, Base):
-    """Studio team, vendor studio, or client organization."""
+class LinkedStudio(TimestampMixin, Base):
+    """A global studio (app.db `studios`) linked to this project.
 
-    __tablename__ = "companies"
+    Same id as the global studio. Name, kind and colour are copies kept in step by
+    `services.studio_sync`; departments, members, comments and shares belong to the project.
+    """
 
-    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
-    name: Mapped[str] = mapped_column(String(128), unique=True, nullable=False)
-    short_code: Mapped[str] = mapped_column(String(16), unique=True, nullable=False)
+    __tablename__ = "studios"
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True)
+    name: Mapped[str] = mapped_column(String(128), nullable=False)
     kind: Mapped[str] = mapped_column(
         String(16), default="internal", nullable=False
-    )  # 'internal' | 'external' | 'group'
+    )  # 'internal' | 'external' | 'client'
     color: Mapped[str] = mapped_column(String(32), default="--series-1", nullable=False)
-    notes: Mapped[str] = mapped_column(Text, default="", nullable=False)
-    # Logo/avatar image stored under <pipeline>/company_logos/ (PNG), None = no logo.
-    logo_file: Mapped[str | None] = mapped_column(String(255), nullable=True, default=None)
 
-    departments: Mapped[list[CompanyDepartment]] = relationship(
-        back_populates="company",
+    departments: Mapped[list[StudioDepartment]] = relationship(
+        back_populates="studio",
         cascade="all, delete-orphan",
     )
 
 
-class CompanyDepartment(Base):
-    """Departments a company is responsible for."""
+class StudioDepartment(Base):
+    """Departments a studio is responsible for."""
 
-    __tablename__ = "company_departments"
+    __tablename__ = "studio_departments"
 
-    company_id: Mapped[uuid.UUID] = mapped_column(
-        Uuid, ForeignKey("companies.id", ondelete="CASCADE"), primary_key=True, index=True
+    studio_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("studios.id", ondelete="CASCADE"), primary_key=True, index=True
     )
     department_id: Mapped[uuid.UUID] = mapped_column(
         Uuid, ForeignKey("departments.id", ondelete="CASCADE"), primary_key=True, index=True
     )
 
-    company: Mapped[Company] = relationship(back_populates="departments")
+    studio: Mapped[LinkedStudio] = relationship(back_populates="departments")
 
 
 class User(TimestampMixin, Base):
@@ -114,8 +112,8 @@ class User(TimestampMixin, Base):
     role_id: Mapped[uuid.UUID] = mapped_column(
         Uuid, ForeignKey("roles.id", ondelete="RESTRICT"), index=True, nullable=False
     )
-    company_id: Mapped[uuid.UUID | None] = mapped_column(
-        Uuid, ForeignKey("companies.id", ondelete="SET NULL"), index=True, nullable=True
+    studio_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("studios.id", ondelete="SET NULL"), index=True, nullable=True
     )
     avatar_file: Mapped[str | None] = mapped_column(String(256), nullable=True)
     daily_capacity_hours: Mapped[float] = mapped_column(Float, default=8.0, nullable=False)
@@ -126,7 +124,7 @@ class User(TimestampMixin, Base):
     last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     role: Mapped[Role] = relationship()
-    company: Mapped[Company | None] = relationship()
+    studio: Mapped[LinkedStudio | None] = relationship()
     departments: Mapped[list[UserDepartment]] = relationship(
         back_populates="user",
         cascade="all, delete-orphan",
@@ -222,15 +220,15 @@ class TaskAssignment(Base):
 
 
 class TaskShare(Base):
-    """Explicit client-company share visibility for a task."""
+    """Explicit client-studio share visibility for a task."""
 
     __tablename__ = "task_shares"
 
     task_id: Mapped[uuid.UUID] = mapped_column(
         Uuid, ForeignKey("tasks.id", ondelete="CASCADE"), primary_key=True, index=True
     )
-    company_id: Mapped[uuid.UUID] = mapped_column(
-        Uuid, ForeignKey("companies.id", ondelete="CASCADE"), primary_key=True, index=True
+    studio_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("studios.id", ondelete="CASCADE"), primary_key=True, index=True
     )
     shared_by: Mapped[uuid.UUID | None] = mapped_column(
         Uuid, ForeignKey("users.id", ondelete="SET NULL"), nullable=True
@@ -244,15 +242,15 @@ class TaskShare(Base):
 
 
 class VersionShare(Base):
-    """Explicit client-company share visibility for a specific product version."""
+    """Explicit client-studio share visibility for a specific product version."""
 
     __tablename__ = "version_shares"
 
     version_id: Mapped[uuid.UUID] = mapped_column(
         Uuid, ForeignKey("product_versions.id", ondelete="CASCADE"), primary_key=True, index=True
     )
-    company_id: Mapped[uuid.UUID] = mapped_column(
-        Uuid, ForeignKey("companies.id", ondelete="CASCADE"), primary_key=True, index=True
+    studio_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("studios.id", ondelete="CASCADE"), primary_key=True, index=True
     )
     shared_by: Mapped[uuid.UUID | None] = mapped_column(
         Uuid, ForeignKey("users.id", ondelete="SET NULL"), nullable=True

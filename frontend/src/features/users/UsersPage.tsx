@@ -6,7 +6,7 @@ import { apiClient, type DepartmentOut } from '../../lib/api/client';
 import { AdminConsoleContent } from '../admin/AdminPage';
 import { hasPerm, useAuthStore } from '../auth/authStore';
 import { deptColorHex } from '../departments/deptColors';
-import { CompaniesSection } from '../people/CompaniesSection';
+import { StudiosSection } from '../people/StudiosSection';
 import { DepartmentDetail, DepartmentsSection } from '../people/DepartmentsSection';
 import { DepartmentsSettings } from '../settings/DepartmentsSettings';
 import { TimeCapacitySection } from './TimeCapacitySection';
@@ -23,7 +23,7 @@ const ADMIN_SECTIONS = {
   audit: 'audit',
 } as const;
 
-/** Companies, departments, team time and administration of the active project (inside Settings). */
+/** Studios, departments, team time and administration of the active project (inside Settings). */
 export function UsersContent({ section: activeTab }: { section: string }) {
   const [, setSearchParams] = useSearchParams();
   const auth = useAuthStore((s) => s.auth);
@@ -46,9 +46,9 @@ export function UsersContent({ section: activeTab }: { section: string }) {
     queryFn: () => apiClient.listUsers(projectUuid),
     enabled: Boolean(projectUuid),
   });
-  const companiesQuery = useQuery({
-    queryKey: ['companies', projectUuid],
-    queryFn: () => apiClient.listCompanies(projectUuid),
+  const studiosQuery = useQuery({
+    queryKey: ['linked-studios', projectUuid],
+    queryFn: () => apiClient.listStudios(projectUuid),
     enabled: Boolean(projectUuid),
   });
   const deptsQuery = useQuery({
@@ -58,14 +58,18 @@ export function UsersContent({ section: activeTab }: { section: string }) {
   });
 
   const users = useMemo(() => usersQuery.data ?? [], [usersQuery.data]);
-  const companies = useMemo(() => companiesQuery.data ?? [], [companiesQuery.data]);
+  const studios = useMemo(() => studiosQuery.data ?? [], [studiosQuery.data]);
   const departments = useMemo(() => deptsQuery.data ?? [], [deptsQuery.data]);
 
   const handleCreateDeptNamed = async (name: string, code: string) => {
     if (!projectUuid || !name.trim()) return;
     setErrorMsg(null);
     try {
-      const created = await apiClient.createDepartment(name.trim(), projectUuid, code.trim() || undefined);
+      const created = await apiClient.createDepartment(
+        name.trim(),
+        projectUuid,
+        code.trim() || undefined,
+      );
       await queryClient.invalidateQueries({ queryKey: ['departments', projectUuid] });
       setFeedback(`Department ${name.trim()} created.`);
       return created;
@@ -107,34 +111,34 @@ export function UsersContent({ section: activeTab }: { section: string }) {
       onChange={setDeptView}
       options={[
         { value: 'list', label: 'List' },
-        { value: 'matrix', label: 'Matrix', title: 'Departments × companies' },
+        { value: 'matrix', label: 'Matrix', title: 'Departments × studios' },
       ]}
     />
   );
 
   return (
     <>
-        <div className="org-users-page" data-ui="users-page">
-
-          {(() => {
-            const sections: Array<{ id: string; content: ReactNode }> = [
-              {
-                id: 'companies',
-                content: (
-                  <CompaniesSection
-                    companies={companies}
-                    departments={departments}
-                    users={users}
-                    projectUuid={projectUuid}
-                    canManage={canManageUsers}
-                    canEditActivation={canEditActivation}
-                    currentUserId={auth?.user.id ?? null}
-                  />
-                ),
-              },
-              {
-                id: 'departments',
-                content: canManageDepts && projectUuid && deptView === 'list' ? (
+      <div className="org-users-page" data-ui="users-page">
+        {(() => {
+          const sections: Array<{ id: string; content: ReactNode }> = [
+            {
+              id: 'linked_studios',
+              content: (
+                <StudiosSection
+                  studios={studios}
+                  departments={departments}
+                  users={users}
+                  projectUuid={projectUuid}
+                  canManage={canManageUsers}
+                  canEditActivation={canEditActivation}
+                  currentUserId={auth?.user.id ?? null}
+                />
+              ),
+            },
+            {
+              id: 'departments',
+              content:
+                canManageDepts && projectUuid && deptView === 'list' ? (
                   <DepartmentsSettings
                     projectUuid={projectUuid}
                     toolbarExtra={deptSwitch}
@@ -142,9 +146,9 @@ export function UsersContent({ section: activeTab }: { section: string }) {
                       <DepartmentDetail
                         department={d}
                         users={users}
-                        companies={companies}
+                        studios={studios}
                         projectUuid={projectUuid}
-                        canManageCompanies={canManageUsers}
+                        canManageStudios={canManageUsers}
                         canEditActivation={canEditActivation}
                       />
                     )}
@@ -153,10 +157,10 @@ export function UsersContent({ section: activeTab }: { section: string }) {
                   <DepartmentsSection
                     departments={departments}
                     users={users}
-                    companies={companies}
+                    studios={studios}
                     projectUuid={projectUuid}
                     canManage={canManageDepts}
-                    canManageCompanies={canManageUsers}
+                    canManageStudios={canManageUsers}
                     canEditActivation={canEditActivation}
                     colorValue={(d) => deptColorDrafts[d.id] ?? deptColorHex(d.color)}
                     onColor={queueDeptColor}
@@ -165,29 +169,30 @@ export function UsersContent({ section: activeTab }: { section: string }) {
                     viewSwitch={canManageDepts ? deptSwitch : undefined}
                   />
                 ),
-              },
-              {
-                id: 'time',
-                content: (
-                  <TimeCapacitySection
-                    users={users}
-                    onOpenProjectSettings={canAdmin ? () => setSearchParams({ section: 'production' }) : undefined}
-                  />
-                ),
-              },
-            ];
-            if (activeTab in ADMIN_SECTIONS) {
-              return (
-                <AdminConsoleContent
-                  key={activeTab}
-                  section={ADMIN_SECTIONS[activeTab as keyof typeof ADMIN_SECTIONS]}
+            },
+            {
+              id: 'time',
+              content: (
+                <TimeCapacitySection
+                  users={users}
+                  onOpenProjectSettings={
+                    canAdmin ? () => setSearchParams({ section: 'production' }) : undefined
+                  }
                 />
-              );
-            }
-            return sections.find((sec) => sec.id === activeTab)?.content ?? null;
-          })()}
-        </div>
-
+              ),
+            },
+          ];
+          if (activeTab in ADMIN_SECTIONS) {
+            return (
+              <AdminConsoleContent
+                key={activeTab}
+                section={ADMIN_SECTIONS[activeTab as keyof typeof ADMIN_SECTIONS]}
+              />
+            );
+          }
+          return sections.find((sec) => sec.id === activeTab)?.content ?? null;
+        })()}
+      </div>
     </>
   );
 }

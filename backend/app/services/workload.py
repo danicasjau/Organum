@@ -11,7 +11,7 @@ class WorkloadUserInput:
     username: str
     full_name: str
     daily_capacity_hours: float
-    company_id: UUID | None
+    studio_id: UUID | None
     department_ids: tuple[UUID, ...]
 
 

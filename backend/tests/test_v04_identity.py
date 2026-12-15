@@ -13,6 +13,7 @@ from PIL import Image
 from sqlalchemy import create_engine, inspect, text
 
 from alembic import command
+from app.core.project_defaults import project_defaults
 from app.core.settings import Settings
 from app.db.app_migrations import app_db_config
 from app.main import create_app
@@ -20,7 +21,6 @@ from app.models.identity import Account, PermissionGrant, ProjectMember
 from app.models.project_db import Entity
 from app.models.visibility import FolderSetting
 from app.services.auth_service import hash_password, reset_lockouts
-from app.services.resolver import ROLE_POWER
 from tests.conftest import attach_csrf_hook, make_entity_product_dir, strong_password
 
 PW = strong_password()
@@ -38,7 +38,6 @@ async def add_account(
             display_name=username.title(),
             password_hash=hash_password(PW),
             role=role,
-            power=ROLE_POWER[role],
         )
         db.add(acc)
         await db.flush()
@@ -87,7 +86,7 @@ async def test_login_needs_no_project_and_members_only_see_theirs(
     assert "projects" not in (await boss.get("/api/v1/auth/bootstrap")).json()
 
 
-async def test_power_rules_and_role_overrides(
+async def test_role_rules_and_role_overrides(
     test_app: tuple[Any, AsyncClient, str, Path],
 ) -> None:
     app, _, p1, _ = test_app
@@ -103,11 +102,11 @@ async def test_power_rules_and_role_overrides(
     async def patch(who: str, **body: Any) -> int:
         return (await prod.patch(f"{base}/users/{users[who]['id']}", json=body)).status_code
 
-    assert await patch("prod2", full_name="X") == 403  # equal power
-    assert await patch("admin", full_name="X") == 403  # higher power
+    assert await patch("prod2", full_name="X") == 200  # same role: roles decide, not levels
+    assert await patch("admin", full_name="X") == 403  # only Admins edit Admins
     assert await patch("art", full_name="Art Two") == 200
-    assert await patch("art", role_id=roles["executive_producer"]) == 403
-    assert await patch("art", role_id=roles["producer"]) == 403  # override cannot raise
+    assert await patch("art", role_id=roles["executive_producer"]) == 403  # global roles only
+    assert await patch("prod2", role_id=roles["artist"]) == 200  # project role override
     assert await patch("prod", role_id=roles["artist"]) == 403  # not oneself
     # A temporary password always has to be changed.
     r = await prod.post(
@@ -310,15 +309,13 @@ def test_project_migration_0011_keeps_entities_and_children(tmp_path: Path, col:
     engine.dispose()
 
 
-async def test_default_departments_are_copied_into_new_projects(
+async def test_new_projects_start_with_the_default_departments(
     test_app: tuple[Any, AsyncClient, str, Path], tmp_path: Path
 ) -> None:
-    app, admin, p1, _ = test_app
+    _app, admin, _p1, _ = test_app
+    # The global "New projects" setting is gone: defaults come from project_defaults.json.
     url = "/api/v1/directory/defaults/departments"
-    assert (await admin.put(url, json=["Story", " Layout ", "Story"])).json() == ["Story", "Layout"]
-    await add_account(app, "prod", "producer", p1)
-    prod = await client_for(app, "prod")
-    assert (await prod.put(url, json=[])).status_code == 403
+    assert (await admin.get(url)).status_code in (404, 405)
 
     async def departments(name: str, **extra: Any) -> list[str]:
         body = {"path": str(tmp_path / name), "name": name, **extra}
@@ -326,5 +323,5 @@ async def test_default_departments_are_copied_into_new_projects(
         rows = (await admin.get(f"/api/v1/projects/{uid}/departments")).json()
         return [d["name"] for d in rows]
 
-    assert await departments("with_defaults") == ["Story", "Layout"]
+    assert await departments("with_defaults") == list(project_defaults().starter_departments)
     assert await departments("explicit", starter_departments=[]) == []

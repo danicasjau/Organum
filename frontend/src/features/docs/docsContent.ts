@@ -50,7 +50,7 @@ export const CHAPTERS: ReadonlyArray<DocChapter> = [
         title: 'Create a project',
         points: [
           'Administrators have the New project button: give it a name and choose its folder.',
-          'The default departments of Settings > Departments & tasks > New projects are added.',
+          'It starts with the default departments; add or remove departments inside the project.',
         ],
       },
       {
@@ -125,7 +125,8 @@ export const CHAPTERS: ReadonlyArray<DocChapter> = [
     id: 'entities',
     group: 'Production',
     title: 'Entities',
-    intro: 'Assets, shots and folders of the project, with their tasks, published versions and files.',
+    intro:
+      'Assets, shots and folders of the project, with their tasks, published versions and files.',
     capture: 'entities',
     sections: [
       {
@@ -135,7 +136,7 @@ export const CHAPTERS: ReadonlyArray<DocChapter> = [
           'New entity (beside the search) creates one in the folder you are in. Right-click creates entities and folders too.',
           'In New entity, pick the type from the list: its department preset is added, and departments can be added, removed or cleared.',
           'Drag an entity onto a folder, or onto the path above the list, to move it. After you confirm, its folder and all its files move.',
-          'Creating and changing entities needs Lead level or the level set in Settings > Users & permissions > Minimum levels.',
+          'Creating and changing entities follows the role (Lead and above by default); a person can be allowed or denied it in Members & permissions.',
           'Folder settings (right-click) changes the name, image, access and colour. The colour paints the background of the folder.',
           'Search by text, and filter by type, department or tag.',
           'Ctrl or Shift + click selects several entities, to link them together.',
@@ -165,7 +166,8 @@ export const CHAPTERS: ReadonlyArray<DocChapter> = [
     id: 'viewer',
     group: 'Production',
     title: 'Viewer',
-    intro: 'Images, sequences, UDIM textures, 3D, video, audio, timelines, documents and spreadsheets.',
+    intro:
+      'Images, sequences, UDIM textures, 3D, video, audio, timelines, documents and spreadsheets.',
     capture: 'viewer',
     sections: [
       {
@@ -252,7 +254,8 @@ export const CHAPTERS: ReadonlyArray<DocChapter> = [
         points: [
           'Filter by department, person, status and dates, and save the filters as a view.',
           'Choose, resize and sort the columns, edit in the cells and export to CSV.',
-          'Choose a task to open its panel on the right: status, priority, complexity, people, dates, bid hours, description, reviews needed and dependencies (In and Out, each with its own add button). Changes are kept until you press Save.',
+          'Click a status badge (RDY, IP, APP…) to change the status there; you only see the moves your permissions allow. This works in every view that shows the badge.',
+          'Choose a task to open its panel on the right: status, priority, people, dates, bid hours, description, reviews needed and dependencies (In and Out, each with its own add button). Changes are kept until you press Save.',
         ],
       },
       {
@@ -294,7 +297,7 @@ export const CHAPTERS: ReadonlyArray<DocChapter> = [
         title: 'What you can do',
         points: [
           'Drag a bar to move it, or its ends to change the duration. Push dependents also moves what follows.',
-          'Group by path, department, person, company, status or priority; zoom by day, week or month.',
+          'Group by path, department, person, studio, status or priority; zoom by day, week or month.',
           'Add milestones and delivery dates. Late tasks are marked on them.',
           'The draft bar lists the changes: undo any of them, discard all, or save them with a comment.',
           'Versions: compare them, star a baseline, or go back to one as a new draft.',
@@ -313,7 +316,7 @@ export const CHAPTERS: ReadonlyArray<DocChapter> = [
       {
         title: 'What you can do',
         points: [
-          'View by day or week, group by department or company, and filter the dates.',
+          'View by day or week, group by department or studio, and filter the dates.',
           'Choose a cell to see the tasks behind it.',
           'Tasks without dates or person are listed as unscheduled.',
         ],
@@ -331,7 +334,9 @@ export const CHAPTERS: ReadonlyArray<DocChapter> = [
       {
         title: 'What you can do',
         points: [
-          'Drag a card to change its status. If a comment or a version is needed, it is asked for.',
+          'Drag a card to change its status, forwards or back. If a comment or a version is needed, it is asked for, and a new version can be saved from the same dialog.',
+          'Moving a task back warns you first when tasks that depend on it would be left with an unmet dependency.',
+          'Right-click a card and choose Save a version… to save a new version from files.',
           'Split the board by department or by person.',
         ],
       },
@@ -378,17 +383,33 @@ export const CHAPTERS: ReadonlyArray<DocChapter> = [
     id: 'cost',
     group: 'Money and clients',
     title: 'Cost of a project',
-    intro: 'Financing, spending, cash flow and saved versions of the selected project.',
+    intro:
+      'Two tabs for the selected project: Financing (the money coming in) and Budget (the costs).',
     capture: 'cost',
     need: 'cost.view',
     internal: true,
     sections: [
       {
-        title: 'What you can do',
+        title: 'Financing',
         points: [
-          'Financing: public and private sources, expected and granted amounts, and dates with their requirements.',
-          'Spending: one-time, limited and periodical costs, with attachments and changes.',
-          'Cash flow: month by month. Saves: versions to compare, restore or set as master.',
+          'Public and private sources, expected and granted amounts, and dates with their requirements, on a calendar or a Gantt.',
+          'Spending graphs: what each month has budgeted and what was paid, also added up over time.',
+          'Optional: "Add expected spending…" sets what you expect to spend each month; it shows as a dashed line.',
+        ],
+      },
+      {
+        title: 'Budget',
+        points: [
+          'One-time, limited and periodical costs, with attachments, changes and the entities each cost pays for.',
+          'Table or Calendar: on the calendar, drag a cost to move it or change its months.',
+          '"Versions…" saves the costs as a version to compare, restore or set as master.',
+        ],
+      },
+      {
+        title: 'From an entity',
+        points: [
+          'When you create or edit an entity, "Bind to a cost" picks an existing cost or creates a new one for it.',
+          "Price is optional: it changes the cost's amount (or its monthly cost). Remove unbinds a cost from the entity.",
         ],
       },
     ],
@@ -397,7 +418,7 @@ export const CHAPTERS: ReadonlyArray<DocChapter> = [
     id: 'executive',
     group: 'Money and clients',
     title: 'Executive cost',
-    intro: 'The money of all the projects and companies together.',
+    intro: 'The money of all the projects and studios together.',
     capture: 'executive-cost',
     need: 'super',
     internal: true,
@@ -405,7 +426,7 @@ export const CHAPTERS: ReadonlyArray<DocChapter> = [
       {
         title: 'What you can do',
         points: [
-          'Compare by project, company, share of production, financing plan, sources and costs.',
+          'Compare by project, studio, share of production, financing plan, sources and costs.',
           'Choose a graph and use the arrow keys to read its values.',
         ],
       },
@@ -424,6 +445,7 @@ export const CHAPTERS: ReadonlyArray<DocChapter> = [
         points: [
           'Create a link with the versions you choose, with password and expiry date.',
           'Invite by email, extend or revoke the link, and read the comments of the guests.',
+          'Items and comments: choose an item on the left to see its preview on the right, with its comments. Choose a comment to see its drawing, time or page, and import it into the task comments.',
         ],
       },
     ],
@@ -440,35 +462,36 @@ export const CHAPTERS: ReadonlyArray<DocChapter> = [
       {
         title: 'Users',
         points: [
-          'Choose a person: account, permissions in the selected project, departments and company, time and capacity, activation periods and projects are together on the right.',
+          'Choose a person: account, permissions in the selected project, departments and studio, time and capacity, activation periods and projects are together on the right.',
           'New user creates an account with a temporary password.',
-          'You can only edit people with less power than you.',
+          'Permissions have two layers: the role, then the person. For each permission a person is Default (follow the role), Allow or Deny; Allow and Deny always win.',
+          'Only an Admin edits Admins, Executive Producers and their own account. The last Admin can never lose the Admin role, be deactivated or be denied user.manage or role.manage.',
         ],
       },
       {
         title: 'The other tabs',
         points: [
-          'Members & permissions: everyone in the selected project against every permission.',
-          'Roles: what each role and capacity can do. Role limits: what a role can never exceed.',
+          'Members & permissions: everyone in the selected project, their role here and the most used overrides.',
+          'Role permissions: what each role and capacity can do in this project. Roles (Admin): create, rename and delete roles and set what each may do with projects.',
           'Team time: working time of the project and the load of each person in the week.',
         ],
       },
     ],
   },
   {
-    id: 'settings-companies',
+    id: 'settings-studios',
     group: 'Settings',
-    title: 'Companies & studios',
-    intro: 'Companies of the project, the studios that produce and the share of each one.',
-    capture: 'settings-companies',
+    title: 'Studios',
+    intro: 'Studios are global and are linked to projects; a studio can work on several projects.',
+    capture: 'settings-studios',
     need: 'user.manage',
     internal: true,
     sections: [
       {
         title: 'What you can do',
         points: [
-          'Companies: kind, departments, members, activation periods and dated comments.',
-          'Studios: name, colour and logo of the production companies (administrators).',
+          'Studios in this project: link an existing studio or unlink it; set its departments, members, activation periods and dated comments here.',
+          'All studios: create studios and set their name, kind, colour and logo (administrators). This is the only place where studios are created.',
           'Shares of the project: percentage of each studio (administrators).',
         ],
       },
@@ -478,7 +501,7 @@ export const CHAPTERS: ReadonlyArray<DocChapter> = [
     id: 'settings-departments',
     group: 'Settings',
     title: 'Departments & tasks',
-    intro: 'Departments with their default tasks, people and companies in one view.',
+    intro: 'Departments with their default tasks, people and studios in one view.',
     capture: 'settings-departments',
     need: 'user.manage',
     internal: true,
@@ -487,9 +510,9 @@ export const CHAPTERS: ReadonlyArray<DocChapter> = [
         title: 'What you can do',
         points: [
           'Rename, recolour, reorder by dragging, archive and restore departments.',
-          'Choose one to edit its default tasks, and see its people, companies and activation periods.',
-          'Matrix: departments by company. Choose a cell to link or unlink them.',
-          'Default tasks, dependencies and the departments of new projects are the other tabs.',
+          'Choose one to edit its default tasks, and see its people, studios and activation periods.',
+          'Matrix: departments by studio. Choose a cell to link or unlink them.',
+          'Default tasks and dependencies are the other tabs.',
         ],
       },
     ],
@@ -509,7 +532,7 @@ export const CHAPTERS: ReadonlyArray<DocChapter> = [
           'The selector at the top right changes the project these settings belong to.',
           'General, Production, Paths and Rules are the tabs of the panel.',
           'Audit & database lists what was changed and by whom.',
-          'Programs & system has the programs for each file type, detection, calendars and email.',
+          'Programs & system has the programs for each file type, detection and email.',
         ],
       },
     ],

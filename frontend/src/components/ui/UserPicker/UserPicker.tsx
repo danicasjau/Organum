@@ -11,7 +11,7 @@ export interface UserPickerOption {
   username: string;
   fullName: string;
   roleLabel: string;
-  companyName?: string | null;
+  studioName?: string | null;
   departmentIds?: ReadonlyArray<string>;
   avatarUrl?: string | null;
   isActive?: boolean;
@@ -64,7 +64,7 @@ export function UserPicker({
         u.username.toLowerCase().includes(q) ||
         u.fullName.toLowerCase().includes(q) ||
         u.roleLabel.toLowerCase().includes(q) ||
-        (u.companyName ?? '').toLowerCase().includes(q)
+        (u.studioName ?? '').toLowerCase().includes(q)
       );
     });
   }, [users, query, showAllDepts, departmentId]);
@@ -134,7 +134,7 @@ export function UserPicker({
           <SearchField
             value={query}
             onChange={setQuery}
-            placeholder="Search name, role, company..."
+            placeholder="Search name, role, studio..."
             ariaLabel="Search users"
           />
           {departmentId && canShowAll && (
@@ -167,7 +167,7 @@ export function UserPicker({
                     <span className="org-userpicker__name">{u.fullName}</span>
                     <span className="org-userpicker__sub">
                       {u.roleLabel}
-                      {u.companyName ? ` · ${u.companyName}` : ''}
+                      {u.studioName ? ` · ${u.studioName}` : ''}
                     </span>
                   </span>
                 </button>

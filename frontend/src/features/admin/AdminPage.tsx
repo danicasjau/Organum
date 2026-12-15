@@ -14,6 +14,7 @@ import {
   useFlashToast,
 } from '../../components/ui';
 import { apiClient, type ProjectSettingsOut, type RoleOut } from '../../lib/api/client';
+import { v04 } from '../../lib/api/v04';
 import { hasPerm, useAuthStore } from '../auth/authStore';
 import { AdminDatabaseSection } from './AdminDatabaseSection';
 import { AdminDefaultTasksSection } from './AdminDefaultTasksSection';
@@ -51,11 +52,11 @@ const WEEKDAY_OPTIONS: ReadonlyArray<{ day: number; label: string }> = [
   { day: 7, label: 'Sun' },
 ];
 
-type PermScope = 'all' | 'company' | 'mine' | 'shared' | 'none';
+type PermScope = 'all' | 'studio' | 'mine' | 'shared' | 'none';
 
 const SCOPE_OPTIONS: ReadonlyArray<{ value: PermScope; label: string }> = [
   { value: 'all', label: 'all' },
-  { value: 'company', label: 'company' },
+  { value: 'studio', label: 'studio' },
   { value: 'mine', label: 'mine' },
   { value: 'shared', label: 'shared' },
   { value: 'none', label: 'none' },
@@ -71,11 +72,7 @@ const CAPACITY_COLS: ReadonlyArray<'artist' | 'lead' | 'supervisor'> = [
  * Administration sections (roles matrix, project settings, audit log) rendered
  * inside the unified Users panel.
  */
-export function AdminConsoleContent({
-  section: embeddedSection,
-}: {
-  section?: AdminSection;
-}) {
+export function AdminConsoleContent({ section: embeddedSection }: { section?: AdminSection }) {
   const navigate = useNavigate();
   const auth = useAuthStore((s) => s.auth);
   const queryClient = useQueryClient();
@@ -85,6 +82,7 @@ export function AdminConsoleContent({
   const canManageEntities = hasPerm(auth?.permissions, 'entity.manage');
   const canAdminDb = auth?.user.role_name === 'admin' && hasPerm(auth?.permissions, 'admin.db');
   const canViewUsers = hasPerm(auth?.permissions, 'user.view');
+  const isAdmin = auth?.user.role_name === 'admin';
 
   const [currentSection, setCurrentSection] = useState<AdminSection>(
     () => embeddedSection ?? (hasPerm(auth?.permissions, 'role.manage') ? 'roles' : 'rules'),
@@ -97,7 +95,6 @@ export function AdminConsoleContent({
   useFlashToast(statusMsg, () => setStatusMsg(null), 'success');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   useFlashToast(errorMsg, () => setErrorMsg(null), 'danger');
-  const [newRoleName, setNewRoleName] = useState('');
   const [newRoleLabel, setNewRoleLabel] = useState('');
   const [auditFilter, setAuditFilter] = useState('');
 
@@ -181,18 +178,17 @@ export function AdminConsoleContent({
   };
 
   const handleCreateRole = async () => {
-    if (!newRoleName.trim() || !newRoleLabel.trim()) return;
+    const label = newRoleLabel.trim();
+    if (!label) return;
     setErrorMsg(null);
     setStatusMsg(null);
     try {
-      await apiClient.createRole(
-        { name: newRoleName.trim(), label: newRoleLabel.trim(), rank: 35 },
-        projectUuid,
-      );
-      setNewRoleName('');
+      // Roles are global (Admin only); this project's column starts with no permission.
+      await v04.createRole(label);
       setNewRoleLabel('');
+      await queryClient.invalidateQueries({ queryKey: ['roles'] });
       await queryClient.invalidateQueries({ queryKey: ['admin-roles', projectUuid] });
-      setStatusMsg('Created custom role.');
+      setStatusMsg(`Created role ${label}.`);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Unable to create role');
     }
@@ -295,21 +291,24 @@ export function AdminConsoleContent({
                 label: 'Role Permissions Matrix',
                 content: (
                   <Stack gap="2">
-                    <div className="org-admin-toolbar">
-                      <TextField
-                        value={newRoleName}
-                        onChange={(e) => setNewRoleName(e.target.value)}
-                        placeholder="role_key (e.g. coordinator)"
-                      />
-                      <TextField
-                        value={newRoleLabel}
-                        onChange={(e) => setNewRoleLabel(e.target.value)}
-                        placeholder="Display Label"
-                      />
-                      <Button size="sm" variant="primary" onClick={() => void handleCreateRole()}>
-                        Add Custom Role
-                      </Button>
-                    </div>
+                    {isAdmin && (
+                      <div className="org-admin-toolbar">
+                        <TextField
+                          value={newRoleLabel}
+                          onChange={(e) => setNewRoleLabel(e.target.value)}
+                          aria-label="New role name"
+                          placeholder="New role (e.g. Coordinator)"
+                        />
+                        <Button
+                          size="sm"
+                          variant="primary"
+                          disabled={!newRoleLabel.trim()}
+                          onClick={() => void handleCreateRole()}
+                        >
+                          Add role
+                        </Button>
+                      </div>
+                    )}
 
                     <div
                       className="org-admin-toolbar org-admin-permfilter"
@@ -318,7 +317,7 @@ export function AdminConsoleContent({
                     >
                       <TextField
                         aria-label="Search permissions"
-                        placeholder="Search key, role or scope (e.g. gantt, company)..."
+                        placeholder="Search key, role or scope (e.g. gantt, studio)..."
                         value={permFilter.text}
                         onChange={(e) => patchPermFilter({ text: e.target.value })}
                       />

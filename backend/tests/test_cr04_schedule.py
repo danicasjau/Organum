@@ -18,7 +18,7 @@ from app.services.schedule_service import (
     overlay,
     summarize,
 )
-from tests.conftest import attach_csrf_hook, login_client, strong_password
+from tests.conftest import attach_csrf_hook, login_client, post_studio, strong_password
 
 PW = strong_password()
 
@@ -140,8 +140,8 @@ def test_conflicts_and_late_tasks() -> None:
     assert conflicts[0]["fields"] == {"finish": ["2030-01-05", "2030-01-06"]}
 
     meta = {
-        "t1": {"department_id": "d1", "entity_id": "e1", "company_ids": ["c1"]},
-        "t2": {"department_id": "d2", "entity_id": "e1", "company_ids": []},
+        "t1": {"department_id": "d1", "entity_id": "e1", "studio_ids": ["c1"]},
+        "t2": {"department_id": "d2", "entity_id": "e1", "studio_ids": []},
     }
     tasks = _live()["tasks"]
     ms = {"date": "2030-01-06", "target_kind": "none", "target_id": None}
@@ -153,7 +153,7 @@ def test_conflicts_and_late_tasks() -> None:
         {**ms, "date": "2030-01-04", "target_kind": "user", "target_id": "u1"}, tasks, meta
     ) == ["t1"]
     assert late_tasks_for_milestone(
-        {**ms, "date": "2030-01-04", "target_kind": "company", "target_id": "c1"}, tasks, meta
+        {**ms, "date": "2030-01-04", "target_kind": "studio", "target_id": "c1"}, tasks, meta
     ) == ["t1"]
     assert late_tasks_for_milestone(
         {**ms, "date": "2030-01-04", "target_kind": "entity", "target_id": "e1"}, tasks, meta
@@ -181,8 +181,9 @@ async def test_schedule_drafts_versions_and_milestones(
     depts = {d["name"]: d for d in (await admin.get(f"{base}/departments")).json()}
     mod = depts["Modeling"]
     vendor = (
-        await admin.post(
-            f"{base}/companies",
+        await post_studio(
+            admin,
+            f"{base}/studios",
             json={
                 "name": "Ext",
                 "short_code": "EXT",
@@ -192,12 +193,12 @@ async def test_schedule_drafts_versions_and_milestones(
         )
     ).json()
     cli_co = (
-        await admin.post(
-            f"{base}/companies", json={"name": "Cli", "short_code": "CLI", "kind": "client"}
+        await post_studio(
+            admin, f"{base}/studios", json={"name": "Cli", "short_code": "CLI", "kind": "client"}
         )
     ).json()
     users: dict[str, Any] = {}
-    for name, role, company in (
+    for name, role, studio in (
         ("prod_s", "producer", None),
         ("sup_s", "supervisor", None),
         ("lead_s", "lead", None),
@@ -212,7 +213,7 @@ async def test_schedule_drafts_versions_and_milestones(
                 "full_name": name.upper(),
                 "password": PW,
                 "role_id": roles[role],
-                "company_id": company,
+                "studio_id": studio,
                 "must_change_password": False,
                 "department_ids": [depts["FX"]["id"]] if role == "external" else [],
             },

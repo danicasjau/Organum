@@ -1,4 +1,3 @@
-import { useQueryClient } from '@tanstack/react-query';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { useMemo, useRef, useState } from 'react';
 import {
@@ -9,22 +8,15 @@ import {
   Select,
   StatusChip,
   Text,
-  useToast,
 } from '../../components/ui';
 import { useCssVarRef } from '../../components/ui/_internal/useCssVar';
-import {
-  apiClient,
-  type ClientProductOut,
-  type ProductVersionOut,
-  type TaskListItemOut,
-  type UserOut,
-} from '../../lib/api/client';
-import { useProjectStore } from '../project/projectStore';
+import { type TaskListItemOut, type UserOut } from '../../lib/api/client';
+import { hasPerm, useAuthStore } from '../auth/authStore';
 import { ALL_WORKFLOW_STATUSES } from './taskHelpers';
 import { useTasksStore, type KanbanSwimlane } from './tasksStore';
 import { hideMenu, useHidden } from './hiddenItemsStore';
 import { TaskCard } from './TaskCard';
-import { TaskTransitionDialog } from './TaskTransitionDialog';
+import { useStatusChange } from './statusChange';
 import './KanbanView.css';
 
 function KanbanCard({
@@ -201,9 +193,8 @@ export function KanbanView({
   selectedTaskId: string | null;
   onSelectTask: (taskId: string) => void;
 }) {
-  const queryClient = useQueryClient();
-  const toast = useToast();
-  const activeProjectUuid = useProjectStore((s) => s.activeProjectUuid);
+  const status = useStatusChange();
+  const canPublish = hasPerm(useAuthStore((s) => s.auth)?.permissions, 'product.publish');
   const [personId, setPersonId] = useState<string>('all');
   const hiddenKb = useHidden('kanban');
   const tasks = useMemo(
@@ -220,9 +211,18 @@ export function KanbanView({
   const statusMenu = (st: string) =>
     hideMenu('col', st, () => hiddenKb.hideCol(st), hiddenKb.count, hiddenKb.showAll);
   const cardMenu = (t: TaskListItemOut) =>
-    hideMenu('row', t.task_code, () => hiddenKb.hideRow(t.id), hiddenKb.count, hiddenKb.showAll);
+    hideMenu(
+      'row',
+      t.task_code,
+      () => hiddenKb.hideRow(t.id),
+      hiddenKb.count,
+      hiddenKb.showAll,
+      canPublish
+        ? [{ id: 'save-version', label: 'Save a version…', onSelect: () => status.saveVersion(t) }]
+        : [],
+    );
   const studioByUser = useMemo(
-    () => new Map(users.map((u) => [u.id, u.company_name ?? null])),
+    () => new Map(users.map((u) => [u.id, u.studio_name ?? null])),
     [users],
   );
   const studioOf = (t: TaskListItemOut): string | null => {
@@ -246,14 +246,6 @@ export function KanbanView({
 
   const [dragOverStatus, setDragOverStatus] = useState<string | null>(null);
   const [draggingTask, setDraggingTask] = useState<TaskListItemOut | null>(null);
-  const [promptState, setPromptState] = useState<{
-    task: TaskListItemOut;
-    targetStatus: string;
-    requiresComment: boolean;
-    requiresVersion: boolean;
-    versions: Array<ProductVersionOut | NonNullable<ClientProductOut['versions']>[number]>;
-    actedAs: string;
-  } | null>(null);
 
   const taskMap = useMemo(() => {
     const m = new Map<string, TaskListItemOut>();
@@ -292,47 +284,13 @@ export function KanbanView({
     return Array.from(groups.values()).sort((a, b) => a.label.localeCompare(b.label));
   }, [tasks, swimlane]);
 
-  const invalidateTasks = async (taskId: string) => {
-    await Promise.all([
-      queryClient.invalidateQueries({ queryKey: ['tasks', activeProjectUuid] }),
-      queryClient.invalidateQueries({ queryKey: ['task', activeProjectUuid, taskId] }),
-      queryClient.invalidateQueries({ queryKey: ['review-queue', activeProjectUuid] }),
-      queryClient.invalidateQueries({ queryKey: ['my-tasks', activeProjectUuid] }),
-    ]);
-  };
-
+  // Same rules as the status menu: allowed moves only (forwards or back), a dialog when a
+  // comment or version is needed, and a warning when dependent tasks would be affected.
   const handleDropToStatus = async (targetStatus: string, taskId: string) => {
     const task = taskMap.get(taskId) ?? draggingTask;
     setDraggingTask(null);
     if (!task || task.status === targetStatus) return;
-
-    try {
-      const det = await apiClient.getTask(task.id, activeProjectUuid);
-      const match = (det.allowed_transitions ?? []).find((opt) => opt.to === targetStatus);
-      if (!match) {
-        toast.push(
-          'danger',
-          `Cannot move ${task.task_code} directly from ${task.status} to ${targetStatus}`,
-        );
-        return;
-      }
-      if (match.requires_comment || match.requires_version) {
-        setPromptState({
-          task,
-          targetStatus,
-          requiresComment: match.requires_comment,
-          requiresVersion: match.requires_version,
-          versions: det.product?.versions ?? [],
-          actedAs: match.acted_as,
-        });
-        return;
-      }
-      await apiClient.transitionTask(task.id, { to: targetStatus }, activeProjectUuid);
-      await invalidateTasks(task.id);
-      toast.push('success', `${task.task_code} -> ${targetStatus}`);
-    } catch (err) {
-      toast.push('danger', err instanceof Error ? err.message : 'Transition refused');
-    }
+    await status.request(task, targetStatus);
   };
 
   return (
@@ -455,35 +413,7 @@ export function KanbanView({
         </div>
       )}
 
-      <TaskTransitionDialog
-        open={Boolean(promptState)}
-        onOpenChange={(o) => {
-          if (!o) setPromptState(null);
-        }}
-        taskCode={promptState?.task.task_code ?? ''}
-        taskName={promptState?.task.task_name ?? ''}
-        targetStatus={promptState?.targetStatus ?? ''}
-        actionLabel={`Move to ${promptState?.targetStatus ?? ''}`}
-        actedAsLabel={promptState?.actedAs ?? ''}
-        requiresComment={Boolean(promptState?.requiresComment)}
-        requiresVersion={Boolean(promptState?.requiresVersion)}
-        versions={promptState?.versions ?? []}
-        defaultVersionId={promptState?.task.latest_version_id}
-        onSubmit={async ({ version_id, comment }) => {
-          if (!promptState) return;
-          await apiClient.transitionTask(
-            promptState.task.id,
-            {
-              to: promptState.targetStatus,
-              version_id: version_id ?? null,
-              comment: comment ?? null,
-            },
-            activeProjectUuid,
-          );
-          await invalidateTasks(promptState.task.id);
-          toast.push('success', `${promptState.task.task_code} -> ${promptState.targetStatus}`);
-        }}
-      />
+      {status.dialogs}
     </div>
   );
 }

@@ -1,0 +1,40 @@
+@layer components {
+  .org-statusmenu {
+    display: inline-flex;
+    padding: 0;
+    border: 0;
+    background: none;
+    cursor: pointer;
+    font: inherit;
+  }
+
+  .org-statusmenu:focus-visible {
+    outline: var(--focus-w) solid var(--focus-ring);
+    outline-offset: var(--focus-offset);
+  }
+
+  .org-statusmenu__list {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+    min-width: 12em;
+  }
+
+  .org-statusmenu__item {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    padding: var(--space-1) var(--space-2);
+    border: 0;
+    background: none;
+    color: inherit;
+    cursor: pointer;
+    font: inherit;
+    text-align: start;
+  }
+
+  .org-statusmenu__item:hover,
+  .org-statusmenu__item:focus-visible {
+    background: var(--surface-hover);
+  }
+}

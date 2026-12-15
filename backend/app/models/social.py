@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime
+from typing import Any
 
 from sqlalchemy import (
     JSON,
@@ -94,6 +95,9 @@ class ShareComment(AppBase):
     body: Mapped[str] = mapped_column(Text)
     time_sec: Mapped[float | None] = mapped_column(Float)
     page: Mapped[int | None] = mapped_column(Integer)
+    # Strokes drawn on the item, in the viewer's 2D annotation format (media pixels).
+    drawing: Mapped[list[dict[str, Any]] | None] = mapped_column(JSON)
+    imported_at: Mapped[datetime | None] = mapped_column(_TS)
     created_at: Mapped[datetime] = mapped_column(_TS, default=utc_now)
 
 

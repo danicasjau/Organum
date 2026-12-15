@@ -33,4 +33,117 @@
     background: var(--surface-field);
     white-space: pre-wrap;
   }
+
+  /* A review item with its drawings: the overlay covers the picture exactly. */
+  .org-rmedia {
+    position: relative;
+    width: fit-content;
+    max-width: 100%;
+    margin: 0 auto;
+  }
+
+  .org-rmedia__overlay {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+  }
+
+  .org-rmedia__overlay[data-drawing='true'] {
+    pointer-events: auto;
+    cursor: crosshair;
+    touch-action: none;
+  }
+
+  /* Items at left, the chosen item at right: preview, then its comments. */
+  .org-review-items {
+    display: grid;
+    grid-template-columns: minmax(12em, 18em) minmax(0, 1fr);
+    gap: var(--space-3);
+    align-items: start;
+  }
+
+  .org-review-items__list {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+    max-height: 70vh;
+    overflow: auto;
+  }
+
+  .org-review-items__name {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .org-review-items__detail {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    min-width: 0;
+  }
+
+  .org-review-items__media {
+    display: flex;
+    justify-content: center;
+    max-height: 60vh;
+    overflow: auto;
+    background: var(--surface-canvas);
+  }
+
+  .org-review-item__comments {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+  }
+
+  @media (width < 48em) {
+    .org-review-items {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+
+  .org-review-comment {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+    width: 100%;
+    padding: var(--space-1) var(--space-2);
+    border: 1px solid var(--groove-dark);
+    border-radius: var(--radius-1);
+    background: var(--surface-panel);
+    color: var(--text);
+  }
+
+  .org-review-comment__show {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+  }
+
+  .org-review-comment__show:focus-visible {
+    outline: var(--focus-w) solid var(--focus-ring);
+    outline-offset: var(--focus-offset);
+  }
+
+  .org-review-comment[data-selected='true'] {
+    border-color: var(--focus-ring);
+  }
+
+  .org-review-comment__head {
+    display: flex;
+    align-items: center;
+    gap: var(--space-1);
+  }
 }

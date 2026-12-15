@@ -36,7 +36,7 @@ from app.models.schedule import (
 )
 from app.models.scheduling import ActivationPeriod
 from app.models.tasks import TaskEvent
-from app.models.user import Company, TaskAssignment, User
+from app.models.user import LinkedStudio, TaskAssignment, User
 from app.services.permissions import AuthContext, assert_can, visible_task_ids
 
 Snapshot = dict[str, dict[str, dict[str, Any]]]
@@ -268,7 +268,7 @@ def late_tasks_for_milestone(
             or (kind == "department" and meta.get("department_id") == tid)
             or (kind == "entity" and meta.get("entity_id") == tid)
             or (kind == "user" and any(a[0] == tid for a in t.get("assignments", [])))
-            or (kind == "company" and tid in meta.get("company_ids", []))
+            or (kind == "studio" and tid in meta.get("studio_ids", []))
         )
         if match:
             late.append(task_id)
@@ -330,21 +330,21 @@ async def live_snapshot(db: AsyncSession) -> Snapshot:
 
 
 async def task_meta(db: AsyncSession) -> dict[str, dict[str, Any]]:
-    """Per task: department, entity and assignees' companies (for milestone targets)."""
+    """Per task: department, entity and assignees' studios (for milestone targets)."""
     meta: dict[str, dict[str, Any]] = {}
     for tid, dept, ent in (
         await db.execute(select(Task.id, Task.department_id, Task.entity_id))
     ).all():
-        meta[str(tid)] = {"department_id": str(dept), "entity_id": str(ent), "company_ids": []}
+        meta[str(tid)] = {"department_id": str(dept), "entity_id": str(ent), "studio_ids": []}
     for tid, cid in (
         await db.execute(
-            select(TaskAssignment.task_id, User.company_id)
+            select(TaskAssignment.task_id, User.studio_id)
             .join(User, User.id == TaskAssignment.user_id)
-            .where(User.company_id.is_not(None))
+            .where(User.studio_id.is_not(None))
         )
     ).all():
         if str(tid) in meta:
-            meta[str(tid)]["company_ids"].append(str(cid))
+            meta[str(tid)]["studio_ids"].append(str(cid))
     return meta
 
 
@@ -434,7 +434,7 @@ async def validate_change(db: AsyncSession, auth: AuthContext, ch: Change) -> st
                     "user": User,
                     "entity": Entity,
                     "task": Task,
-                    "company": Company,
+                    "studio": LinkedStudio,
                 }[tk]
                 if not p.get("target_id") or await db.get(model, UUID(str(p["target_id"]))) is None:
                     raise NotFoundError(tk, str(p.get("target_id")))
@@ -445,8 +445,8 @@ async def validate_change(db: AsyncSession, auth: AuthContext, ch: Change) -> st
         raise AppError("forbidden", "Missing 'user.manage' or 'task.edit_schedule'", 403)
     if ch.op not in ("create", "update", "delete"):
         raise AppError("invalid_change", f"Bad activation op '{ch.op}'", 400)
-    if ch.op == "create" and ch.payload.get("target_kind") not in ("department", "company", "user"):
-        raise AppError("invalid_change", "Activation target must be department/company/user", 400)
+    if ch.op == "create" and ch.payload.get("target_kind") not in ("department", "studio", "user"):
+        raise AppError("invalid_change", "Activation target must be department/studio/user", 400)
     s, e = ch.payload.get("start"), ch.payload.get("end")
     if s and e and _parse_date(e, "end") < _parse_date(s, "start"):
         raise AppError("invalid_change", "Activation period ends before it starts", 400)
@@ -608,7 +608,7 @@ async def apply_changes(db: AsyncSession, auth: AuthContext, changes: Sequence[C
             a = existing if isinstance(existing, ActivationPeriod) else None
             if a is None:
                 cols: dict[str, UUID | None] = {
-                    f"{k}_id": None for k in ("department", "company", "user")
+                    f"{k}_id": None for k in ("department", "studio", "user")
                 }
                 cols[f"{p['target_kind']}_id"] = UUID(str(p["target_id"]))
                 a = ActivationPeriod(

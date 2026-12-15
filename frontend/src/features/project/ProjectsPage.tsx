@@ -284,7 +284,7 @@ export function ProjectsPage({
   ];
   return (
     <MainShell theme={theme} onToggleTheme={onToggleTheme} statusText="Projects">
-      <div className="org-xpage">
+      <div className="org-xpage org-projects-page">
         <div className="org-xpage__bar">
           <SearchField
             value={query}

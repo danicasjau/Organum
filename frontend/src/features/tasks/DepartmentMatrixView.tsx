@@ -105,7 +105,7 @@ export function DepartmentMatrixView({
   const toast = useToast();
   const activeProjectUuid = useProjectStore((s) => s.activeProjectUuid);
   const studioByUser = useMemo(
-    () => new Map(users.map((u) => [u.id, u.company_name ?? null])),
+    () => new Map(users.map((u) => [u.id, u.studio_name ?? null])),
     [users],
   );
   const studioOf = (t: TaskListItemOut): string | null => {

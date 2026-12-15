@@ -14,7 +14,7 @@ import {
 } from '../../components/ui';
 import {
   apiClient,
-  type CompanyOut,
+  type LinkedStudioOut,
   type DepartmentOut,
   type SavedViewOut,
   type UserOut,
@@ -29,13 +29,13 @@ const EMPTY_VIEWS: SavedViewOut[] = [];
 export function TaskFilterBar({
   departments,
   users,
-  companies,
+  studios,
   isClient,
   activeView,
 }: {
   departments: ReadonlyArray<DepartmentOut>;
   users: ReadonlyArray<UserOut>;
-  companies: ReadonlyArray<CompanyOut>;
+  studios: ReadonlyArray<LinkedStudioOut>;
   isClient: boolean;
   activeView: TasksWorkspaceView;
 }) {
@@ -69,7 +69,7 @@ export function TaskFilterBar({
     filters.status ||
     filters.priority ||
     filters.department_id ||
-    filters.company_id ||
+    filters.studio_id ||
     filters.user_id ||
     filters.my_capacity ||
     filters.mine_only ||
@@ -157,15 +157,15 @@ export function TaskFilterBar({
         />
       </div>
 
-      {!isClient && companies.length > 0 && (
+      {!isClient && studios.length > 0 && (
         <div className="org-tfilter__sel">
           <Select
-            ariaLabel="Filter company"
-            value={filters.company_id ?? ''}
-            onChange={(v) => setFilters({ company_id: v || undefined })}
+            ariaLabel="Filter studio"
+            value={filters.studio_id ?? ''}
+            onChange={(v) => setFilters({ studio_id: v || undefined })}
             options={[
-              { value: '', label: 'All Companies' },
-              ...companies.map((c) => ({ value: c.id, label: c.name })),
+              { value: '', label: 'All Studios' },
+              ...studios.map((c) => ({ value: c.id, label: c.name })),
             ]}
           />
         </div>

@@ -13,7 +13,7 @@ import { useCssVarRef } from '../../components/ui/_internal/useCssVar';
 import {
   apiClient,
   type ClientTaskListItemOut,
-  type CompanyOut,
+  type LinkedStudioOut,
   type DepartmentOut,
   type EntityOut,
   type TaskListItemOut,
@@ -38,7 +38,7 @@ import './TasksPage.css';
 
 const EMPTY_DEPTS: DepartmentOut[] = [];
 const EMPTY_USERS: UserOut[] = [];
-const EMPTY_COMPANIES: CompanyOut[] = [];
+const EMPTY_STUDIOS: LinkedStudioOut[] = [];
 const EMPTY_ENTITIES: EntityOut[] = [];
 
 type AnyListItem = TaskListItemOut | ClientTaskListItemOut;
@@ -151,15 +151,15 @@ export function TasksPage({
   });
   const users = usersData ?? EMPTY_USERS;
 
-  const canViewCompanies =
+  const canViewStudios =
     !isClient &&
     (hasPerm(auth?.permissions, 'user.view') || hasPerm(auth?.permissions, 'task.share_client'));
-  const { data: companiesData } = useQuery({
-    queryKey: ['companies', activeProjectUuid],
-    queryFn: () => apiClient.listCompanies(activeProjectUuid),
-    enabled: Boolean(activeProjectUuid && canViewCompanies),
+  const { data: studiosData } = useQuery({
+    queryKey: ['linked-studios', activeProjectUuid],
+    queryFn: () => apiClient.listStudios(activeProjectUuid),
+    enabled: Boolean(activeProjectUuid && canViewStudios),
   });
-  const companies = companiesData ?? EMPTY_COMPANIES;
+  const studios = studiosData ?? EMPTY_STUDIOS;
 
   const items: AnyListItem[] = useMemo(() => {
     const base = (tasksResp?.items ?? []) as AnyListItem[];
@@ -244,7 +244,7 @@ export function TasksPage({
           <TaskFilterBar
             departments={departments}
             users={users}
-            companies={companies}
+            studios={studios}
             isClient={isClient}
             activeView={activeView}
           />
@@ -282,7 +282,7 @@ export function TasksPage({
               <GanttView
                 tasks={fullItems}
                 users={users}
-                companies={companies}
+                studios={studios}
                 selectedTaskId={selectedTaskId}
                 onSelectTask={(id) => setSelectedTaskId(id, true)}
                 onClearSelection={() => setSelectedTaskId(null)}
@@ -292,7 +292,7 @@ export function TasksPage({
               <WorkloadView
                 tasks={fullItems}
                 users={users}
-                companies={companies}
+                studios={studios}
                 departments={departments}
                 selectedTaskId={selectedTaskId}
                 onSelectTask={(id) => setSelectedTaskId(id, true)}

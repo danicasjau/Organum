@@ -59,7 +59,7 @@ export function ShareSegment({ scope }: { scope: SuperScope }) {
 
 export const ITEM_COLS: DataGridColumn[] = [
   { key: 'project', header: 'Project', width: 160 },
-  { key: 'company', header: 'Company', width: 140 },
+  { key: 'studio', header: 'Studio', width: 140 },
   { key: 'name', header: 'Cost', width: 220 },
   { key: 'type', header: 'Type', width: 100 },
   { key: 'start', header: 'Start', width: 110 },
@@ -71,7 +71,7 @@ export const ITEM_COLS: DataGridColumn[] = [
 ];
 export const SOURCE_COLS: DataGridColumn[] = [
   { key: 'project', header: 'Project', width: 160 },
-  { key: 'company', header: 'Company', width: 140 },
+  { key: 'studio', header: 'Studio', width: 140 },
   { key: 'name', header: 'Source', width: 220 },
   { key: 'origin', header: 'Origin', width: 90 },
   { key: 'expected', header: 'Expected', width: 120, numeric: true },

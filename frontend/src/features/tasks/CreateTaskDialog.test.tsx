@@ -58,7 +58,6 @@ describe('CreateTaskDialog custom department', () => {
         project_uuid: 'project-1',
         project_status: 'active',
         account_id: 'acc',
-        power: 50,
         is_super: false,
         capabilities: [],
         permissions: { 'entity.manage': 'all' },

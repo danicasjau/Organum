@@ -4,7 +4,6 @@ import {
   Badge,
   CapacityBadgeList,
   PriorityFlag,
-  StatusChip,
   toPriorityLevel,
 } from '../../components/ui';
 import { useCssVarRef } from '../../components/ui/_internal/useCssVar';
@@ -14,6 +13,7 @@ import { useProjectStore } from '../project/projectStore';
 import { TaskUnreadDot } from '../reviews/TaskUnreadDot';
 import { isOverdueDate } from './taskHelpers';
 import './TaskCard.css';
+import { StatusMenu } from './statusChange';
 
 function Progress({ logged, bid }: { logged: number; bid: number | null | undefined }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -96,7 +96,7 @@ export function TaskCard({
           />
           {task.task_name || task.name}
         </span>
-        <StatusChip status={task.status} compact />
+        <StatusMenu task={task} />
       </div>
       {(!hideEntity || !hideDepartment || studio) && (
       <div className="org-tcard__context">

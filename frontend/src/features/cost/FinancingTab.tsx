@@ -33,6 +33,7 @@ import { useEntitiesStore } from '../entities/entitiesStore';
 import { AlertIcon } from './CostControls';
 import { addMonths } from './costModel';
 import { FinancingCalendar } from './FinancingCalendar';
+import { FinancingSpending } from './FinancingSpending';
 import { MonthGantt, paddedMonths, type GanttBar } from './MonthGantt';
 
 export type Run = (job: () => Promise<unknown>) => Promise<boolean>;
@@ -46,13 +47,15 @@ const STATUS_LABEL: Record<string, string> = {
   IP: 'In progress',
   RDY: 'Ready',
 };
-const STATE_BADGE: Record<CostState, { tone: 'success' | 'danger' | 'warning' | 'neutral'; text: string }> =
-  {
-    done: { tone: 'success', text: 'Done' },
-    pending: { tone: 'danger', text: 'Pending' },
-    blocked: { tone: 'warning', text: 'Blocked by another task' },
-    none: { tone: 'neutral', text: 'No task' },
-  };
+const STATE_BADGE: Record<
+  CostState,
+  { tone: 'success' | 'danger' | 'warning' | 'neutral'; text: string }
+> = {
+  done: { tone: 'success', text: 'Done' },
+  pending: { tone: 'danger', text: 'Pending' },
+  blocked: { tone: 'warning', text: 'Blocked by another task' },
+  none: { tone: 'neutral', text: 'No task' },
+};
 const EMPTY_TARGETS: CostTargets = { departments: [], entities: [], tasks: [], users: [] };
 const NEW_ENTITY = '__new_entity__';
 
@@ -147,7 +150,9 @@ function DateEditor({
               ariaLabel="Required task"
               disabled={disabled}
               placeholder={
-                r.kind === 'task' ? 'Choose a task…' : `Old link: ${r.target_name ?? r.kind} (pick a task)`
+                r.kind === 'task'
+                  ? 'Choose a task…'
+                  : `Old link: ${r.target_name ?? r.kind} (pick a task)`
               }
               value={r.kind === 'task' ? r.target_id : ''}
               options={taskOptions}
@@ -325,7 +330,10 @@ function SourceDrawer({
   });
   const [confirm, setConfirm] = useState(false);
   const ro = !scope.can_write;
-  const num = (key: 'expected' | 'granted' | 'incentive_base' | 'incentive_claimed', label: string) => (
+  const num = (
+    key: 'expected' | 'granted' | 'incentive_base' | 'incentive_claimed',
+    label: string,
+  ) => (
     <>
       <Text>{label}</Text>
       <NumberField
@@ -427,14 +435,14 @@ function SourceDrawer({
         </div>
         {dropped > 0 && (
           <Banner severity="info">
-            {dropped === 1 ? 'One link' : `${dropped} links`} to a task, department or person
-            will be removed when you save: Linked to only takes entities.
+            {dropped === 1 ? 'One link' : `${dropped} links`} to a task, department or person will
+            be removed when you save: Linked to only takes entities.
           </Banner>
         )}
         <Text variant="accent">Important dates</Text>
         <Text size="sm" variant="muted">
-          Each date can require tasks to reach a status. On the calendar it is green when they
-          are done, red while pending, orange when blocked by another task, grey with no task.
+          Each date can require tasks to reach a status. On the calendar it is green when they are
+          done, red while pending, orange when blocked by another task, grey with no task.
         </Text>
         {d.dates.map((x, i) => (
           <DateEditor
@@ -616,11 +624,20 @@ export function FinancingTab({ scope, run }: { scope: CostScope; run: Run }) {
       <table className="org-xmatrix">
         <thead>
           <tr>
-            {['Name', 'Origin', 'Expected', 'Granted', 'Difference', 'Next date', 'Alert', 'File', 'Incentive', 'Left to claim'].map(
-              (h) => (
-                <th key={h}>{h}</th>
-              ),
-            )}
+            {[
+              'Name',
+              'Origin',
+              'Expected',
+              'Granted',
+              'Difference',
+              'Next date',
+              'Alert',
+              'File',
+              'Incentive',
+              'Left to claim',
+            ].map((h) => (
+              <th key={h}>{h}</th>
+            ))}
           </tr>
         </thead>
         <tbody>
@@ -674,6 +691,7 @@ export function FinancingTab({ scope, run }: { scope: CostScope; run: Run }) {
         </span>
         <span>Incentives left to claim {totals.pct_incentive_left ?? 0}%</span>
       </div>
+      <FinancingSpending scope={scope} data={data} run={run} />
       <div className="org-xpage__bar">
         <Text variant="accent">{t('Financing plan')}</Text>
         <ViewSwitcher

@@ -5,9 +5,9 @@ import '../cost/cost.css';
 import '../project/project.css';
 import { MainShell } from './MainShell';
 
-/** Main panel > Cost: the same tabs as the cost of a project, grouped by production company.
- * Which companies appear depends on the person: their home company and any company granted to
- * them, or every company for Admin and Executive Producer. */
+/** Main panel > Cost: the same tabs as the cost of a project, grouped by production studio.
+ * Which studios appear depends on the person: their home studio and any studio granted to
+ * them, or every studio for Admin and Executive Producer. */
 export function ExecutiveCostPage({
   theme,
   onToggleTheme,
@@ -18,7 +18,7 @@ export function ExecutiveCostPage({
   const t = useT();
   return (
     <MainShell theme={theme} onToggleTheme={onToggleTheme} statusText={t('Cost')} zone="cost">
-      <CostContent mode="companies" />
+      <CostContent mode="studios" />
     </MainShell>
   );
 }

@@ -83,7 +83,7 @@ async def _allowed_version(
     task, product = await load_task_with_product(db, task_id)
     versions = list(product.versions)
     if auth.role.name == "client":
-        shared = await client_shared_version_ids(db, auth.user.company_id)
+        shared = await client_shared_version_ids(db, auth.user.studio_id)
         versions = [v for v in versions if v.id in shared]
         if not versions:
             raise NotFoundError("task", str(task_id))

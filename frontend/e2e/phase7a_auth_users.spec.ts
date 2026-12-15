@@ -146,8 +146,8 @@ test.describe('Phase 7A — Auth, RBAC, Capacities, Client Isolation & Admin Con
     expect(measureAccentPixelRatio(usersLight)).toBeLessThan(0.1);
     await page.getByRole('button', { name: 'Toggle theme' }).click();
 
-    await settingsNav.getByRole('button', { name: 'Companies & studios' }).click();
-    await sectionTab('Companies').click();
+    await settingsNav.getByRole('button', { name: 'Studios' }).click();
+    await sectionTab('Studios in this project').click();
     await expect(page.getByText('Studio Internal').first()).toBeVisible();
     await expect(page.getByText('Client Studio').first()).toBeVisible();
     await settingsNav.getByRole('button', { name: 'Departments & tasks' }).click();
@@ -202,7 +202,7 @@ test.describe('Phase 7A — Auth, RBAC, Capacities, Client Isolation & Admin Con
     expect(measureAccentPixelRatio(adminLight)).toBeLessThan(0.1);
     await page.getByRole('button', { name: 'Toggle theme' }).click();
 
-    await sectionTab('Role limits').click();
+    await sectionTab('Roles').click();
     await expect(page.getByRole('checkbox', { name: 'cost.view for Producer' })).toBeVisible();
     await page.goto('/settings?section=audit');
     const audit = page.getByRole('table', { name: 'Audit log' });

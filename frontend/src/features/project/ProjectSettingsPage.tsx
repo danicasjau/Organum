@@ -13,6 +13,7 @@ import {
 } from '../../components/ui';
 import { errorText, roleLabel, v04, type ProjectCard } from '../../lib/api/v04';
 import { useAuthStore } from '../auth/authStore';
+import { useRoles } from '../users/useRoles';
 import { ColorField } from './ColorField';
 import { MembersMatrix } from './MembersMatrix';
 import './project.css';
@@ -68,7 +69,10 @@ function General({ card }: { card: ProjectCard }) {
           variant="primary"
           disabled={!title.trim()}
           onClick={() =>
-            void run(() => v04.patchProject(card.uuid, { title, description, color, status }), 'Saved')
+            void run(
+              () => v04.patchProject(card.uuid, { title, description, color, status }),
+              'Saved',
+            )
           }
         >
           Save
@@ -104,24 +108,21 @@ function Studios({ card }: { card: ProjectCard }) {
               setRows(rows.map((x) => (x.studio_id === r.studio_id ? { ...x, share_pct: v } : x)))
             }
           />
-          <Button
-            size="sm"
-            onClick={() => setRows(rows.filter((x) => x.studio_id !== r.studio_id))}
-          >
-            Remove
-          </Button>
         </div>
       ))}
       {free.length > 0 && (
         <Select
-          ariaLabel="Add production company"
-          placeholder="Add production company…"
+          ariaLabel="Link a studio"
+          placeholder="Link a studio…"
           value=""
           options={free.map((s) => ({ value: s.id, label: s.name }))}
           onChange={(id) => setRows([...rows, { studio_id: id, share_pct: 0 }])}
         />
       )}
       <Text variant={total > 100 ? 'accent' : 'muted'}>Total {total.toFixed(2)} %</Text>
+      <Text variant="muted">
+        Every studio linked to the project is listed. Unlink one in Studios in this project.
+      </Text>
       <Button
         variant="primary"
         disabled={total > 100.0001}
@@ -208,89 +209,119 @@ function Audit({ project }: { project?: string }) {
   );
 }
 
+/** Admins create, rename and delete roles; built-in ones stay. Each project sets what a role
+ * may do there (Role permissions); this table sets what it may do with projects as a whole. */
 function Capabilities() {
   const run = useRun();
+  const queryClient = useQueryClient();
   const isAdmin = useAuthStore((s) => s.auth?.user.role_name === 'admin');
   const { data } = useQuery({ queryKey: ['capabilities'], queryFn: () => v04.capabilities() });
+  const all = useRoles();
+  const [label, setLabel] = useState('');
+  const roleJob = (job: () => Promise<unknown>, done: string) =>
+    run(async () => {
+      await job();
+      await queryClient.invalidateQueries({ queryKey: ['roles'] });
+      await queryClient.invalidateQueries({ queryKey: ['capabilities'] });
+      await queryClient.invalidateQueries({ queryKey: ['admin-roles'] });
+    }, done);
   if (!data) return null;
   const roles = Object.keys(data.roles);
   return (
-    <table className="org-xmatrix">
-      <thead>
-        <tr>
-          <th>Capability</th>
-          {roles.map((r) => (
-            <th key={r}>{roleLabel(r)}</th>
-          ))}
-        </tr>
-      </thead>
-      <tbody>
-        {data.capabilities.map((c) => (
-          <tr key={c}>
-            <td>{c}</td>
+    <>
+      {isAdmin && (
+        <div className="org-xbox">
+          <div className="org-xpage__bar">
+            <TextField
+              aria-label="New role name"
+              placeholder="New role (e.g. Coordinator)"
+              value={label}
+              onChange={(e) => setLabel(e.target.value)}
+            />
+            <Button
+              variant="primary"
+              disabled={!label.trim()}
+              onClick={() => {
+                const name = label.trim();
+                setLabel('');
+                void roleJob(() => v04.createRole(name), `Created ${name}`);
+              }}
+            >
+              Add role
+            </Button>
+          </div>
+          {all
+            .filter((r) => !r.system)
+            .map((r) => (
+              <CustomRoleRow
+                key={`${r.name}${r.label}`}
+                name={r.name}
+                label={r.label}
+                onRename={(next) => void roleJob(() => v04.renameRole(r.name, next), 'Renamed')}
+                onDelete={() => void roleJob(() => v04.deleteRole(r.name), `Deleted ${r.label}`)}
+              />
+            ))}
+        </div>
+      )}
+      <table className="org-xmatrix">
+        <thead>
+          <tr>
+            <th>Capability</th>
             {roles.map((r) => (
-              <td key={r}>
-                <Checkbox
-                  ariaLabel={`${c} for ${roleLabel(r)}`}
-                  checked={data.roles[r]?.includes(c) ?? false}
-                  disabled={!isAdmin || r === 'admin' || r === 'executive_producer'}
-                  onChange={(on) => void run(() => v04.putCapability(r, c, on))}
-                />
-              </td>
+              <th key={r}>{roleLabel(r)}</th>
             ))}
           </tr>
-        ))}
-      </tbody>
-    </table>
+        </thead>
+        <tbody>
+          {data.capabilities.map((c) => (
+            <tr key={c}>
+              <td>{c}</td>
+              {roles.map((r) => (
+                <td key={r}>
+                  <Checkbox
+                    ariaLabel={`${c} for ${roleLabel(r)}`}
+                    checked={data.roles[r]?.includes(c) ?? false}
+                    disabled={!isAdmin || r === 'admin' || r === 'executive_producer'}
+                    onChange={(on) => void run(() => v04.putCapability(r, c, on))}
+                  />
+                </td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </>
   );
 }
 
-function DefaultDepartments() {
-  const run = useRun();
-  const { data } = useQuery({
-    queryKey: ['default-departments'],
-    queryFn: () => v04.defaultDepartments(),
-  });
-  const [text, setText] = useState<string | null>(null);
-  if (!data) return null;
-  const shown = text ?? data.join(', ');
+function CustomRoleRow({
+  name,
+  label,
+  onRename,
+  onDelete,
+}: {
+  name: string;
+  label: string;
+  onRename: (label: string) => void;
+  onDelete: () => void;
+}) {
+  const [draft, setDraft] = useState(label);
   return (
-    <div className="org-xbox">
-      <Text>Departments copied into new projects (comma-separated)</Text>
+    <div className="org-xpage__bar">
       <TextField
-        aria-label="Default departments"
-        value={shown}
-        onChange={(e) => setText(e.target.value)}
+        aria-label={`Name of role ${name}`}
+        value={draft}
+        onChange={(e) => setDraft(e.target.value)}
       />
       <Button
-        variant="primary"
-        onClick={() => void run(() => v04.putDefaultDepartments(shown.split(',')), 'Saved')}
+        size="sm"
+        disabled={!draft.trim() || draft === label}
+        onClick={() => onRename(draft.trim())}
       >
-        Save
+        Rename
       </Button>
-    </div>
-  );
-}
-
-function CalendarPower() {
-  const run = useRun();
-  const { data } = useQuery({ queryKey: ['global-settings'], queryFn: () => v04.settings() });
-  const [value, setValue] = useState<number | null>(null);
-  if (!data) return null;
-  const shown = value ?? data.power_drag_dates;
-  return (
-    <div className="org-xbox">
-      <Text>Power needed to drag dates in calendars and Gantts</Text>
-      <NumberField
-        ariaLabel="Power threshold"
-        mode="int"
-        min={0}
-        max={100}
-        value={shown}
-        onChange={setValue}
-      />
-      <Button variant="primary" onClick={() => void run(() => v04.putSettings(shown), 'Saved')}>
-        Save
+      <Button size="sm" variant="danger" onClick={onDelete}>
+        Delete
       </Button>
     </div>
   );
@@ -339,7 +370,11 @@ function Smtp() {
         {field('port', 'Port', 'number')}
         {field('sender', 'Sender address')}
         {field('username', 'Username')}
-        {field('password', data.smtp.has_password ? 'Password (unchanged if empty)' : 'Password', 'password')}
+        {field(
+          'password',
+          data.smtp.has_password ? 'Password (unchanged if empty)' : 'Password',
+          'password',
+        )}
         <Text>Security</Text>
         <Select
           ariaLabel="Security"
@@ -358,7 +393,11 @@ function Smtp() {
           onClick={() =>
             void run(
               () =>
-                v04.putSmtp({ ...form, port: Number(form.port) || 587, password: form.password || null }),
+                v04.putSmtp({
+                  ...form,
+                  port: Number(form.port) || 587,
+                  password: form.password || null,
+                }),
               'Saved',
             )
           }
@@ -383,12 +422,7 @@ function Smtp() {
 }
 
 export type ProjectSection = 'general' | 'project_studios' | 'paths' | 'members';
-export type GlobalSection =
-  | 'default_departments'
-  | 'capabilities'
-  | 'calendar'
-  | 'email'
-  | 'audit_all';
+export type GlobalSection = 'capabilities' | 'email' | 'audit_all';
 
 export function ProjectSections({ card, section }: { card: ProjectCard; section: ProjectSection }) {
   switch (section) {
@@ -405,12 +439,8 @@ export function ProjectSections({ card, section }: { card: ProjectCard; section:
 
 export function GlobalSections({ section }: { section: GlobalSection }) {
   switch (section) {
-    case 'default_departments':
-      return <DefaultDepartments />;
     case 'capabilities':
       return <Capabilities />;
-    case 'calendar':
-      return <CalendarPower />;
     case 'email':
       return <Smtp />;
     case 'audit_all':

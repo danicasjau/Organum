@@ -8,13 +8,22 @@ import {
   Banner,
   Button,
   ConfirmDialog,
+  Select,
   SideNav,
   Text,
   TextField,
   useToast,
 } from '../../components/ui';
 import { useCssVarRef } from '../../components/ui/_internal/useCssVar';
-import { cssColor, errorText, roleLabel, v04, type StudioOut } from '../../lib/api/v04';
+import {
+  cssColor,
+  errorText,
+  roleLabel,
+  STUDIO_KINDS,
+  v04,
+  type StudioKind,
+  type StudioOut,
+} from '../../lib/api/v04';
 import { useT } from '../../lib/i18n';
 import { useAuthStore } from '../auth/authStore';
 import { SettingsSectionBody } from '../settings/SettingsSectionBody';
@@ -73,6 +82,7 @@ function StudioForm({
   onDone: (id?: string) => void;
 }) {
   const [name, setName] = useState(studio?.name ?? '');
+  const [kind, setKind] = useState<StudioKind>(studio?.kind ?? 'internal');
   const [color, setColor] = useState(studio?.color ?? '--series-1');
   const [removing, setRemoving] = useState(false);
   const file = useRef<HTMLInputElement>(null);
@@ -85,8 +95,8 @@ function StudioForm({
   const save = async () => {
     let id = studio?.id;
     const ok = await run(async () => {
-      if (studio) await v04.patchStudio(studio.id, name, color);
-      else id = (await v04.createStudio(name, color)).id;
+      if (studio) await v04.patchStudio(studio.id, name, kind, color);
+      else id = (await v04.createStudio(name, kind, color)).id;
     }, 'Saved');
     if (ok) onDone(id);
   };
@@ -95,6 +105,13 @@ function StudioForm({
       <div className="org-xform">
         <Text>Name</Text>
         <TextField aria-label="Studio name" value={name} onChange={(e) => setName(e.target.value)} />
+        <Text>Kind</Text>
+        <Select
+          ariaLabel="Studio kind"
+          value={kind}
+          options={STUDIO_KINDS}
+          onChange={(v) => setKind(v as StudioKind)}
+        />
         <Text>Color</Text>
         <ColorField value={color} onChange={setColor} />
         {studio && (
@@ -134,7 +151,9 @@ function StudioForm({
       {studio && (
         <>
           <Text variant="accent">Projects</Text>
-          {projects.length === 0 && <Text variant="muted">Not assigned to any project.</Text>}
+          {projects.length === 0 && (
+            <Text variant="muted">Not linked to any project. Projects link it from their Studios tab.</Text>
+          )}
           {projects.map((p) => (
             <div key={p.card.uuid} className="org-xpage__bar">
               <Text>{p.card.title}</Text>
@@ -160,7 +179,8 @@ function StudioForm({
           if (studio && (await run(() => v04.deleteStudio(studio.id)))) onDone();
         }}
       >
-        Delete {studio?.name}? People keep their account but lose this home studio.
+        Delete {studio?.name}? People keep their account but lose this home studio. A studio
+        still linked to a project must be unlinked there first.
       </ConfirmDialog>
     </aside>
   );
@@ -171,7 +191,9 @@ export function StudiosContent() {
   const queryClient = useQueryClient();
   const { data = [], error } = useQuery({ queryKey: ['studios'], queryFn: () => v04.studios() });
   const { data: cards = [] } = useProjectCards();
-  const [selected, setSelected] = useState<string | null>(null);
+  // A project sends people here to create a studio (/studios?new=1): projects only link them.
+  const [params] = useSearchParams();
+  const [selected, setSelected] = useState<string | null>(params.get('new') ? 'new' : null);
   const run: Run = async (job, done) => {
     try {
       await job();
@@ -189,9 +211,6 @@ export function StudiosContent() {
       <div className="org-xpage__bar">
         <Button variant="primary" onClick={() => setSelected('new')}>
           New studio
-        </Button>
-        <Button onClick={() => void run(() => v04.importStudios(), 'Imported')}>
-          Import from project companies
         </Button>
       </div>
       {error && <Banner severity="danger">{errorText(error)}</Banner>}
@@ -225,8 +244,6 @@ export function StudiosContent() {
 const STUDIO_SETTINGS = [
   'accounts',
   'capabilities',
-  'default_departments',
-  'calendar',
   'email',
   'audit_all',
 ] as const;

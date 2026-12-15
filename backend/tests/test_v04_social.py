@@ -413,3 +413,74 @@ async def test_document_note_notifies_without_a_copy_in_the_task_thread(env: Any
     assert thread.json() == []
     await env.prod.post(url, json={**body, "visibility": "private"})
     assert len(await inbox(env.prod2)) == 1
+
+
+async def test_guest_drawing_is_kept_and_can_be_marked_imported(env: Any) -> None:
+    link = (await share(env)).json()
+    internal = link["items"][0]
+    # The owner sees which task and file each item comes from; guests never do.
+    assert internal["task_id"] and internal["file_id"] == env.files["still.png"]
+    assert internal["fps"] > 0
+    c, g, _ = await guest(env, link["url"])
+    view = (await c.get(g)).json()
+    still = view["items"][0]
+    assert not {"file_id", "task_id", "fps"} & set(still)
+    stroke = {
+        "id": "s1",
+        "tool": "free",
+        "color": "#e5484d",
+        "size": 3.5,
+        "unit": "image",
+        "points": [[1, 2], [10, 12], [20, 4]],
+    }
+    r = await c.post(
+        f"{g}/items/{still['id']}/comments", json={"body": "this edge", "drawing": [stroke]}
+    )
+    assert r.status_code == 201
+    posted = r.json()
+    assert posted["drawing"][0]["points"] == [[1, 2], [10, 12], [20, 4]]
+    assert posted["imported"] is False
+    # Bad strokes are refused (colour, empty points).
+    bad = {**stroke, "color": "red"}
+    r = await c.post(f"{g}/items/{still['id']}/comments", json={"body": "x", "drawing": [bad]})
+    assert r.status_code == 422
+    r = await c.post(
+        f"{g}/items/{still['id']}/comments",
+        json={"body": "x", "drawing": [{**stroke, "points": []}]},
+    )
+    assert r.status_code == 422
+    # Only the link owner (or an admin) marks a comment as copied into the task.
+    url = f"/api/v1/share/comments/{posted['id']}/imported"
+    assert (await env.prod2.post(url)).status_code == 404
+    assert (await c.post(url)).status_code == 401
+    r = await env.prod.post(url)
+    assert r.status_code == 200 and r.json()["imported"] is True
+    listed = (await env.prod.get(f"/api/v1/share/links/{link['id']}/comments")).json()
+    assert listed[0]["imported"] is True and listed[0]["drawing"][0]["id"] == "s1"
+
+
+async def test_review_link_needs_a_name_before_anything(env: Any) -> None:
+    link = (await share(env)).json()
+    token = link["url"].rsplit("/", 1)[1]
+    g = f"/api/v1/guest/{token}"
+    c = AsyncClient(transport=ASGITransport(app=env.app), base_url="http://test")
+    # Nothing is visible, nor can anything be posted, before entering with a name.
+    assert (await c.get(g)).status_code in (401, 403)
+    item = link["items"][0]["id"]
+    assert (await c.get(f"{g}/items/{item}/view")).status_code in (401, 403)
+    r = await c.post(f"{g}/items/{item}/comments", json={"body": "hi"})
+    assert r.status_code in (401, 403)
+    for name in ("", "   "):
+        r = await c.post(
+            f"{g}/enter", json={"password": GUEST_PW, "name": name, "email": "x@example.com"}
+        )
+        assert r.status_code == 422, name
+    assert (await c.get(g)).status_code in (401, 403)
+    # With a name, the guest sees the link and the name signs the comments.
+    r = await c.post(
+        f"{g}/enter", json={"password": GUEST_PW, "name": "  Ana   Ruiz ", "email": "a@example.com"}
+    )
+    assert r.status_code == 204
+    assert (await c.get(g)).status_code == 200
+    r = await c.post(f"{g}/items/{item}/comments", json={"body": "hi"})
+    assert r.status_code == 201 and r.json()["author"] == "Ana Ruiz"

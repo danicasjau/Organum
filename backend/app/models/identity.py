@@ -13,7 +13,6 @@ from sqlalchemy import (
     Float,
     ForeignKey,
     Index,
-    Integer,
     String,
     Text,
     Uuid,
@@ -27,12 +26,14 @@ _TS = DateTime(timezone=True)
 
 
 class Studio(TimestampMixin, AppBase):
-    """Studio = production company."""
+    """A studio: our own team, a vendor studio or a client. Created only in the global Studios
+    menu; projects link to it (ProjectStudio)."""
 
     __tablename__ = "studios"
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
     name: Mapped[str] = mapped_column(String(128), unique=True)
+    kind: Mapped[str] = mapped_column(String(16), default="internal")  # internal|external|client
     color: Mapped[str] = mapped_column(String(32), default="--series-1")
     logo_file: Mapped[str | None] = mapped_column(String(255))
 
@@ -48,7 +49,6 @@ class Account(TimestampMixin, AppBase):
     display_name: Mapped[str] = mapped_column(String(128))
     email: Mapped[str | None] = mapped_column(String(256))
     role: Mapped[str] = mapped_column(String(64), index=True)
-    power: Mapped[int] = mapped_column(Integer, default=0)
     studio_id: Mapped[uuid.UUID | None] = mapped_column(
         Uuid, ForeignKey("studios.id", ondelete="SET NULL")
     )
@@ -120,6 +120,8 @@ class ProjectMember(AppBase):
         Uuid, ForeignKey("accounts.id", ondelete="CASCADE"), primary_key=True, index=True
     )
     role_override: Mapped[str | None] = mapped_column(String(64))
+    # Per-person overrides in this project: permission or capability key -> "allow" | "deny".
+    # Absent means "follow the role". An override always beats the role.
     extra_permissions: Mapped[dict[str, str]] = mapped_column(JSON, default=dict)
     created_at: Mapped[datetime] = mapped_column(_TS, default=utc_now)
 
@@ -138,7 +140,19 @@ class PermissionGrant(AppBase):
     resource_id: Mapped[str] = mapped_column(Text)
     effect: Mapped[str] = mapped_column(String(8))  # allow | deny
     level: Mapped[str] = mapped_column(String(8), default="view")
-    author_power: Mapped[int] = mapped_column(Integer, default=0)
+    created_at: Mapped[datetime] = mapped_column(_TS, default=utc_now)
+
+
+class CustomRole(AppBase):
+    """A role an Admin created, usable everywhere next to the built-in ones.
+
+    Each project keeps its own permission matrix for it (project.db `roles`), seeded empty.
+    """
+
+    __tablename__ = "custom_roles"
+
+    name: Mapped[str] = mapped_column(String(64), primary_key=True)
+    label: Mapped[str] = mapped_column(String(128))
     created_at: Mapped[datetime] = mapped_column(_TS, default=utc_now)
 
 
@@ -150,17 +164,6 @@ class RoleCapability(AppBase):
     role: Mapped[str] = mapped_column(String(64), primary_key=True)
     capability: Mapped[str] = mapped_column(String(32), primary_key=True)
     allowed: Mapped[bool] = mapped_column(Boolean, default=False)
-
-
-class DefaultListItem(AppBase):
-    """Global defaults copied into new projects (departments, roles)."""
-
-    __tablename__ = "default_list_items"
-
-    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
-    kind: Mapped[str] = mapped_column(String(16))  # department | role
-    name: Mapped[str] = mapped_column(String(128))
-    sort_order: Mapped[int] = mapped_column(Integer, default=0)
 
 
 class AppSetting(AppBase):

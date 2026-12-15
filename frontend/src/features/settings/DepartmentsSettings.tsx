@@ -50,7 +50,7 @@ export function DepartmentsSettings({
 }: {
   projectUuid: string;
   toolbarExtra?: ReactNode;
-  /** People and companies of the selected department, next to its default tasks. */
+  /** People and studios of the selected department, next to its default tasks. */
   renderDetail?: (department: DepartmentOut) => ReactNode;
 }) {
   const queryClient = useQueryClient();

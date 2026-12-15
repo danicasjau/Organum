@@ -12,7 +12,7 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, BackgroundTasks, Depends, Request, Response
@@ -122,15 +122,30 @@ class InviteIn(BaseModel):
 
 
 class EnterIn(BaseModel):
+    """A guest must give a name before seeing or commenting: it signs comments and drawings."""
+
     password: str
-    name: str = Field(min_length=1, max_length=128)
+    # At least one visible character; spaces are tidied when stored.
+    name: str = Field(min_length=1, max_length=128, pattern=r"\S")
     email: str = Field(max_length=256)
+
+
+class StrokeIn(BaseModel):
+    """One stroke drawn on an item; same shape as the viewer's 2D annotation strokes."""
+
+    id: str = Field(min_length=1, max_length=64)
+    tool: Literal["free", "closed", "rect", "ellipse"] = "free"
+    color: str = Field(pattern=r"^#[0-9a-fA-F]{6}$")
+    size: float = Field(ge=0.5, le=400, allow_inf_nan=False)
+    unit: Literal["image"] = "image"
+    points: list[tuple[float, float]] = Field(min_length=1, max_length=4000)
 
 
 class CommentIn(BaseModel):
     body: str = Field(min_length=1, max_length=5000)
     time_sec: float | None = Field(default=None, ge=0, allow_inf_nan=False)
     page: int | None = Field(default=None, ge=1)
+    drawing: list[StrokeIn] | None = Field(default=None, max_length=200)
 
 
 @asynccontextmanager
@@ -154,6 +169,17 @@ async def _file(auth: Any, pdb: AsyncSession, file_id: UUID) -> tuple[FileEntry,
     if ent is None or ent.archived_at is not None:
         raise NotFoundError("file", str(file_id))
     return entry, task
+
+
+def _fps(entry: FileEntry) -> float:
+    """Frame rate of a video, to turn a comment's time into a frame; 24 when unknown."""
+    probe = entry.probe_json or {}
+    candidates: list[Any] = [probe.get("fps")]
+    candidates += [s.get("fps") for s in probe.get("streams", []) if isinstance(s, dict)]
+    for value in candidates:
+        if isinstance(value, int | float) and 0 < value < 1000:
+            return float(value)
+    return 24.0
 
 
 def _kind(entry: FileEntry) -> str:
@@ -182,12 +208,12 @@ async def _items_out(
     rows = await db.execute(
         select(ShareItem).where(ShareItem.link_id == link.id).order_by(ShareItem.position)
     )
-    out = []
+    out: list[dict[str, Any]] = []
     try:
         async with _as_creator(db, registry, creator, link.project_uuid) as (auth, pdb, _ctx):
             for it in rows.scalars():
                 try:
-                    entry, _task = await _file(auth, pdb, it.file_id)
+                    entry, task = await _file(auth, pdb, it.file_id)
                 except AppError:
                     continue  # deleted, hidden or no longer visible to the creator
                 out.append(
@@ -199,6 +225,8 @@ async def _items_out(
                         "comment": it.comment,
                         "related": it.related,
                         "file_id": str(it.file_id),
+                        "task_id": str(task.id),
+                        "fps": _fps(entry),
                     }
                 )
     except AppError:
@@ -397,6 +425,8 @@ async def _comments(db: AsyncSession, item_ids: list[UUID]) -> list[Any]:
             "body": c.body,
             "time_sec": c.time_sec,
             "page": c.page,
+            "drawing": c.drawing or [],
+            "imported": c.imported_at is not None,
             "created_at": aware(c.created_at).isoformat(),
         }
         for c in rows.scalars()
@@ -408,6 +438,22 @@ async def link_comments(link_id: UUID, auth: Auth, db: Db) -> list[Any]:
     link = await _own_link(db, auth, link_id)
     rows = await db.execute(select(ShareItem.id).where(ShareItem.link_id == link.id))
     return await _comments(db, list(rows.scalars()))
+
+
+@router.post("/share/comments/{comment_id}/imported")
+async def mark_imported(comment_id: UUID, auth: Auth, db: Db) -> Any:
+    """Remember that a guest comment was copied into its task's comments (by the link owner)."""
+    comment = await db.get(ShareComment, comment_id)
+    item = await db.get(ShareItem, comment.item_id) if comment is not None else None
+    if comment is None or item is None:
+        raise NotFoundError("share comment", str(comment_id))
+    link = await _own_link(db, auth, item.link_id)
+    if comment.imported_at is None:
+        comment.imported_at = datetime.now(UTC)
+        await _audit(db, link, "comment_imported", auth.account.id, {"comment": str(comment.id)})
+        await db.commit()
+    rows = await _comments(db, [item.id])
+    return next(c for c in rows if c["id"] == str(comment.id))
 
 
 @router.get("/share/files/{project_uuid}/{file_id}/guest-comments")
@@ -471,19 +517,20 @@ async def guest_enter(token: str, body: EnterIn, request: Request, db: Db, cfg: 
         record_failed_login("share", key, "*", max_attempts=50, lockout_minutes=15)
         raise AppError("wrong_password", "Wrong password", status_code=403)
     email = body.email.strip()
-    if not _EMAIL.match(email) or not body.name.strip():
+    name = " ".join(body.name.split())
+    if not _EMAIL.match(email) or not name:
         raise AppError("invalid_email", "Enter your name and a valid email", status_code=400)
     clear_failed_logins("share", key, ip)
     raw = secrets.token_urlsafe(32)
     db.add(
         ShareGuest(
             link_id=link.id,
-            name=body.name.strip(),
+            name=name,
             email=email,
             session_hash=ids.hash_token(raw),
         )
     )
-    await _audit(db, link, "opened", None, {"guest": body.name.strip()})
+    await _audit(db, link, "opened", None, {"guest": name})
     await db.commit()
     response = Response(status_code=204)
     response.set_cookie(
@@ -503,7 +550,8 @@ async def guest_view(token: str, request: Request, db: Db, registry: Registry) -
     link, guest = await _guest(request, db, token)
     items = await _items_out(db, registry, link)
     for i in items:
-        i.pop("file_id")  # internal ids never leave the app
+        for internal in ("file_id", "task_id", "fps"):
+            i.pop(internal)  # internal ids never leave the app
     return {
         "title": link.title,
         "expires_at": clamp_expiry(link.created_at, link.expires_at).isoformat(),
@@ -618,6 +666,7 @@ async def guest_comment(
             body=body.body,
             time_sec=body.time_sec,
             page=body.page,
+            drawing=[s.model_dump() for s in body.drawing] if body.drawing else None,
         )
     )
     people[creator.id] = creator

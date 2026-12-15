@@ -19,7 +19,7 @@ from app.services.availability import (
     parse_hhmm,
     validate_intervals,
 )
-from tests.conftest import attach_csrf_hook, login_client, strong_password
+from tests.conftest import attach_csrf_hook, login_client, post_studio, strong_password
 
 PW = strong_password()
 D = date.fromisoformat
@@ -92,8 +92,9 @@ async def test_people_scheduling_api(test_app: tuple[object, AsyncClient, str, P
     depts = {d["name"]: d for d in (await admin.get(f"{base}/departments")).json()}
     mod = depts["Modeling"]
 
-    studio = await admin.post(
-        f"{base}/companies",
+    studio = await post_studio(
+        admin,
+        f"{base}/studios",
         json={
             "name": "Studio A",
             "short_code": "STA",
@@ -103,19 +104,20 @@ async def test_people_scheduling_api(test_app: tuple[object, AsyncClient, str, P
     )
     assert studio.status_code == 201, studio.text
     studio_id = studio.json()["id"]
-    client_co = await admin.post(
-        f"{base}/companies", json={"name": "Client Co", "short_code": "CLC", "kind": "client"}
+    client_co = await post_studio(
+        admin, f"{base}/studios", json={"name": "Client Co", "short_code": "CLC", "kind": "client"}
     )
     assert client_co.status_code == 201 and client_co.json()["kind"] == "client"
     group = (
-        await admin.post(
-            f"{base}/companies",
-            json={"name": "Dubbing Group", "short_code": "DUB", "kind": "group"},
+        await post_studio(
+            admin,
+            f"{base}/studios",
+            json={"name": "Dubbing Group", "short_code": "DUB", "kind": "external"},
         )
     ).json()
 
     users: dict[str, Any] = {}
-    for name, role, company in (
+    for name, role, studio in (
         ("art_p", "artist", studio_id),
         ("art_q", "artist", None),
         ("lead_p", "lead", studio_id),
@@ -128,7 +130,7 @@ async def test_people_scheduling_api(test_app: tuple[object, AsyncClient, str, P
                 "full_name": name.upper(),
                 "password": PW,
                 "role_id": roles[role],
-                "company_id": company,
+                "studio_id": studio,
                 "department_ids": [mod["id"]] if role != "client" else [],
                 "must_change_password": False,
             },
@@ -208,7 +210,7 @@ async def test_people_scheduling_api(test_app: tuple[object, AsyncClient, str, P
 
     p_user = await period("user", art_id, "2030-01-01", "2030-01-31")
     await period("department", mod["id"], "2030-01-01", "2030-12-31")
-    p_studio = await period("company", studio_id, "2030-01-01", "2030-06-30")
+    p_studio = await period("studio", studio_id, "2030-01-01", "2030-06-30")
     assert (
         await admin.post(
             f"{base}/activation-periods",
@@ -251,7 +253,7 @@ async def test_people_scheduling_api(test_app: tuple[object, AsyncClient, str, P
         f"{base}/activation-periods/{p_studio['id']}", json={"end_date": "2030-01-10"}
     )
     warns = (await admin.get(f"{base}/schedule/warnings?task_id={task['id']}")).json()
-    assert [w["kind"] for w in warns] == ["company"]
+    assert [w["kind"] for w in warns] == ["studio"]
 
     # --- workload uses per-day capacity (exceptions + periods)
     wl = (await admin.get(f"{base}/workload?date_from=2030-01-07&date_to=2030-01-11")).json()
@@ -264,22 +266,22 @@ async def test_people_scheduling_api(test_app: tuple[object, AsyncClient, str, P
 
     # --- studio comments and linked members
     c1 = await admin.post(
-        f"{base}/companies/{studio_id}/comments", json={"body": "Contract renewed until June"}
+        f"{base}/studios/{studio_id}/comments", json={"body": "Contract renewed until June"}
     )
     assert c1.status_code == 201 and c1.json()["author_name"]
     members = await admin.put(
-        f"{base}/companies/{group['id']}/members",
+        f"{base}/studios/{group['id']}/members",
         json={"user_ids": [art_id, users["art_q"]["id"]]},
     )
     assert sorted(members.json()["linked_user_ids"]) == sorted([art_id, users["art_q"]["id"]])
     studio_members = await admin.put(
-        f"{base}/companies/{studio_id}/members", json={"user_ids": [art_id, users["art_q"]["id"]]}
+        f"{base}/studios/{studio_id}/members", json={"user_ids": [art_id, users["art_q"]["id"]]}
     )
     assert studio_members.json()["linked_user_ids"] == [users["art_q"]["id"]]  # art_p is primary
     assert sorted(studio_members.json()["primary_user_ids"]) == sorted(
         [art_id, users["lead_p"]["id"]]
     )
-    linked = (await admin.get(f"{base}/users/{art_id}/companies")).json()
+    linked = (await admin.get(f"{base}/users/{art_id}/studios")).json()
     assert linked[0] == studio_id and group["id"] in linked
 
     # --- permissions
@@ -310,21 +312,21 @@ async def test_people_scheduling_api(test_app: tuple[object, AsyncClient, str, P
         assert (await art.get(f"{base}/activation-periods")).status_code == 200
         assert (await cli.get(f"{base}/activation-periods")).status_code == 403
         assert (await cli.get(f"{base}/schedule/warnings")).status_code == 403
-        assert (await cli.get(f"{base}/companies/{studio_id}/comments")).status_code == 403
+        assert (await cli.get(f"{base}/studios/{studio_id}/comments")).status_code == 403
         assert (await cli.get(f"{base}/users/{art_id}/work-hours")).status_code == 403
         # Lead can comment (user.view) but cannot delete someone else's note or link members.
-        lc = await lead.post(f"{base}/companies/{studio_id}/comments", json={"body": "ok"})
+        lc = await lead.post(f"{base}/studios/{studio_id}/comments", json={"body": "ok"})
         assert lc.status_code == 201
         assert (
-            await lead.delete(f"{base}/companies/{studio_id}/comments/{c1.json()['id']}")
+            await lead.delete(f"{base}/studios/{studio_id}/comments/{c1.json()['id']}")
         ).status_code == 403
         assert (
-            await lead.delete(f"{base}/companies/{studio_id}/comments/{lc.json()['id']}")
+            await lead.delete(f"{base}/studios/{studio_id}/comments/{lc.json()['id']}")
         ).status_code == 204
         assert (
-            await lead.put(f"{base}/companies/{studio_id}/members", json={"user_ids": []})
+            await lead.put(f"{base}/studios/{studio_id}/members", json={"user_ids": []})
         ).status_code == 403
-        notes = (await lead.get(f"{base}/companies/{studio_id}/comments")).json()
+        notes = (await lead.get(f"{base}/studios/{studio_id}/comments")).json()
         assert [n["body"] for n in notes] == ["Contract renewed until June"]
     finally:
         for c in (art, lead, cli):

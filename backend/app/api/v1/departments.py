@@ -54,7 +54,6 @@ def _default_task_out(t: DepartmentDefaultTask) -> DefaultTaskOut:
         needs_client_review=t.needs_client_review,
         default_priority=cast(Literal["normal", "high", "stopper"], t.default_priority),
         default_bid_hours=t.default_bid_hours,
-        default_complexity=t.default_complexity,
     )
 
 
@@ -342,7 +341,6 @@ async def add_default_task(
         needs_client_review=payload.needs_client_review,
         default_priority=payload.default_priority,
         default_bid_hours=payload.default_bid_hours,
-        default_complexity=payload.default_complexity,
     )
     db.add(task)
     await db.commit()
@@ -376,8 +374,6 @@ async def update_default_task(
         task.default_priority = payload.default_priority
     if payload.default_bid_hours is not None:
         task.default_bid_hours = payload.default_bid_hours
-    if payload.default_complexity is not None:
-        task.default_complexity = payload.default_complexity
     await db.commit()
     await db.refresh(task)
     return _default_task_out(task)

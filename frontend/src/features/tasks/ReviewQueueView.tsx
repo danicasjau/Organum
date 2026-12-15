@@ -8,7 +8,6 @@ import {
   Icon,
   SegmentedControl,
   Spinner,
-  StatusChip,
   Text,
   useToast,
   type ButtonVariant,
@@ -29,6 +28,7 @@ import { TaskTransitionDialog } from './TaskTransitionDialog';
 import './ReviewQueueView.css';
 import { DepartmentTag } from '../departments/DepartmentTag';
 import { TaskUnreadDot } from '../reviews/TaskUnreadDot';
+import { StatusMenu } from './statusChange';
 
 type QueueEntry = ReviewQueueItemOut | ClientReviewQueueItemOut;
 type AnyVersion = ProductVersionOut | NonNullable<ClientProductOut['versions']>[number];
@@ -125,7 +125,14 @@ function Row({
         </div>
         <div className="org-rqueue__line">
           <DepartmentTag name={item.department_name} />
-          <StatusChip status={item.status} compact />
+          <StatusMenu
+            task={{
+              id: item.task_id,
+              task_code: item.task_code,
+              task_name: item.task_name,
+              status: item.status,
+            }}
+          />
           {item.submitted_version_label && (
             <Badge tone="neutral">{item.submitted_version_label}</Badge>
           )}

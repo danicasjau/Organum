@@ -2,9 +2,19 @@ import { apiFetch, type AuthMeOut } from './client';
 
 /** Endpoints added by the v04 integration (accounts, projects, costs, share, notifications). */
 
+/** Kind of studio: our own team, a vendor, a client, or a group of people. */
+export type StudioKind = 'internal' | 'external' | 'client' | 'group';
+export const STUDIO_KINDS: ReadonlyArray<{ value: StudioKind; label: string }> = [
+  { value: 'internal', label: 'Internal' },
+  { value: 'external', label: 'External' },
+  { value: 'client', label: 'Client' },
+  { value: 'group', label: 'Group' },
+];
+/** A studio (global). Created only in the Studios menu; projects link to it. */
 export interface StudioOut {
   id: string;
   name: string;
+  kind: StudioKind;
   color: string;
   has_logo: boolean;
   logo_version: string | null;
@@ -37,7 +47,6 @@ export interface AccountRow {
   display_name: string;
   email: string | null;
   role: string;
-  power: number;
   studio_id: string | null;
   studio_name: string | null;
   active: boolean;
@@ -51,14 +60,18 @@ export interface AccountRow {
     extra_permissions: Record<string, MemberRule>;
   }[];
   active_tasks: number;
-  companies: string[];
+  studios: string[];
   avatar_url: string | null;
   can_edit: boolean;
 }
-/** Per-person rule of a project: remove a capability, or let a minimum level through. */
+/** Per-person override in a project; it always beats the role. Absent = follow the role. */
 export type MemberRule = 'deny' | 'allow';
-/** Minimum levels (account power) of a project. */
-export type FloorRule = 'entity.create' | 'entity.modify' | 'task.modify';
+/** A role a person can hold: built-in, or created by an Admin. */
+export interface RoleRow {
+  name: string;
+  label: string;
+  system: boolean;
+}
 export interface EntityOptions {
   types: string[];
   /** Department ids each entity type starts with. */
@@ -70,7 +83,6 @@ export interface MemberRow {
   username: string;
   display_name: string;
   role: string;
-  power: number;
   active: boolean;
   role_override: string | null;
   extra_permissions: Record<string, MemberRule>;
@@ -89,7 +101,6 @@ export interface FolderRow {
   visibility: 'inherit' | 'restricted';
 }
 export interface GlobalSettings {
-  power_drag_dates: number;
   smtp_configured: boolean;
   smtp?: {
     host?: string;
@@ -186,8 +197,18 @@ export interface Financing {
   project_uuid: string;
   studio_id: string;
   total_budget: number;
+  /** Per month: every cost, the paid ones, and what the team expected (null: none given). */
+  spending: { months: string[]; budgeted: number[]; spent: number[]; projected: (number | null)[] };
+  /** Expected spending per month ("YYYY-MM"), as entered. */
+  projection: Record<string, number>;
   sources: CostSource[];
   totals: Record<string, number>;
+}
+export interface EntityCosts {
+  studio_id: string;
+  studio_name: string;
+  can_write: boolean;
+  items: CostItem[];
 }
 export interface Attachment {
   id: string;
@@ -215,6 +236,8 @@ export interface CostItemIn {
   description: string;
   tags: string[];
   task_id: string | null;
+  /** Entities this cost pays for. */
+  entities: string[];
   eventualities: Eventuality[];
 }
 export interface CostItem extends CostItemIn {
@@ -321,6 +344,19 @@ export interface ShareItem {
   kind: 'image' | 'video' | 'audio' | 'pdf' | 'text' | 'preview';
   comment: string;
   related: string[];
+  /** Internal only (never sent to guests). */
+  file_id?: string;
+  task_id?: string;
+  fps?: number;
+}
+/** A stroke drawn on a review item: the viewer's 2D annotation format, in media pixels. */
+export interface ReviewStroke {
+  id: string;
+  tool: 'free' | 'closed' | 'rect' | 'ellipse';
+  color: string;
+  size: number;
+  unit: 'image';
+  points: Array<[number, number]>;
 }
 export interface ShareComment {
   id: string;
@@ -330,6 +366,9 @@ export interface ShareComment {
   body: string;
   time_sec: number | null;
   page: number | null;
+  drawing: ReviewStroke[];
+  /** Copied into the task's comments already. */
+  imported: boolean;
   created_at: string;
 }
 export interface ShareLink {
@@ -442,15 +481,10 @@ export const v04 = {
   removeCover: (p: string) => send<void>('DELETE', `${D}/projects/${q(p)}/cover`),
   putProjectStudios: (p: string, rows: { studio_id: string; share_pct: number }[]) =>
     send<ProjectStudio[]>('PUT', `${D}/projects/${q(p)}/studios`, rows),
-  entityOptions: (p: string) => apiFetch<EntityOptions>(`/api/v1/projects/${q(p)}/options/entities`),
+  entityOptions: (p: string) =>
+    apiFetch<EntityOptions>(`/api/v1/projects/${q(p)}/options/entities`),
   putEntityOptions: (p: string, body: EntityOptions) =>
     send<EntityOptions>('PUT', `/api/v1/projects/${q(p)}/options/entities`, body),
-  floors: (p: string) =>
-    apiFetch<{ floors: Record<FloorRule, number> }>(`/api/v1/projects/${q(p)}/options/floors`),
-  putFloors: (p: string, floors: Partial<Record<FloorRule, number>>) =>
-    send<{ floors: Record<FloorRule, number> }>('PUT', `/api/v1/projects/${q(p)}/options/floors`, {
-      floors,
-    }),
   members: (p: string) => apiFetch<MemberRow[]>(`${D}/projects/${q(p)}/members`),
   putMember: (
     p: string,
@@ -460,18 +494,16 @@ export const v04 = {
   removeMember: (p: string, a: string) =>
     send<void>('DELETE', `${D}/projects/${q(p)}/members/${q(a)}`),
   studios: () => apiFetch<StudioOut[]>(`${D}/studios`),
-  createStudio: (name: string, color: string) =>
-    send<StudioOut>('POST', `${D}/studios`, { name, color }),
-  patchStudio: (id: string, name: string, color: string) =>
-    send<StudioOut>('PATCH', `${D}/studios/${q(id)}`, { name, color }),
+  createStudio: (name: string, kind: StudioKind, color: string) =>
+    send<StudioOut>('POST', `${D}/studios`, { name, kind, color }),
+  patchStudio: (id: string, name: string, kind: StudioKind, color: string) =>
+    send<StudioOut>('PATCH', `${D}/studios/${q(id)}`, { name, kind, color }),
   uploadStudioLogo: (id: string, file: File) => form<void>(`${D}/studios/${q(id)}/logo`, file),
   studioLogoUrl: (s: StudioOut) =>
     s.has_logo ? `${D}/studios/${q(s.id)}/logo?v=${q(s.logo_version ?? '')}` : null,
   deleteStudio: (id: string) => send<void>('DELETE', `${D}/studios/${q(id)}`),
-  importStudios: () => send<{ added: string[] }>('POST', `${D}/studios/import`),
   accounts: () => apiFetch<AccountRow[]>(`${D}/accounts`),
-  createAccount: (body: Record<string, unknown>) =>
-    send<AccountRow>('POST', `${D}/accounts`, body),
+  createAccount: (body: Record<string, unknown>) => send<AccountRow>('POST', `${D}/accounts`, body),
   patchAccount: (id: string, body: Record<string, unknown>) =>
     send<AccountRow>('PATCH', `${D}/accounts/${q(id)}`, body),
   deleteAccount: (id: string) => send<void>('DELETE', `${D}/accounts/${q(id)}`),
@@ -486,18 +518,21 @@ export const v04 = {
   uploadFolderImage: (p: string, rel: string, file: File) =>
     form<void>(`${D}/projects/${q(p)}/folder-image?rel_path=${q(rel)}`, file),
   folderImageUrl: (p: string, f: FolderRow) =>
-    f.image
-      ? `${D}/projects/${q(p)}/folder-image?rel_path=${q(f.rel_path)}&v=${q(f.image)}`
-      : null,
+    f.image ? `${D}/projects/${q(p)}/folder-image?rel_path=${q(f.rel_path)}&v=${q(f.image)}` : null,
   entityAccess: (p: string, id: string) =>
-    apiFetch<{ visibility: 'inherit' | 'restricted'; cost_sensitive: boolean; rules: AccessRule[] }>(
-      `${D}/projects/${q(p)}/entity-access/${q(id)}`,
-    ),
+    apiFetch<{
+      visibility: 'inherit' | 'restricted';
+      cost_sensitive: boolean;
+      rules: AccessRule[];
+    }>(`${D}/projects/${q(p)}/entity-access/${q(id)}`),
   putEntityAccess: (p: string, id: string, body: Record<string, unknown>) =>
     send<void>('PUT', `${D}/projects/${q(p)}/entity-access/${q(id)}`, body),
   settings: () => apiFetch<GlobalSettings>(`${D}/settings`),
-  putSettings: (power_drag_dates: number) =>
-    send<GlobalSettings>('PUT', `${D}/settings`, { power_drag_dates }),
+  roles: () => apiFetch<RoleRow[]>(`${D}/roles`),
+  createRole: (label: string) => send<RoleRow[]>('POST', `${D}/roles`, { label }),
+  renameRole: (name: string, label: string) =>
+    send<RoleRow[]>('PATCH', `${D}/roles/${q(name)}`, { label }),
+  deleteRole: (name: string) => send<RoleRow[]>('DELETE', `${D}/roles/${q(name)}`),
   putSmtp: (body: Record<string, unknown>) =>
     send<GlobalSettings>('PUT', `${D}/settings/smtp`, body),
   testSmtp: (to: string, kind: 'test' | 'welcome' = 'test') =>
@@ -506,14 +541,10 @@ export const v04 = {
   language: () => apiFetch<{ language: Language | null }>(`${D}/me/language`),
   putLanguage: (language: Language) =>
     send<{ language: Language }>('PUT', `${D}/me/language`, { language }),
-  defaultDepartments: () => apiFetch<string[]>(`${D}/defaults/departments`),
-  putDefaultDepartments: (names: string[]) =>
-    send<string[]>('PUT', `${D}/defaults/departments`, names),
   capabilities: () => apiFetch<CapabilityMatrix>(`${D}/capabilities`),
   putCapability: (role: string, capability: string, allowed: boolean) =>
     send<CapabilityMatrix>('PUT', `${D}/capabilities`, { role, capability, allowed }),
-  audit: (p?: string) =>
-    apiFetch<AuditRow[]>(`${D}/audit${p ? `?project_uuid=${q(p)}` : ''}`),
+  audit: (p?: string) => apiFetch<AuditRow[]>(`${D}/audit${p ? `?project_uuid=${q(p)}` : ''}`),
 
   costScopes: () => apiFetch<CostScope[]>('/api/v1/cost/scopes'),
   costTags: () => apiFetch<string[]>('/api/v1/cost/tags'),
@@ -521,6 +552,18 @@ export const v04 = {
   financing: (p: string, s: string) => apiFetch<Financing>(`${cost(p, s)}/financing`),
   putBudget: (p: string, s: string, total_budget: number) =>
     send<void>('PUT', `${cost(p, s)}/budget`, { total_budget }),
+  putProjection: (p: string, s: string, months: Record<string, number>) =>
+    send<void>('PUT', `${cost(p, s)}/projection`, { months }),
+  entityCosts: (p: string, entity: string) =>
+    apiFetch<EntityCosts[]>(`/api/v1/cost/entity/${q(p)}/${q(entity)}/costs`),
+  bindEntity: (
+    p: string,
+    s: string,
+    item: string,
+    body: { entity_id: string; rev?: number; price?: number | null },
+  ) => send<CostItem>('POST', `${cost(p, s)}/items/${q(item)}/entities`, body),
+  unbindEntity: (p: string, s: string, item: string, entity: string) =>
+    send<void>('DELETE', `${cost(p, s)}/items/${q(item)}/entities/${q(entity)}`),
   saveSource: (p: string, s: string, id: string | null, body: Record<string, unknown>) =>
     send<unknown>(id ? 'PUT' : 'POST', `${cost(p, s)}/sources${id ? `/${q(id)}` : ''}`, body),
   deleteSource: (p: string, s: string, id: string) =>
@@ -533,7 +576,7 @@ export const v04 = {
     body: { rev: number; start: string; end: string | null },
   ) => send<void>('PATCH', `${cost(p, s)}/sources/${q(source)}/dates/${q(date)}`, body),
   costItems: (p: string, s: string, all: boolean) =>
-    apiFetch<CostItem[]>(`${cost(p, s)}/items${all ? '?all_companies=true' : ''}`),
+    apiFetch<CostItem[]>(`${cost(p, s)}/items${all ? '?all_studios=true' : ''}`),
   saveItem: (p: string, s: string, id: string | null, body: CostItemIn) =>
     send<CostItem>(id ? 'PUT' : 'POST', `${cost(p, s)}/items${id ? `/${q(id)}` : ''}`, body),
   previewItem: (body: CostItemIn) =>
@@ -577,8 +620,7 @@ export const v04 = {
     send<{ number: number }>('POST', `${cost(p, s)}/versions/${q(v)}/restore`),
   costExportUrl: (p: string, s: string, tab: string, fmt: string) =>
     `${cost(p, s)}/export/${tab}.${fmt}`,
-  superOverview: (query: string) =>
-    apiFetch<SuperOverview>(`/api/v1/cost/super/overview${query}`),
+  superOverview: (query: string) => apiFetch<SuperOverview>(`/api/v1/cost/super/overview${query}`),
   superExportUrl: (fmt: string, query: string) => `/api/v1/cost/super/export.${fmt}${query}`,
 
   shareLinks: () => apiFetch<ShareLink[]>('/api/v1/share/links'),
@@ -589,8 +631,7 @@ export const v04 = {
     send<ShareLink>('POST', `/api/v1/share/links/${q(id)}/extend`, { expires_at }),
   inviteShare: (id: string, emails: string[]) =>
     send<{ emails_sent: boolean }>('POST', `/api/v1/share/links/${q(id)}/invite`, { emails }),
-  shareComments: (id: string) =>
-    apiFetch<ShareComment[]>(`/api/v1/share/links/${q(id)}/comments`),
+  shareComments: (id: string) => apiFetch<ShareComment[]>(`/api/v1/share/links/${q(id)}/comments`),
   fileGuestComments: (p: string, f: string) =>
     apiFetch<ShareComment[]>(`/api/v1/share/files/${q(p)}/${q(f)}/guest-comments`),
   guestEnter: (t: string, body: { password: string; name: string; email: string }) =>
@@ -601,11 +642,17 @@ export const v04 = {
   guestComment: (
     t: string,
     item: string,
-    body: { body: string; time_sec: number | null; page: number | null },
+    body: {
+      body: string;
+      time_sec: number | null;
+      page: number | null;
+      drawing?: ReviewStroke[] | null;
+    },
   ) => send<ShareComment>('POST', `/api/v1/guest/${q(t)}/items/${q(item)}/comments`, body),
+  markShareCommentImported: (commentId: string) =>
+    send<ShareComment>('POST', `/api/v1/share/comments/${q(commentId)}/imported`),
 
-  notifications: (query: string) =>
-    apiFetch<NotificationRow[]>(`/api/v1/notifications${query}`),
+  notifications: (query: string) => apiFetch<NotificationRow[]>(`/api/v1/notifications${query}`),
   unreadCount: () => apiFetch<{ count: number }>('/api/v1/notifications/unread-count'),
   markRead: (ids: string[], all = false) =>
     send<void>('POST', '/api/v1/notifications/read', { ids, all }),
@@ -634,7 +681,8 @@ export const v04 = {
   annotatedXlsxUrl: (p: string, f: string) => `${files(p, f)}/annotated.xlsx`,
 };
 
-export const ROLE_LABELS: Record<string, string> = {
+/** Labels of the built-in roles; custom ones are learnt from `v04.roles()` (see useRoles). */
+const ROLE_LABELS: Record<string, string> = {
   admin: 'Admin',
   executive_producer: 'Executive Producer',
   producer: 'Producer',
@@ -646,7 +694,17 @@ export const ROLE_LABELS: Record<string, string> = {
   external: 'External',
   client: 'Client',
 };
-export const roleLabel = (r: string) => ROLE_LABELS[r] ?? r;
+const customLabels: Record<string, string> = {};
+export const SUPER_ROLES: readonly string[] = ['admin', 'executive_producer'];
+/** Remember the labels of every role (called by useRoles). */
+export function learnRoles(rows: readonly RoleRow[]): void {
+  for (const r of rows) if (!r.system) customLabels[r.name] = r.label;
+}
+export const roleLabel = (r: string) => ROLE_LABELS[r] ?? customLabels[r] ?? r;
+/** Built-in roles, used until the full list has loaded. */
+export const SYSTEM_ROLE_ROWS: readonly RoleRow[] = Object.entries(ROLE_LABELS).map(
+  ([name, label]) => ({ name, label, system: true }),
+);
 
 const MONEY = new Intl.NumberFormat('en-GB', {
   minimumFractionDigits: 2,

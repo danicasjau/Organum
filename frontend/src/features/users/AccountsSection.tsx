@@ -8,7 +8,6 @@ import {
   Checkbox,
   ConfirmDialog,
   Dialog,
-  NumberField,
   Panel,
   PasswordField,
   SearchField,
@@ -17,14 +16,22 @@ import {
   TextField,
   useToast,
 } from '../../components/ui';
-import { errorText, ROLE_LABELS, roleLabel, v04, type AccountRow } from '../../lib/api/v04';
+import { errorText, roleLabel, SUPER_ROLES, v04, type AccountRow } from '../../lib/api/v04';
 import { useAuthStore } from '../auth/authStore';
-import { RoleOverrideSelect } from '../project/MembersMatrix';
+import { RoleOverrideSelect } from './PermissionOverrides';
+import { useRoles } from './useRoles';
 import { useProjectCards } from '../project/projectMode';
 import '../project/project.css';
 import { PersonPermissions, PersonWork } from './PersonPanels';
 
-const ROLE_OPTIONS = Object.entries(ROLE_LABELS).map(([value, label]) => ({ value, label }));
+/** Roles this person may give: only an Admin gives Admin or Executive Producer. */
+function useRoleOptions(): { value: string; label: string }[] {
+  const roles = useRoles();
+  const isAdmin = useAuthStore((s) => s.auth?.user.role_name === 'admin');
+  return roles
+    .filter((r) => isAdmin || !SUPER_ROLES.includes(r.name))
+    .map((r) => ({ value: r.name, label: r.label }));
+}
 
 function AccountDrawer({ row, onError }: { row: AccountRow; onError: (m: string) => void }) {
   const queryClient = useQueryClient();
@@ -41,12 +48,12 @@ function AccountDrawer({ row, onError }: { row: AccountRow; onError: (m: string)
     display_name: row.display_name,
     email: row.email ?? '',
     role: row.role,
-    power: row.power,
     studio_id: row.studio_id ?? '',
     active: row.active,
     cost_read_only: row.cost_read_only,
   });
   const [temp, setTemp] = useState<string | null>(null);
+  const roleOptions = useRoleOptions();
   const ro = !row.can_edit;
   const run = async (job: () => Promise<unknown>) => {
     try {
@@ -69,175 +76,179 @@ function AccountDrawer({ row, onError }: { row: AccountRow; onError: (m: string)
   };
   const outside = cards.filter(
     (c) =>
-      c.capabilities.includes('user.manage') && !row.projects.some((p) => p.project_uuid === c.uuid),
+      c.capabilities.includes('user.manage') &&
+      !row.projects.some((p) => p.project_uuid === c.uuid),
   );
   return (
     <aside className="org-person" aria-label={`User ${row.display_name}`}>
       <div className="org-person__head">
-        <Avatar username={row.username} fullName={row.display_name} avatarUrl={row.avatar_url} size={40} />
+        <Avatar
+          username={row.username}
+          fullName={row.display_name}
+          avatarUrl={row.avatar_url}
+          size={40}
+        />
         <strong>{row.display_name}</strong>
         <Badge tone="accent">{roleLabel(row.role)}</Badge>
         {!row.active && <Badge tone="warning">Disabled</Badge>}
       </div>
       {ro && (
-        <Banner severity="info">You can only edit people with less power than you.</Banner>
+        <Banner severity="info">
+          Only an Admin edits Admins, Executive Producers and their own account.
+        </Banner>
       )}
       <Panel title="Account" collapsible>
         <div className="org-person__body">
-      <div className="org-xform">
-        <Text>Name</Text>
-        <TextField
-          aria-label="Name"
-          disabled={ro}
-          value={draft.display_name}
-          onChange={(e) => setDraft({ ...draft, display_name: e.target.value })}
-        />
-        <Text>Email</Text>
-        <TextField
-          aria-label="Email"
-          disabled={ro}
-          value={draft.email}
-          onChange={(e) => setDraft({ ...draft, email: e.target.value })}
-        />
-        <Text>Role</Text>
-        <Select
-          ariaLabel="Role"
-          disabled={ro}
-          value={draft.role}
-          options={ROLE_OPTIONS}
-          onChange={(role) => setDraft({ ...draft, role })}
-        />
-        <Text>Power</Text>
-        <NumberField
-          ariaLabel="Power"
-          mode="int"
-          min={0}
-          max={100}
-          disabled={ro}
-          value={draft.power}
-          onChange={(power) => setDraft({ ...draft, power })}
-        />
-        <Text>Home studio</Text>
-        <Select
-          ariaLabel="Home studio"
-          disabled={ro}
-          value={draft.studio_id}
-          options={[
-            { value: '', label: 'None' },
-            ...studios.map((s) => ({ value: s.id, label: s.name })),
-          ]}
-          onChange={(studio_id) => setDraft({ ...draft, studio_id })}
-        />
-        <Text>Active tasks</Text>
-        <Text>{row.active_tasks}</Text>
-        <Text>Companies</Text>
-        <Text>{row.companies.join(', ') || '—'}</Text>
-      </div>
-      <Checkbox
-        label="Account active"
-        disabled={ro}
-        checked={draft.active}
-        onChange={(active) => setDraft({ ...draft, active })}
-      />
-      {isSuper && (
-        <Checkbox
-          label="Cost Control is read-only"
-          disabled={ro}
-          checked={draft.cost_read_only}
-          onChange={(cost_read_only) => setDraft({ ...draft, cost_read_only })}
-        />
-      )}
-      <div className="org-xpage__bar">
-        <Button variant="primary" disabled={ro} onClick={() => void save()}>
-          Save
-        </Button>
-        <Button
-          disabled={ro}
-          onClick={() =>
-            void run(async () => setTemp((await v04.resetAccount(row.id)).temporary_password))
-          }
-        >
-          Reset password
-        </Button>
-        {row.email && (
-          <Button
+          <div className="org-xform">
+            <Text>Name</Text>
+            <TextField
+              aria-label="Name"
+              disabled={ro}
+              value={draft.display_name}
+              onChange={(e) => setDraft({ ...draft, display_name: e.target.value })}
+            />
+            <Text>Email</Text>
+            <TextField
+              aria-label="Email"
+              disabled={ro}
+              value={draft.email}
+              onChange={(e) => setDraft({ ...draft, email: e.target.value })}
+            />
+            <Text>Role</Text>
+            <Select
+              ariaLabel="Role"
+              disabled={ro}
+              value={draft.role}
+              options={
+                roleOptions.some((o) => o.value === draft.role)
+                  ? roleOptions
+                  : [...roleOptions, { value: draft.role, label: roleLabel(draft.role) }]
+              }
+              onChange={(role) => setDraft({ ...draft, role })}
+            />
+            <Text>Home studio</Text>
+            <Select
+              ariaLabel="Home studio"
+              disabled={ro}
+              value={draft.studio_id}
+              options={[
+                { value: '', label: 'None' },
+                ...studios.map((s) => ({ value: s.id, label: s.name })),
+              ]}
+              onChange={(studio_id) => setDraft({ ...draft, studio_id })}
+            />
+            <Text>Active tasks</Text>
+            <Text>{row.active_tasks}</Text>
+            <Text>Studios</Text>
+            <Text>{row.studios.join(', ') || '—'}</Text>
+          </div>
+          <Checkbox
+            label="Account active"
             disabled={ro}
-            title={`Email ${row.email} a link to choose a password`}
-            onClick={() =>
-              void run(async () => {
-                await v04.sendWelcome(row.id);
-                toast.push('success', `Welcome email sent to ${row.email}`);
-              })
-            }
+            checked={draft.active}
+            onChange={(active) => setDraft({ ...draft, active })}
+          />
+          {isSuper && (
+            <Checkbox
+              label="Cost Control is read-only"
+              disabled={ro}
+              checked={draft.cost_read_only}
+              onChange={(cost_read_only) => setDraft({ ...draft, cost_read_only })}
+            />
+          )}
+          <div className="org-xpage__bar">
+            <Button variant="primary" disabled={ro} onClick={() => void save()}>
+              Save
+            </Button>
+            <Button
+              disabled={ro}
+              onClick={() =>
+                void run(async () => setTemp((await v04.resetAccount(row.id)).temporary_password))
+              }
+            >
+              Reset password
+            </Button>
+            {row.email && (
+              <Button
+                disabled={ro}
+                title={`Email ${row.email} a link to choose a password`}
+                onClick={() =>
+                  void run(async () => {
+                    await v04.sendWelcome(row.id);
+                    toast.push('success', `Welcome email sent to ${row.email}`);
+                  })
+                }
+              >
+                Send welcome email
+              </Button>
+            )}
+            {canDelete && (
+              <Button variant="danger" onClick={() => setDeleting(true)}>
+                Delete user…
+              </Button>
+            )}
+          </div>
+          <ConfirmDialog
+            open={deleting}
+            onOpenChange={setDeleting}
+            title="Delete user"
+            confirmLabel="Delete user"
+            onConfirm={async () => {
+              await run(async () => {
+                await v04.deleteAccount(row.id);
+                toast.push('success', `Deleted ${row.username}`);
+              });
+            }}
           >
-            Send welcome email
-          </Button>
-        )}
-        {canDelete && (
-          <Button variant="danger" onClick={() => setDeleting(true)}>
-            Delete user…
-          </Button>
-        )}
-      </div>
-      <ConfirmDialog
-        open={deleting}
-        onOpenChange={setDeleting}
-        title="Delete user"
-        confirmLabel="Delete user"
-        onConfirm={async () => {
-          await run(async () => {
-            await v04.deleteAccount(row.id);
-            toast.push('success', `Deleted ${row.username}`);
-          });
-        }}
-      >
-        <Text>
-          Delete <strong>{row.display_name}</strong> ({row.username})? They can no longer sign in
-          and leave every project. Their work (tasks, versions, comments) keeps their name. This
-          cannot be undone; to keep the account, untick Account active instead.
-        </Text>
-      </ConfirmDialog>
+            <Text>
+              Delete <strong>{row.display_name}</strong> ({row.username})? They can no longer sign
+              in and leave every project. Their work (tasks, versions, comments) keeps their name.
+              This cannot be undone; to keep the account, untick Account active instead.
+            </Text>
+          </ConfirmDialog>
         </div>
       </Panel>
       <PersonPermissions row={row} />
       <PersonWork row={row} />
       <Panel title="Projects" collapsible>
         <div className="org-person__body">
-      {row.projects.map((p) => (
-        <div key={p.project_uuid} className="org-xpage__bar">
-          <Text>{p.title}</Text>
-          <RoleOverrideSelect
-            value={p.role_override}
-            disabled={ro}
-            onChange={(role_override) =>
-              void run(() =>
-                v04.putMember(p.project_uuid, row.id, {
-                  role_override,
-                  extra_permissions: p.extra_permissions,
-                }),
-              )
-            }
-          />
-          <Button
-            size="sm"
-            disabled={ro}
-            onClick={() => void run(() => v04.removeMember(p.project_uuid, row.id))}
-          >
-            Remove
-          </Button>
-        </div>
-      ))}
-      {!ro && outside.length > 0 && (
-        <Select
-          ariaLabel="Add to project"
-          placeholder="Add to project…"
-          value=""
-          options={outside.map((c) => ({ value: c.uuid, label: c.title }))}
-          onChange={(p) =>
-            void run(() => v04.putMember(p, row.id, { role_override: null, extra_permissions: {} }))
-          }
-        />
-      )}
+          {row.projects.map((p) => (
+            <div key={p.project_uuid} className="org-xpage__bar">
+              <Text>{p.title}</Text>
+              <RoleOverrideSelect
+                value={p.role_override}
+                disabled={ro}
+                onChange={(role_override) =>
+                  void run(() =>
+                    v04.putMember(p.project_uuid, row.id, {
+                      role_override,
+                      extra_permissions: p.extra_permissions,
+                    }),
+                  )
+                }
+              />
+              <Button
+                size="sm"
+                disabled={ro}
+                onClick={() => void run(() => v04.removeMember(p.project_uuid, row.id))}
+              >
+                Remove
+              </Button>
+            </div>
+          ))}
+          {!ro && outside.length > 0 && (
+            <Select
+              ariaLabel="Add to project"
+              placeholder="Add to project…"
+              value=""
+              options={outside.map((c) => ({ value: c.uuid, label: c.title }))}
+              onChange={(p) =>
+                void run(() =>
+                  v04.putMember(p, row.id, { role_override: null, extra_permissions: {} }),
+                )
+              }
+            />
+          )}
         </div>
       </Panel>
       <Dialog
@@ -265,6 +276,7 @@ function CreateAccount({ onDone }: { onDone: (error?: string) => void }) {
     studio_id: '',
   });
   const [projects, setProjects] = useState<string[]>([]);
+  const roleOptions = useRoleOptions();
   const submit = async () => {
     try {
       await v04.createAccount({ ...f, studio_id: f.studio_id || null, project_uuids: projects });
@@ -290,7 +302,12 @@ function CreateAccount({ onDone }: { onDone: (error?: string) => void }) {
     >
       <div className="org-xform">
         {(['username', 'display_name', 'email'] as const).map((k) => (
-          <FormText key={k} label={k.replace('_', ' ')} value={f[k]} set={(v) => setF({ ...f, [k]: v })} />
+          <FormText
+            key={k}
+            label={k.replace('_', ' ')}
+            value={f[k]}
+            set={(v) => setF({ ...f, [k]: v })}
+          />
         ))}
         <Text>Temporary password</Text>
         <PasswordField
@@ -303,7 +320,7 @@ function CreateAccount({ onDone }: { onDone: (error?: string) => void }) {
         <Select
           ariaLabel="Role"
           value={f.role}
-          options={ROLE_OPTIONS}
+          options={roleOptions}
           onChange={(role) => setF({ ...f, role })}
         />
         <Text>Home studio</Text>
@@ -334,7 +351,15 @@ function CreateAccount({ onDone }: { onDone: (error?: string) => void }) {
   );
 }
 
-function FormText({ label, value, set }: { label: string; value: string; set: (v: string) => void }) {
+function FormText({
+  label,
+  value,
+  set,
+}: {
+  label: string;
+  value: string;
+  set: (v: string) => void;
+}) {
   return (
     <>
       <Text>{label}</Text>
@@ -381,10 +406,14 @@ export function AccountsSection() {
               data-selected={a.id === selected ? 'true' : undefined}
               onClick={() => setSelected(a.id)}
             >
-              <Avatar username={a.username} fullName={a.display_name} avatarUrl={a.avatar_url} size={24} />
+              <Avatar
+                username={a.username}
+                fullName={a.display_name}
+                avatarUrl={a.avatar_url}
+                size={24}
+              />
               <strong>{a.display_name}</strong>
               <Badge tone="neutral">{roleLabel(a.role)}</Badge>
-              <Text variant="muted">Power {a.power}</Text>
               {a.studio_name && <Text variant="muted">{a.studio_name}</Text>}
               {!a.active && <Badge tone="warning">Disabled</Badge>}
               <span className="org-xpage__grow" />
@@ -395,7 +424,7 @@ export function AccountsSection() {
         </div>
         {row && (
           <AccountDrawer
-            key={`${row.id}${row.role}${row.power}`}
+            key={`${row.id}${row.role}`}
             row={row}
             onError={(m) => toast.push('danger', m)}
           />

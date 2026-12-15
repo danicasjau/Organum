@@ -18,7 +18,7 @@ from app.services.confo_service import (
     parse_cell,
     read_csv,
 )
-from tests.conftest import attach_csrf_hook, login_client, strong_password
+from tests.conftest import attach_csrf_hook, login_client, post_studio, strong_password
 
 STRONG_PW = strong_password()
 
@@ -149,8 +149,9 @@ async def _setup(admin: AsyncClient, base: str) -> dict[str, Any]:
         ents[f"{parent}/{name}".strip("/")] = r.json()
     roles = {r["name"]: r["id"] for r in (await admin.get(f"{base}/roles")).json()}
     vendor = (
-        await admin.post(
-            f"{base}/companies",
+        await post_studio(
+            admin,
+            f"{base}/studios",
             json={
                 "name": "FX Co",
                 "short_code": "FXC",
@@ -160,12 +161,12 @@ async def _setup(admin: AsyncClient, base: str) -> dict[str, Any]:
         )
     ).json()
     client_co = (
-        await admin.post(
-            f"{base}/companies", json={"name": "Cli", "short_code": "CLI", "kind": "external"}
+        await post_studio(
+            admin, f"{base}/studios", json={"name": "Cli", "short_code": "CLI", "kind": "external"}
         )
     ).json()
     users: dict[str, Any] = {}
-    for uname, role, company in (
+    for uname, role, studio in (
         ("prod_c", "producer", None),
         ("art_c", "artist", None),
         ("ext_c", "external", vendor["id"]),
@@ -178,7 +179,7 @@ async def _setup(admin: AsyncClient, base: str) -> dict[str, Any]:
                 "full_name": uname.upper(),
                 "password": STRONG_PW,
                 "role_id": roles[role],
-                "company_id": company,
+                "studio_id": studio,
                 "department_ids": [fx["id"]] if role == "external" else [],
                 "must_change_password": False,
             },
@@ -430,7 +431,7 @@ async def test_confo_columns_cells_import_and_permissions(
             await art.post(f"{base}/confo/import/preview", json={"csv_text": csv_text})
         ).status_code == 403
 
-        # External sees only its company's department entities.
+        # External sees only its studio's department entities.
         ext_rows = [r["rel_path"] for r in (await ext.get(f"{base}/confo")).json()["rows"]]
         assert ext_rows == ["sh020"]
 

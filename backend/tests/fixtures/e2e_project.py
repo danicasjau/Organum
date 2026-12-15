@@ -29,7 +29,7 @@ from app.core.settings import Settings, get_settings
 from app.db.app_migrations import upgrade_app_db
 from app.db.session import create_engine_and_sessionmaker
 from app.formats.registry import build_default_registry
-from app.models.identity import Account, ProjectMember
+from app.models.identity import Account, ProjectMember, ProjectStudio, Studio
 from app.models.project_db import Department, Entity, EntityDepartment, Product, Task
 from app.models.tasks import (
     DependencyTemplate,
@@ -41,9 +41,9 @@ from app.models.tasks import (
     TimeLog,
 )
 from app.models.user import (
-    Company,
-    CompanyDepartment,
+    LinkedStudio,
     Role,
+    StudioDepartment,
     TaskAssignment,
     TaskShare,
     User,
@@ -52,8 +52,9 @@ from app.models.user import (
 )
 from app.services.auth_service import hash_password, validate_password
 from app.services.entity_service import replace_entity_data, set_entity_tags
-from app.services.identity_service import ROLE_POWER, UNUSABLE_PASSWORD, account_for_local
+from app.services.identity_service import UNUSABLE_PASSWORD, account_for_local
 from app.services.permissions import sync_user_project_index
+from app.services.studio_sync import sync_project_studios
 from tests.fixtures import e2e_costs
 from tests.fixtures.media import (
     write_data,
@@ -86,7 +87,6 @@ async def seed_accounts(app_db: AsyncSession, project_uuid: str, db: AsyncSessio
             display_name=user.full_name,
             email=user.email,
             role=role,
-            power=ROLE_POWER.get(role, 30),
         )
         app_db.add(account)
         await app_db.flush()
@@ -191,7 +191,7 @@ async def build_project(settings: Settings, password: str) -> None:
         (hero / "Lighting" / "beauty" / "scenefiles" / "lighting_v001.hip").write_text(
             "# Demo Lighting Houdini scenefile\n", encoding="utf-8"
         )
-        (hero / "Lighting" / "beauty" / "scenefiles" / "comp_slap.nk").write_text(
+        (hero / "Lighting" / "beauty" / "scenefiles" / "studio_slap.nk").write_text(
             "# Demo Nuke script\n", encoding="utf-8"
         )
         (hero / "Lookdev" / "textures" / "scenefiles" / "hero_robot_lookdev.hip").write_text(
@@ -296,44 +296,39 @@ async def build_project(settings: Settings, password: str) -> None:
                 for t_sync in (await proj_db.execute(select(Task))).scalars().all():
                     t_sync.parent_entity_type = all_ent_map.get(t_sync.entity_id)
 
-                # Seed companies, departments, and demo accounts for every role (CR03 7A)
+                # Seed studios, departments, and demo accounts for every role (CR03 7A)
                 depts_by_name = {
                     d.name: d for d in (await proj_db.execute(select(Department))).scalars().all()
                 }
                 roles_by_name = {
                     r.name: r for r in (await proj_db.execute(select(Role))).scalars().all()
                 }
-                c_internal = Company(
-                    name="Studio Internal",
-                    short_code="INT",
-                    kind="internal",
-                    color="--series-1",
-                    notes="Primary in-house production team",
-                )
-                c_external = Company(
-                    name="Outsource FX Co",
-                    short_code="OFX",
-                    kind="external",
-                    color="--series-4",
-                    notes="External FX vendor",
-                )
-                c_client = Company(
-                    name="Client Studio",
-                    short_code="CLI",
-                    kind="external",
-                    color="--series-3",
-                    notes="Client review organization",
-                )
-                proj_db.add_all([c_internal, c_external, c_client])
-                await proj_db.flush()
+                # Studios are global: create them, link them, then copy them in.
+                seeded = []
+                for s_name, s_kind, s_color in (
+                    ("Studio Internal", "internal", "--series-1"),
+                    ("Outsource FX Co", "external", "--series-4"),
+                    ("Client Studio", "client", "--series-3"),
+                ):
+                    g = Studio(name=s_name, kind=s_kind, color=s_color)
+                    app_db.add(g)
+                    await app_db.flush()
+                    app_db.add(ProjectStudio(project_uuid=ctx.uuid, studio_id=g.id))
+                    seeded.append(g.id)
+                await app_db.flush()
+                await sync_project_studios(app_db, proj_db, ctx.uuid)
+                c_internal, c_external, c_client = [
+                    await proj_db.get(LinkedStudio, sid) for sid in seeded
+                ]
+                assert c_internal and c_external and c_client
 
                 for d_name, dept_obj in depts_by_name.items():
                     proj_db.add(
-                        CompanyDepartment(company_id=c_internal.id, department_id=dept_obj.id)
+                        StudioDepartment(studio_id=c_internal.id, department_id=dept_obj.id)
                     )
                     if d_name == "FX":
                         proj_db.add(
-                            CompanyDepartment(company_id=c_external.id, department_id=dept_obj.id)
+                            StudioDepartment(studio_id=c_external.id, department_id=dept_obj.id)
                         )
 
                 demo_pw_hash = hash_password(password)
@@ -354,14 +349,14 @@ async def build_project(settings: Settings, password: str) -> None:
                     ("cli_jordan", "Jordan Blake", "client", c_client.id, []),
                 ]
                 seeded_users: dict[str, User] = {}
-                for uname, fname, rname, comp_id, u_depts in demo_users_spec:
+                for uname, fname, rname, studio_id, u_depts in demo_users_spec:
                     u = User(
                         username=uname,
                         full_name=fname,
                         email=f"{uname}@organum.local",
                         password_hash=demo_pw_hash,
                         role_id=roles_by_name[rname].id,
-                        company_id=comp_id,
+                        studio_id=studio_id,
                         is_active=True,
                         must_change_password=False,
                         has_initial_password=False,
@@ -467,7 +462,7 @@ async def build_project(settings: Settings, password: str) -> None:
                         proj_db.add(
                             TaskShare(
                                 task_id=task_row.id,
-                                company_id=c_client.id,
+                                studio_id=c_client.id,
                                 shared_by=seeded_users["prod_maya"].id,
                                 shared_at=now,
                             )
@@ -476,7 +471,7 @@ async def build_project(settings: Settings, password: str) -> None:
                             proj_db.add(
                                 VersionShare(
                                     version_id=prod_row.master_version_id,
-                                    company_id=c_client.id,
+                                    studio_id=c_client.id,
                                     shared_by=seeded_users["prod_maya"].id,
                                     shared_at=now,
                                 )

@@ -7,6 +7,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field
 
+from app.core.palette import PastelName
 from app.core.project_defaults import project_defaults
 
 
@@ -103,7 +104,6 @@ class DefaultTaskOut(BaseModel):
     needs_client_review: bool = False
     default_priority: Literal["normal", "high", "stopper"] = "normal"
     default_bid_hours: float | None = None
-    default_complexity: int | None = None
 
 
 class DefaultTaskCreate(BaseModel):
@@ -113,7 +113,6 @@ class DefaultTaskCreate(BaseModel):
     needs_client_review: bool = False
     default_priority: Literal["normal", "high", "stopper"] = "normal"
     default_bid_hours: float | None = None
-    default_complexity: int | None = Field(default=None, ge=1, le=5)
 
 
 class DefaultTaskUpdate(BaseModel):
@@ -124,7 +123,6 @@ class DefaultTaskUpdate(BaseModel):
     needs_client_review: bool | None = None
     default_priority: Literal["normal", "high", "stopper"] | None = None
     default_bid_hours: float | None = None
-    default_complexity: int | None = Field(default=None, ge=1, le=5)
 
 
 class DepartmentOut(BaseModel):
@@ -230,7 +228,7 @@ class TaskOut(BaseModel):
     acted_as: str | None = None
     assignments: list[TaskAssignmentOut] = Field(default_factory=list)
     my_capacities: list[str] = Field(default_factory=list)
-    shared_company_ids: list[UUID] = Field(default_factory=list)
+    shared_studio_ids: list[UUID] = Field(default_factory=list)
     product: ProductOut | None = None
 
 
@@ -484,7 +482,7 @@ class ArtifactOut(BaseModel):
     content_url: str
 
 
-# --- CR03 Phase 7A: Auth, Users, Roles, Capacities, Companies, Shares, Client Allowlist ---
+# --- CR03 Phase 7A: Auth, Users, Roles, Capacities, Studios, Shares, Client Allowlist ---
 
 
 class BootstrapInfoOut(BaseModel):
@@ -524,8 +522,8 @@ class UserOut(BaseModel):
     role_id: UUID
     role_name: str
     role_label: str
-    company_id: UUID | None = None
-    company_name: str | None = None
+    studio_id: UUID | None = None
+    studio_name: str | None = None
     avatar_file: str | None = None
     daily_capacity_hours: float = 8.0
     timezone: str = "UTC"
@@ -546,7 +544,7 @@ class AuthUserSummaryOut(BaseModel):
     role_id: UUID
     role_name: str
     role_label: str
-    company_id: UUID | None = None
+    studio_id: UUID | None = None
     avatar_file: str | None = None
     daily_capacity_hours: float
     timezone: str
@@ -563,7 +561,6 @@ class AuthMeOut(BaseModel):
     permissions: dict[str, str]
     capacity_permissions: dict[str, list[str]]
     account_id: str = ""
-    power: int = 0
     is_super: bool = False
     studio_id: str | None = None
     capabilities: list[str] = []
@@ -575,7 +572,7 @@ class UserCreateRequest(BaseModel):
     email: str | None = None
     password: str
     role_id: UUID
-    company_id: UUID | None = None
+    studio_id: UUID | None = None
     daily_capacity_hours: float = Field(default=8.0, ge=0.0, le=24.0)
     timezone: str = "UTC"
     department_ids: list[UUID] = Field(default_factory=list)
@@ -586,7 +583,7 @@ class UserUpdateRequest(BaseModel):
     full_name: str | None = None
     email: str | None = None
     role_id: UUID | None = None
-    company_id: UUID | None = None
+    studio_id: UUID | None = None
     daily_capacity_hours: float | None = Field(default=None, ge=0.0, le=24.0)
     timezone: str | None = None
     is_active: bool | None = None
@@ -601,37 +598,20 @@ class UserDepartmentsPutRequest(BaseModel):
     department_ids: list[UUID] = Field(default_factory=list)
 
 
-class CompanyOut(BaseModel):
+class StudioOut(BaseModel):
+    """A studio linked to this project (the global studio plus the project's departments)."""
+
     id: UUID
     name: str
-    short_code: str
     kind: Literal["internal", "external", "client", "group"]
     color: str
-    notes: str
     department_ids: list[UUID] = Field(default_factory=list)
-    logo_file: str | None = None
-    created_at: datetime
-    updated_at: datetime
+    has_logo: bool = False
+    logo_version: str | None = None
+    share_pct: float = 0.0
 
 
-class CompanyCreateRequest(BaseModel):
-    name: str
-    short_code: str
-    kind: Literal["internal", "external", "client", "group"] = "internal"
-    color: str = "--series-1"
-    notes: str = ""
-    department_ids: list[UUID] = Field(default_factory=list)
-
-
-class CompanyUpdateRequest(BaseModel):
-    name: str | None = None
-    short_code: str | None = None
-    kind: Literal["internal", "external", "client", "group"] | None = None
-    color: str | None = None
-    notes: str | None = None
-
-
-class CompanyDepartmentsPutRequest(BaseModel):
+class StudioDepartmentsPutRequest(BaseModel):
     department_ids: list[UUID] = Field(default_factory=list)
 
 
@@ -639,26 +619,14 @@ class RoleOut(BaseModel):
     id: UUID
     name: str
     label: str
-    rank: int
     is_system: bool
     permissions: dict[str, str] = Field(default_factory=dict)
     # Seeded scopes for built-in roles (None for custom roles): powers "differences only".
     default_permissions: dict[str, str] | None = None
 
 
-class RoleCreateRequest(BaseModel):
-    name: str
-    label: str
-    rank: int = 30
-
-
-class RoleUpdateRequest(BaseModel):
-    label: str | None = None
-    rank: int | None = None
-
-
 class RolePermissionsPutRequest(BaseModel):
-    permissions: dict[str, Literal["all", "company", "mine", "shared", "none"]]
+    permissions: dict[str, Literal["all", "studio", "mine", "shared", "none"]]
 
 
 class CapacityPermissionsOut(BaseModel):
@@ -685,6 +653,7 @@ class ProjectSettingsOut(BaseModel):
     admin_sql_console_enabled: bool
     link_dependency_depth: int
     styled_exports: bool = True
+    gantt_color: PastelName = "white"
 
 
 class ProjectSettingsPatchRequest(BaseModel):
@@ -698,6 +667,7 @@ class ProjectSettingsPatchRequest(BaseModel):
     admin_sql_console_enabled: bool | None = None
     link_dependency_depth: int | None = Field(default=None, ge=1, le=2)
     styled_exports: bool | None = None
+    gantt_color: PastelName | None = None
 
 
 class AuditLogOut(BaseModel):
@@ -722,13 +692,13 @@ class TaskAssignmentsPutRequest(BaseModel):
 
 
 class TaskSharesPutRequest(BaseModel):
-    company_ids: list[UUID] = Field(default_factory=list)
+    studio_ids: list[UUID] = Field(default_factory=list)
     version_ids: list[UUID] | None = None
     comment: str | None = None
 
 
 class VersionSharesPutRequest(BaseModel):
-    company_ids: list[UUID] = Field(default_factory=list)
+    studio_ids: list[UUID] = Field(default_factory=list)
 
 
 # Dedicated client-only allowlist serializers (§15)
@@ -936,7 +906,7 @@ class TaskListItemOut(BaseModel):
     needs_lead_review: bool = True
     needs_sup_review: bool = False
     needs_client_review: bool = False
-    complexity_rating: int | None = None
+    color: PastelName | None = None
     ideal_start_date: date | None = None
     actual_start_date: date | None = None
     ideal_finish_date: date | None = None
@@ -953,7 +923,7 @@ class TaskListItemOut(BaseModel):
     assignments: list[TaskAssignmentOut] = Field(default_factory=list)
     my_capacities: list[str] = Field(default_factory=list)
     tags: list[str] = Field(default_factory=list)
-    shared_company_ids: list[UUID] = Field(default_factory=list)
+    shared_studio_ids: list[UUID] = Field(default_factory=list)
     updated_at: datetime
     # Latest review feedback (decision or comment) left by someone other than the caller.
     last_feedback_at: datetime | None = None
@@ -990,7 +960,6 @@ class TaskCreateFullRequest(BaseModel):
     needs_sup_review: bool | None = None
     needs_client_review: bool | None = None
     bid_hours: float | None = Field(default=None, ge=0.0)
-    complexity_rating: int | None = Field(default=None, ge=1, le=5)
     ideal_start_date: date | None = None
     ideal_finish_date: date | None = None
 
@@ -1005,8 +974,9 @@ class TaskPatchRequest(BaseModel):
     needs_lead_review: bool | None = None
     needs_sup_review: bool | None = None
     needs_client_review: bool | None = None
-    complexity_rating: int | None = Field(default=None, ge=1, le=5)
     bid_hours: float | None = Field(default=None, ge=0.0)
+    # Pastel name, or None to follow the project's base colour.
+    color: PastelName | None = None
     ideal_start_date: date | None = None
     ideal_finish_date: date | None = None
     status: str | None = None  # rejected with 400 guiding callers to POST /transition
@@ -1017,6 +987,15 @@ class TaskTransitionRequest(BaseModel):
     to: str
     version_id: UUID | None = None
     comment: str | None = None
+
+
+class TransitionImpactOut(BaseModel):
+    """A task that depends on the one being moved and would lose its met dependency."""
+
+    task_id: UUID | None = None
+    task_code: str
+    status: str
+    effect: Literal["blocked", "conflict"]
 
 
 class TaskDependenciesPutRequest(BaseModel):
@@ -1599,7 +1578,7 @@ class WorkHoursPut(BaseModel):
 
 class ActivationPeriodOut(BaseModel):
     id: UUID
-    target_kind: Literal["department", "company", "user"]
+    target_kind: Literal["department", "studio", "user"]
     target_id: UUID
     start_date: date
     end_date: date
@@ -1607,7 +1586,7 @@ class ActivationPeriodOut(BaseModel):
 
 
 class ActivationPeriodIn(BaseModel):
-    target_kind: Literal["department", "company", "user"]
+    target_kind: Literal["department", "studio", "user"]
     target_id: UUID
     start_date: date
     end_date: date
@@ -1620,26 +1599,26 @@ class ActivationPeriodUpdate(BaseModel):
     note: str | None = Field(default=None, max_length=256)
 
 
-class CompanyCommentOut(BaseModel):
+class StudioCommentOut(BaseModel):
     id: UUID
-    company_id: UUID
+    studio_id: UUID
     author_id: UUID | None = None
     author_name: str | None = None
     body: str
     created_at: datetime
 
 
-class CompanyCommentIn(BaseModel):
+class StudioCommentIn(BaseModel):
     body: str = Field(min_length=1, max_length=4000)
 
 
-class CompanyMembersOut(BaseModel):
-    company_id: UUID
+class StudioMembersOut(BaseModel):
+    studio_id: UUID
     primary_user_ids: list[UUID] = Field(default_factory=list)
     linked_user_ids: list[UUID] = Field(default_factory=list)
 
 
-class CompanyMembersPut(BaseModel):
+class StudioMembersPut(BaseModel):
     user_ids: list[UUID] = Field(default_factory=list)
 
 
@@ -1659,7 +1638,7 @@ class MilestoneOut(BaseModel):
     name: str
     date: dt.date
     kind: Literal["deliver", "milestone"]
-    target_kind: Literal["none", "department", "user", "entity", "task", "company"]
+    target_kind: Literal["none", "department", "user", "entity", "task", "studio"]
     target_id: UUID | None = None
     note: str = ""
     status: Literal["open", "done"] = "open"
@@ -1671,7 +1650,7 @@ class MilestoneIn(BaseModel):
     name: str = Field(min_length=1, max_length=128)
     date: dt.date
     kind: Literal["deliver", "milestone"] = "milestone"
-    target_kind: Literal["none", "department", "user", "entity", "task", "company"] = "none"
+    target_kind: Literal["none", "department", "user", "entity", "task", "studio"] = "none"
     target_id: UUID | None = None
     note: str = ""
     status: Literal["open", "done"] = "open"
@@ -1682,7 +1661,7 @@ class MilestonePatch(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=128)
     date: dt.date | None = None
     kind: Literal["deliver", "milestone"] | None = None
-    target_kind: Literal["none", "department", "user", "entity", "task", "company"] | None = None
+    target_kind: Literal["none", "department", "user", "entity", "task", "studio"] | None = None
     target_id: UUID | None = None
     note: str | None = None
     status: Literal["open", "done"] | None = None
@@ -1786,7 +1765,7 @@ class CalendarUserOut(BaseModel):
     full_name: str
     role_name: str
     role_label: str
-    company_id: UUID | None = None
+    studio_id: UUID | None = None
     department_ids: list[UUID] = Field(default_factory=list)
 
 
@@ -1804,7 +1783,7 @@ class CalendarDepartmentOut(BaseModel):
     color: str
 
 
-class CalendarCompanyOut(BaseModel):
+class CalendarStudioOut(BaseModel):
     id: UUID
     name: str
     kind: str
@@ -1815,7 +1794,7 @@ class CalendarOut(BaseModel):
     working_days: list[int]
     tasks: list[CalendarTaskOut] = Field(default_factory=list)
     departments: list[CalendarDepartmentOut] = Field(default_factory=list)
-    companies: list[CalendarCompanyOut] = Field(default_factory=list)
+    studios: list[CalendarStudioOut] = Field(default_factory=list)
     users: list[CalendarUserOut] = Field(default_factory=list)
     schedules: dict[str, CalendarScheduleOut] = Field(default_factory=dict)
     activations: list[ActivationPeriodOut] = Field(default_factory=list)

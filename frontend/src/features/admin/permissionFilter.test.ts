@@ -22,7 +22,7 @@ const lead: RoleLike = {
   id: 'r-lead',
   name: 'lead',
   label: 'Lead',
-  permissions: { 'task.view': 'all', 'task.edit_schedule': 'company', 'views.kanban': 'all' },
+  permissions: { 'task.view': 'all', 'task.edit_schedule': 'studio', 'views.kanban': 'all' },
   default_permissions: { 'task.view': 'all', 'task.edit_schedule': 'none', 'views.kanban': 'all' },
 };
 const custom: RoleLike = {
@@ -48,8 +48,8 @@ describe('permission filter', () => {
     const f = { ...EMPTY_PERMISSION_FILTER, text: 'gantt' };
     expect(filterPermissionKeys(KEYS, ROLES, f)).toEqual(['views.gantt']);
     expect(filterPermissionKeys(KEYS, ROLES, { ...f, text: 'task view' })).toEqual(['task.view']);
-    // Scope text: rows where any visible role has "company".
-    expect(filterPermissionKeys(KEYS, ROLES, { ...f, text: 'company' })).toEqual([
+    // Scope text: rows where any visible role has "studio".
+    expect(filterPermissionKeys(KEYS, ROLES, { ...f, text: 'studio' })).toEqual([
       'task.edit_schedule',
     ]);
   });
@@ -72,7 +72,7 @@ describe('permission filter', () => {
     expect(visibleRoles(ROLES, f).map((r) => r.id)).toEqual(['r-lead']);
     expect(filterPermissionKeys(KEYS, ROLES, f)).toEqual(['task.edit_schedule']);
     // Text matching only looks at the focused role's scopes.
-    const g = { ...EMPTY_PERMISSION_FILTER, roleId: 'r-art', text: 'company' };
+    const g = { ...EMPTY_PERMISSION_FILTER, roleId: 'r-art', text: 'studio' };
     expect(filterPermissionKeys(KEYS, ROLES, g)).toEqual([]);
   });
 });

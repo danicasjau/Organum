@@ -12,12 +12,12 @@ export type TasksWorkspaceView =
 export type MatrixGroupBy = 'path' | 'type';
 export type KanbanSwimlane = 'none' | 'department' | 'assignee';
 export type GanttGroupBy =
-  'entity_path' | 'department' | 'user' | 'company' | 'status' | 'priority' | 'none';
+  'entity_path' | 'department' | 'user' | 'studio' | 'status' | 'priority' | 'none';
 /** Gantt zoom = pixels per day (continuous). */
 export const GANTT_DAY_PX_MIN = 3;
 export const GANTT_DAY_PX_MAX = 96;
 export type WorkloadZoom = 'days' | 'weeks';
-export type WorkloadGroupBy = 'none' | 'department' | 'company';
+export type WorkloadGroupBy = 'none' | 'department' | 'studio';
 export type GraphMode = 'task' | 'entity';
 export type GraphScope = 'all' | 'entity' | 'department';
 
@@ -43,6 +43,9 @@ function readInitialDockWidth(): number {
   return Number.isFinite(parsed) && parsed >= 360 && parsed <= 760 ? parsed : 460;
 }
 
+/** Grid order: none (server order), due date, priority, or by entity with collapsible groups. */
+export type GridSortBy = 'none' | 'due' | 'priority' | 'entity';
+
 export interface TasksStoreState {
   activeView: TasksWorkspaceView;
   selectedTaskId: string | null;
@@ -57,6 +60,7 @@ export interface TasksStoreState {
   kanbanSwimlane: KanbanSwimlane;
   matrixUndoStack: TaskBulkRowIn[][];
   ganttGroupBy: GanttGroupBy;
+  gridSortBy: GridSortBy;
   ganttDayPx: number;
   ganttShowLinks: boolean;
   ganttPushDependents: boolean;
@@ -88,6 +92,7 @@ export interface TasksStoreState {
   pushMatrixUndo: (rows: TaskBulkRowIn[]) => void;
   popMatrixUndo: () => TaskBulkRowIn[] | undefined;
   setGanttGroupBy: (groupBy: GanttGroupBy) => void;
+  setGridSortBy: (sortBy: GridSortBy) => void;
   setGanttDayPx: (px: number) => void;
   setGanttShowLinks: (show: boolean) => void;
   setGanttPushDependents: (push: boolean) => void;
@@ -115,7 +120,7 @@ export const useTasksStore = create<TasksStoreState>((set, get) => ({
   dockOpen: false,
   dockWidth: readInitialDockWidth(),
   filters: { ...DEFAULT_FILTERS },
-  hiddenGridCols: ['folder_name', 'parent_entity_type', 'complexity_rating', 'retake_count'],
+  hiddenGridCols: ['folder_name', 'parent_entity_type', 'retake_count'],
   hiddenMatrixDeptIds: [],
   hiddenMatrixEntityIds: [],
   expandedMatrixDeptIds: [],
@@ -123,6 +128,7 @@ export const useTasksStore = create<TasksStoreState>((set, get) => ({
   kanbanSwimlane: 'none',
   matrixUndoStack: [],
   ganttGroupBy: 'entity_path',
+  gridSortBy: 'none',
   ganttDayPx: 28,
   ganttShowLinks: true,
   ganttPushDependents: false,
@@ -204,6 +210,7 @@ export const useTasksStore = create<TasksStoreState>((set, get) => ({
     return top;
   },
   setGanttGroupBy: (ganttGroupBy) => set({ ganttGroupBy }),
+  setGridSortBy: (gridSortBy) => set({ gridSortBy }),
   setGanttDayPx: (px) =>
     set({ ganttDayPx: Math.min(GANTT_DAY_PX_MAX, Math.max(GANTT_DAY_PX_MIN, px)) }),
   setGanttShowLinks: (ganttShowLinks) => set({ ganttShowLinks }),

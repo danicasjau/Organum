@@ -96,6 +96,31 @@ def make_entity_product_dir(
     return ver_dir
 
 
+async def post_studio(client: AsyncClient, url: str, json: dict[str, Any]) -> httpx.Response:
+    """Create a global studio (Studios menu) and link it to the project of `url`
+    (`/api/v1/projects/<uuid>/studios`).
+
+    Returns a 201 response carrying the linked studio, like the old in-project create did.
+    Studios cannot be created inside a project any more.
+    """
+    base = url.removesuffix("/studios")
+    body = {"name": json["name"], "kind": json.get("kind", "internal")}
+    if "color" in json:
+        body["color"] = json["color"]
+    made = await client.post("/api/v1/directory/studios", json=body)
+    assert made.status_code == 201, made.text
+    sid = made.json()["id"]
+    linked = await client.put(f"{base}/studios/{sid}")
+    assert linked.status_code == 200, linked.text
+    if json.get("department_ids"):
+        r = await client.put(
+            f"{base}/studios/{sid}/departments", json={"department_ids": json["department_ids"]}
+        )
+        assert r.status_code == 200, r.text
+    row = next(s for s in (await client.get(f"{base}/studios")).json() if s["id"] == sid)
+    return httpx.Response(201, json=row)
+
+
 async def reconcile_files_map(client: AsyncClient, project_uuid: str) -> dict[str, dict[str, Any]]:
     rec = await client.post(f"/api/v1/projects/{project_uuid}/reconcile")
     assert rec.status_code == 200

@@ -39,7 +39,6 @@ from app.schemas.api import (
 )
 from app.services.identity_service import (
     accessible_projects,
-    default_departments,
     ensure_local_user,
     is_super,
 )
@@ -89,10 +88,8 @@ async def create_new_project(
         app_db,
         path=Path(payload.path),
         name=payload.name,
-        # An explicit list (even empty) wins over the global defaults.
-        starter_departments=payload.starter_departments
-        if "starter_departments" in payload.model_fields_set
-        else (await default_departments(app_db) or payload.starter_departments),
+        # Defaults come from data/project_defaults.json; an explicit list (even empty) wins.
+        starter_departments=payload.starter_departments,
     )
     if first_project:
         await _attach_member(app_db, account, ctx)

@@ -1,25 +1,24 @@
 import { useRef, useState } from 'react';
 import { useCssVarRef } from '../../components/ui/_internal/useCssVar';
-import { apiClient, type CompanyOut } from '../../lib/api/client';
+import { apiClient, type LinkedStudioOut } from '../../lib/api/client';
 import { deptColorHex } from '../departments/deptColors';
+import { initials } from '../project/ProjectsPage';
 
 /**
- * Square company avatar: the uploaded logo when there is one, otherwise the
- * company colour with its short code.
+ * Square studio avatar: the studio's logo (set in the Studios menu) when there is one,
+ * otherwise its colour with its initials.
  */
-export function CompanyLogo({
-  company,
-  projectUuid,
+export function StudioLogo({
+  studio,
   size = 'md',
 }: {
-  company: Pick<CompanyOut, 'id' | 'name' | 'short_code' | 'color' | 'logo_file' | 'updated_at'>;
-  projectUuid: string | null;
+  studio: Pick<LinkedStudioOut, 'id' | 'name' | 'color' | 'has_logo' | 'logo_version'>;
   size?: 'sm' | 'md' | 'lg' | 'fill';
 }) {
   const ref = useRef<HTMLSpanElement>(null);
   const [broken, setBroken] = useState(false);
-  useCssVarRef(ref, '--co-swatch', deptColorHex(company.color));
-  const url = broken ? null : apiClient.companyLogoUrl(company, projectUuid);
+  useCssVarRef(ref, '--co-swatch', deptColorHex(studio.color));
+  const url = broken ? null : apiClient.studioLogoUrl(studio);
   return (
     <span
       ref={ref}
@@ -31,7 +30,7 @@ export function CompanyLogo({
       {url ? (
         <img src={url} alt="" loading="lazy" onError={() => setBroken(true)} />
       ) : (
-        <span className="org-co-logo__code">{company.short_code.slice(0, 4)}</span>
+        <span className="org-co-logo__code">{initials(studio.name)}</span>
       )}
     </span>
   );

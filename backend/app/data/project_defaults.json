@@ -1,5 +1,5 @@
 {
-  "$comment": "Everything a new project starts with. Admins can override starter_departments in Studios > New projects; this file is the fallback.",
+  "$comment": "Everything a new project starts with. New projects start with starter_departments; departments are then managed inside each project.",
   "starter_departments": [
     "Modeling",
     "Rigging",

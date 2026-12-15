@@ -53,6 +53,10 @@ class ProjectMeta(TimestampMixin, Base):
     styled_exports: Mapped[bool] = mapped_column(
         Boolean, default=True, server_default=true(), nullable=False
     )
+    # Pastel base colour of the project's Gantt bars (app.core.palette).
+    gantt_color: Mapped[str] = mapped_column(
+        String(16), default="white", server_default="white", nullable=False
+    )
 
 
 class Department(TimestampMixin, Base):
@@ -91,7 +95,6 @@ class DepartmentDefaultTask(TimestampMixin, Base):
         String(16), default="normal", nullable=False
     )  # 'normal' | 'high' | 'stopper'
     default_bid_hours: Mapped[float | None] = mapped_column(Float, nullable=True)
-    default_complexity: Mapped[int | None] = mapped_column(Integer, nullable=True)
 
     department: Mapped[Department] = relationship(back_populates="default_tasks")
 
@@ -211,7 +214,8 @@ class Task(TimestampMixin, Base):
     needs_lead_review: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     needs_sup_review: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     needs_client_review: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
-    complexity_rating: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    # Pastel Gantt colour of this task; None follows the project's base colour.
+    color: Mapped[str | None] = mapped_column(String(16), nullable=True)
     ideal_start_date: Mapped[date | None] = mapped_column(Date, index=True, nullable=True)
     actual_start_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     ideal_finish_date: Mapped[date | None] = mapped_column(Date, index=True, nullable=True)

@@ -11,8 +11,11 @@ import {
   Text,
   TextArea,
   TextField,
+  useToast,
 } from '../../components/ui';
 import type { DepartmentOut, EntityOut, LauncherOut } from '../../lib/api/client';
+import { errorText } from '../../lib/api/v04';
+import { EntityCostFields, useEntityCost } from '../cost/EntityCost';
 import './EntityDialogs.css';
 
 export function sanitizePreview(raw: string): string {
@@ -31,6 +34,7 @@ export function CreateEntityDialog({
   availableTypes,
   availableTags,
   presets = {},
+  projectUuid = null,
   onCreate,
 }: {
   open: boolean;
@@ -42,6 +46,9 @@ export function CreateEntityDialog({
   availableTags: ReadonlyArray<string>;
   /** Department ids each entity type starts with (Settings > Departments & tasks). */
   presets?: Readonly<Record<string, ReadonlyArray<string>>>;
+  /** Project of the entity: its budget can be bound here (people who edit costs only). */
+  projectUuid?: string | null;
+  /** Resolves with the new entity's id, so its cost can be bound. */
   onCreate: (payload: {
     name: string;
     parent_rel_path: string;
@@ -49,9 +56,11 @@ export function CreateEntityDialog({
     description: string | null;
     tags: string[];
     department_ids: string[];
-  }) => Promise<void>;
+  }) => Promise<string | void>;
 }) {
   const active = departments.filter((d) => d.is_active);
+  const toast = useToast();
+  const cost = useEntityCost(projectUuid, null, open);
   const [name, setName] = useState('');
   const [entityType, setEntityType] = useState('');
   const [description, setDescription] = useState('');
@@ -102,11 +111,11 @@ export function CreateEntityDialog({
           <Button onClick={() => onOpenChange(false)}>Cancel</Button>
           <Button
             variant="primary"
-            disabled={!safeFolder || busy}
+            disabled={!safeFolder || busy || cost.invalid}
             onClick={async () => {
               setBusy(true);
               try {
-                await onCreate({
+                const id = await onCreate({
                   name: name.trim(),
                   parent_rel_path: parentFolder,
                   entity_type: entityType.trim() ? entityType.trim() : null,
@@ -114,6 +123,17 @@ export function CreateEntityDialog({
                   tags,
                   department_ids: selectedDepts,
                 });
+                if (id) {
+                  // The entity exists now: a failed binding must not offer to create it again.
+                  await cost
+                    .apply(id, name.trim())
+                    .catch((err: unknown) =>
+                      toast.push(
+                        'danger',
+                        `The entity was created, but not its cost: ${errorText(err)}`,
+                      ),
+                    );
+                }
                 onOpenChange(false);
               } finally {
                 setBusy(false);
@@ -263,6 +283,7 @@ export function CreateEntityDialog({
             />
           </div>
         </Stack>
+        <EntityCostFields cost={cost} entityName={name.trim()} />
       </Stack>
     </Dialog>
   );
@@ -343,11 +364,13 @@ export function EditEntityDialog({
   entity,
   availableTypes,
   availableTags,
+  projectUuid = null,
   onSave,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   entity: EntityOut | null;
+  projectUuid?: string | null;
   availableTypes: ReadonlyArray<string>;
   availableTags: ReadonlyArray<string>;
   onSave: (patch: {
@@ -364,6 +387,7 @@ export function EditEntityDialog({
   const [tagDraft, setTagDraft] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const cost = useEntityCost(projectUuid, entity?.id ?? null, open);
 
   useEffect(() => {
     if (open && entity) {
@@ -398,7 +422,7 @@ export function EditEntityDialog({
           </Button>
           <Button
             variant="primary"
-            disabled={!sanitizePreview(name) || busy}
+            disabled={!sanitizePreview(name) || busy || cost.invalid}
             onClick={() => {
               setBusy(true);
               setError(null);
@@ -408,6 +432,7 @@ export function EditEntityDialog({
                 description: description.trim() ? description.trim() : null,
                 tags,
               })
+                .then(() => (entity ? cost.apply(entity.id, name.trim()) : undefined))
                 .then(() => onOpenChange(false))
                 .catch((err: unknown) => {
                   setError(err instanceof Error ? err.message : 'Unable to save entity');
@@ -424,7 +449,11 @@ export function EditEntityDialog({
         {error && <Banner severity="danger">{error}</Banner>}
         <div className="org-edialog__row">
           <Text size="sm">Name</Text>
-          <TextField aria-label="Edit entity name" value={name} onChange={(e) => setName(e.target.value)} />
+          <TextField
+            aria-label="Edit entity name"
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+          />
         </div>
         <div className="org-edialog__row">
           <Text size="sm">Type</Text>
@@ -494,6 +523,7 @@ export function EditEntityDialog({
             rows={2}
           />
         </div>
+        <EntityCostFields cost={cost} entityName={name.trim()} />
       </Stack>
     </Dialog>
   );
@@ -552,7 +582,8 @@ export function PublishDialog({
     >
       <Stack gap="2">
         <Text size="sm">
-          Copies selected files into the next immutable <Text variant="mono">products/vNNNN/</Text> folder (originals remain untouched):
+          Copies selected files into the next immutable <Text variant="mono">products/vNNNN/</Text>{' '}
+          folder (originals remain untouched):
         </Text>
         <div className="org-edialog__filelist">
           {fileLabels.map((lbl) => (
@@ -567,11 +598,7 @@ export function PublishDialog({
           value={comment}
           onChange={(e) => setComment(e.target.value)}
         />
-        <Checkbox
-          label="Star as MASTER version"
-          checked={setMaster}
-          onChange={setSetMaster}
-        />
+        <Checkbox label="Star as MASTER version" checked={setMaster} onChange={setSetMaster} />
       </Stack>
     </Dialog>
   );

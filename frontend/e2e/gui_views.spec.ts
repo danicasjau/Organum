@@ -30,7 +30,7 @@ test('main panel: centred title, three panels, orange in dark and blue in light'
   const title = (await page.locator('.org-mainbar__title').boundingBox())!;
   expect(Math.abs(title.x + title.width / 2 - 720)).toBeLessThan(12);
   const hue = () =>
-    page.locator('.org-mainbar').evaluate((el) => {
+    page.locator('.org-mainnav').evaluate((el) => {
       const [r, , b] = getComputedStyle(el).borderBottomColor.match(/[\d.]+/g)!.map(Number);
       return r! > b! ? 'orange' : 'blue';
     });
@@ -94,13 +94,14 @@ test('combined settings: every section opens', async ({ page }) => {
   }
   await expect(nav.locator('.org-sidenav button')).toHaveText([
     'Users & permissions',
-    'Companies & studios',
+    'Studios',
     'Departments & tasks',
     'General',
     'Audit & database',
     'GUI',
     'All projects',
     'Programs & system',
+    'Credits',
   ]);
   const names = await nav.locator('.org-sidenav button').allInnerTexts();
   const content = page.locator('.org-setpanel > :not(.org-setpanel__head)').first();
@@ -140,23 +141,27 @@ test('producer settings hide what the role cannot use', async ({ page }) => {
     tabs.push(...(await page.locator('.org-setpanel__tab').allInnerTexts()));
   }
   expect(tabs).toContain('Members & permissions');
-  for (const gone of ['Email (SMTP)', 'Role limits', 'Database', 'Studios']) expect(tabs).not.toContain(gone);
+  for (const gone of ['Email (SMTP)', 'Roles', 'Database', 'All studios']) expect(tabs).not.toContain(gone);
 });
 
 test('cost of the selected project shows graphs', async ({ page }) => {
   await login(page, 'qa_admin');
   await page.goto('/settings?section=cost');
-  await expect(page.locator('.org-vchart')).toHaveCount(4);
+  // The project page opens on Financing: spending graphs per studio, no aggregate tab.
+  const tabs = page.getByRole('complementary', { name: 'Cost tab' }).getByRole('button');
+  await expect(tabs).toHaveText(['Financing', 'Budget']);
+  await expect(page.locator('.org-vchart').first()).toBeVisible();
   await expect(page.locator('.org-vsvg__col').first()).toBeVisible();
-  await expect(page.locator('.org-vtile', { hasText: 'Projected cost' })).not.toContainText(/\s0\.00/);
+  const budgeted = page.locator('.org-vtile', { hasText: 'Budgeted' });
+  await expect(budgeted.filter({ hasNotText: /Budgeted\s*0\.00/ }).first()).toBeVisible();
   await page.screenshot({ ...shot('project-cost-dark'), fullPage: true });
 });
 
-test('executive cost: tabs, graphs, keyboard readout', async ({ page }) => {
+test('executive cost: tabs in the side column, graphs, keyboard readout', async ({ page }) => {
   await login(page, 'qa_admin');
   await mainPanels(page).filter({ hasText: 'Cost' }).click();
-  const tabs = page.getByRole('tablist', { name: 'Cost tab' }).getByRole('tab');
-  const names = ['Graphs', 'Budget & Financing', 'Spending', 'Cashflow', 'Saves', 'Totals'];
+  const tabs = page.getByRole('complementary', { name: 'Cost tab' }).getByRole('button');
+  const names = ['Graphs', 'Financing', 'Budget', 'Totals'];
   await expect(tabs).toHaveText(names);
   await expect(page.locator('.org-vchart').first()).toBeVisible();
   const svg = page.locator('.org-vsvg').first();
@@ -167,9 +172,10 @@ test('executive cost: tabs, graphs, keyboard readout', async ({ page }) => {
   await page.getByRole('button', { name: 'Toggle theme' }).click();
   await page.screenshot(shot('executive-cost-light'));
   await page.getByRole('button', { name: 'Toggle theme' }).click();
-  for (const name of names) {
+  for (const name of names.slice(1)) {
     await tabs.filter({ hasText: name }).click();
-    await expect(page.locator('.org-xpage').first()).toContainText(/ORGANUM Demo|Demo Studio/);
+    await expect(tabs.filter({ hasText: name })).toHaveAttribute('aria-current', 'page');
+    await expect(page.locator('.org-xpage').first()).toContainText(/ORGANUM Demo|Demo Studio|E2E Studio/);
   }
 });
 
@@ -465,15 +471,16 @@ test('users panel: account, permissions, departments and time of one person', as
   await page.goto('/users');
   await page.getByRole('button', { name: /Sam Rivera/ }).click();
   const person = page.getByRole('complementary', { name: 'User Sam Rivera' });
-  for (const title of ['Account', 'Permissions in ORGANUM Demo', 'Departments and company', 'Time and capacity']) {
+  for (const title of ['Account', 'Permissions in ORGANUM Demo', 'Departments and studio', 'Time and capacity']) {
     await expect(person.getByRole('button', { name: title })).toBeVisible();
   }
-  const edit = person.getByRole('checkbox', { name: 'cost.view' });
-  const toggle = () => person.getByText('cost.view', { exact: true }).click();
-  await toggle();
-  await expect(edit).toHaveAttribute('aria-checked', 'false');
-  await toggle();
-  await expect(edit).toHaveAttribute('aria-checked', 'true');
+  // Per permission: Default (follow the role), Allow or Deny; an override always wins.
+  const rule = person.getByRole('radiogroup', { name: 'cost.view', exact: true });
+  const pick = (name: string) => rule.getByRole('radio', { name }).click();
+  await pick('Deny');
+  await expect(rule.getByRole('radio', { name: 'Deny' })).toHaveAttribute('aria-checked', 'true');
+  await pick('Default');
+  await expect(rule.getByRole('radio', { name: 'Default' })).toHaveAttribute('aria-checked', 'true');
 });
 
 test('sign in: says which field is wrong, and shows the password on demand', async ({ page }) => {
@@ -504,4 +511,17 @@ test('sign in: says which field is wrong, and shows the password on demand', asy
   await expect(pass).toHaveAttribute('type', 'password');
   await page.getByRole('button', { name: 'Sign In' }).click();
   await expect(page).toHaveURL(/\/projects/);
+});
+
+test('status badge: click it to change the status, only with the moves you may make', async ({ page }) => {
+  await login(page, 'qa_admin');
+  await page.goto('/tasks');
+  const grid = page.getByRole('table', { name: 'Tasks table' });
+  const badge = grid.getByRole('button', { name: /change status$/ }).first();
+  await badge.click();
+  const menu = page.getByRole('menu', { name: /^Change status of/ });
+  await expect(menu.getByRole('menuitem').first()).toBeVisible();
+  await expect(menu.getByRole('menuitem', { name: /Put on hold|Resume/ })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(menu).toHaveCount(0);
 });

@@ -20,6 +20,22 @@ TASK_STATUSES: tuple[str, ...] = (
 REVIEW_STATUSES: tuple[str, ...] = ("P_LEAD", "P_SUP", "P_CLIENT")
 PRIORITIES: tuple[str, ...] = ("normal", "high", "stopper")
 DEPENDENCY_THRESHOLDS: tuple[str, ...] = ("APP", "PUBLISHED", "ANY_STATUS")
+# Forward order of the workflow; RTK counts as work in progress and HLD stands aside.
+PROGRESS_ORDER: tuple[str, ...] = ("WTG", "RDY", "IP", "P_LEAD", "P_SUP", "P_CLIENT", "APP")
+
+
+def progress_rank(status: str) -> int:
+    if status == "RTK":
+        return PROGRESS_ORDER.index("IP")
+    return PROGRESS_ORDER.index(status) if status in PROGRESS_ORDER else -1
+
+
+def _enabled(stage: str, state: TaskWorkflowState) -> bool:
+    return {
+        "P_LEAD": state.needs_lead_review,
+        "P_SUP": state.needs_sup_review,
+        "P_CLIENT": state.needs_client_review,
+    }.get(stage, True)
 
 
 @dataclass(frozen=True, slots=True)
@@ -151,6 +167,11 @@ def _structural_edges(state: TaskWorkflowState) -> list[tuple[str, str]]:
 
     if cur != "HLD":
         edges.append(("HLD", "hold"))
+        # Moving back to any earlier step (the review stages this task uses only).
+        rank = progress_rank(cur)
+        for earlier in PROGRESS_ORDER[:rank]:
+            if earlier != cur and _enabled(earlier, state):
+                edges.append((earlier, "move_back"))
     return edges
 
 
@@ -176,9 +197,10 @@ def _grant_for_edge(
         if from_status == "P_CLIENT" and actor.role_name in {"producer", "admin"}:
             return "on_behalf", True
         return via, False
-    if action == "reopen":
+    if action in {"reopen", "move_back"}:
         for key in (
             "task.status.reopen",
+            "task.status.force",
             "task.approve.sup",
             "task.approve.lead",
             "task.approve.client",
@@ -303,7 +325,9 @@ def validate_transition(
         state.status in {"RDY", "RTK"} and target_status == "IP" and not state.actual_start_set
     )
     set_actual_finish = target_status == "APP"
-    clear_actual_finish = target_status == "RTK"
+    clear_actual_finish = target_status == "RTK" or (
+        chosen_action == "move_back" and state.status == "APP"
+    )
     increment_retake = chosen_action == "retake"
     set_approved_version = target_status == "APP"
     auto_share_client = target_status == "P_CLIENT"

@@ -50,7 +50,7 @@ export function visibleRoles<R extends RoleLike>(
 
 /**
  * Keys matching the filter. Text matches the key or any visible role's scope
- * ("task.view", "gantt", "company"); differences are judged on the visible roles only.
+ * ("task.view", "gantt", "studio"); differences are judged on the visible roles only.
  */
 export function filterPermissionKeys(
   keys: ReadonlyArray<string>,

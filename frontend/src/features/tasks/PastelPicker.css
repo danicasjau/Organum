@@ -1,0 +1,29 @@
+@layer components {
+  .org-pastels {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-1);
+  }
+
+  /* The "follow the project" swatch carries a diagonal slash. */
+  .org-pastels__follow {
+    position: relative;
+    display: inline-flex;
+    margin-right: var(--space-1);
+  }
+
+  .org-pastels__follow::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: 50%;
+    background: linear-gradient(
+      135deg,
+      transparent calc(50% - 1px),
+      var(--text-dim) calc(50% - 1px) calc(50% + 1px),
+      transparent calc(50% + 1px)
+    );
+    pointer-events: none;
+  }
+}

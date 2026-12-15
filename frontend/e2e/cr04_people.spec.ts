@@ -19,23 +19,23 @@ async function pickDay(page: Page, trigger: Locator, day: number) {
 }
 
 test.describe('CR04 phase C — studios, working hours, activation periods', () => {
-  test('companies master list + side panel: search, departments, comments, periods, links', async ({
+  test('studios master list + side panel: search, departments, comments, periods, links', async ({
     page,
   }) => {
-    await loginAs(page, 'qa_admin', PASSWORD, { targetPath: '/users?section=companies' });
-    const section = page.locator('[data-ui="companies-section"]');
+    await loginAs(page, 'qa_admin', PASSWORD, { targetPath: '/users?section=linked_studios' });
+    const section = page.locator('[data-ui="studios-section"]');
     await expect(section).toBeVisible();
     const tree = section.getByRole('navigation', { name: 'Studios, clients and groups' });
     await expect(tree).toContainText('Studio Internal');
 
     // Search filters the hierarchy.
-    await section.getByLabel('Search companies').fill('outsource');
+    await section.getByLabel('Search studios').fill('outsource');
     await expect(tree).toContainText('Outsource FX Co');
     await expect(tree).not.toContainText('Studio Internal');
-    await section.getByLabel('Search companies').fill('');
+    await section.getByLabel('Search studios').fill('');
 
     await tree.getByRole('button', { name: /^Studio Internal/ }).click();
-    const panel = section.locator('[data-ui="company-panel"]');
+    const panel = section.locator('[data-ui="studio-panel"]');
     await expect(panel).toBeVisible();
 
     // Expand departments under a studio (dropdown-style hierarchy, list layout).
@@ -54,7 +54,7 @@ test.describe('CR04 phase C — studios, working hours, activation periods', () 
     await expect(comments).toContainText('QA Administrator');
 
     // Activation period (date pickers), visible in the list, then removed.
-    const periods = panel.locator('[data-ui="activation-periods-company"]');
+    const periods = panel.locator('[data-ui="activation-periods-studio"]');
     await pickDay(page, periods.getByRole('button', { name: 'New period start' }), 10);
     await pickDay(page, periods.getByRole('button', { name: 'New period end' }), 20);
     await periods.getByLabel('New period note').fill('E2E window');
@@ -63,9 +63,9 @@ test.describe('CR04 phase C — studios, working hours, activation periods', () 
       'E2E window',
     );
 
-    await page.screenshot({ path: path.join(SCREENSHOTS_DIR, 'cr04-companies-dark.png') });
+    await page.screenshot({ path: path.join(SCREENSHOTS_DIR, 'cr04-studios-dark.png') });
     await page.getByRole('button', { name: 'Toggle theme' }).click();
-    await page.screenshot({ path: path.join(SCREENSHOTS_DIR, 'cr04-companies-light.png') });
+    await page.screenshot({ path: path.join(SCREENSHOTS_DIR, 'cr04-studios-light.png') });
     await page.getByRole('button', { name: 'Toggle theme' }).click();
 
     await periods.getByRole('button', { name: /^Delete period/ }).click();

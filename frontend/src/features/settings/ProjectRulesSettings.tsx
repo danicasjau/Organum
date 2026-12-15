@@ -2,7 +2,6 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import {
   Badge,
-  Banner,
   Button,
   Panel,
   Select,
@@ -11,114 +10,9 @@ import {
   useToast,
 } from '../../components/ui';
 import { apiClient } from '../../lib/api/client';
-import { errorText, roleLabel, v04, type EntityOptions, type FloorRule } from '../../lib/api/v04';
+import { errorText, v04, type EntityOptions } from '../../lib/api/v04';
 import { useProjectStore } from '../project/projectStore';
-import { FLOOR_RULES } from '../users/PersonPanels';
 import '../project/project.css';
-
-/** Role levels (power) people pick a minimum from. */
-const LEVELS: ReadonlyArray<[string, number]> = [
-  ['artist', 40],
-  ['lead', 50],
-  ['supervisor', 60],
-  ['director', 75],
-  ['producer', 80],
-  ['admin', 100],
-];
-
-const HELP: Record<FloorRule, string> = {
-  'entity.create': 'New entities and folders.',
-  'entity.modify': 'Rename, move, delete, tags, data, thumbnail and departments of entities.',
-  'task.modify': 'Create and delete tasks, and change their fields, dates, people and dependencies.',
-};
-
-/** Settings > Users & permissions > Minimum levels (selected project). */
-export function FloorsSettings() {
-  const toast = useToast();
-  const queryClient = useQueryClient();
-  const project = useProjectStore((s) => s.activeProjectUuid) ?? '';
-  const { data } = useQuery({
-    queryKey: ['floors', project],
-    queryFn: () => v04.floors(project),
-    enabled: Boolean(project),
-  });
-  const [draft, setDraft] = useState<Partial<Record<FloorRule, number>>>({});
-  const value = (rule: FloorRule) => draft[rule] ?? data?.floors[rule] ?? 50;
-  const dirty = Object.keys(draft).length > 0;
-  const save = async () => {
-    try {
-      await v04.putFloors(project, draft);
-      setDraft({});
-      await queryClient.invalidateQueries();
-      toast.push('success', 'Minimum levels saved');
-    } catch (err) {
-      toast.push('danger', errorText(err));
-    }
-  };
-  return (
-    <div className="org-xpage">
-      <Banner severity="info">
-        A role permission is not enough for these: the person also needs this level in the project.
-        In Users, one person can still be allowed or denied each one.
-      </Banner>
-      <div className="org-xbox">
-        <div className="org-xform">
-          {FLOOR_RULES.map(([rule, label]) => (
-            <FloorRow
-              key={rule}
-              label={label}
-              help={HELP[rule]}
-              value={value(rule)}
-              onChange={(v) => setDraft((d) => ({ ...d, [rule]: v }))}
-            />
-          ))}
-        </div>
-        <div className="org-xpage__bar">
-          <Button variant="primary" disabled={!dirty} onClick={() => void save()}>
-            Save
-          </Button>
-          <Button disabled={!dirty} onClick={() => setDraft({})}>
-            Discard
-          </Button>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-function FloorRow({
-  label,
-  help,
-  value,
-  onChange,
-}: {
-  label: string;
-  help: string;
-  value: number;
-  onChange: (v: number) => void;
-}) {
-  const known = LEVELS.some(([, p]) => p === value);
-  return (
-    <>
-      <Text>{label}</Text>
-      <div className="org-xpage__bar">
-        <Select
-          ariaLabel={`Minimum level to ${label.toLowerCase()}`}
-          value={String(value)}
-          onChange={(v) => onChange(Number(v))}
-          options={[
-            ...LEVELS.map(([role, power]) => ({
-              value: String(power),
-              label: `${roleLabel(role)} and above (${power})`,
-            })),
-            ...(known ? [] : [{ value: String(value), label: `Power ${value}` }]),
-          ]}
-        />
-        <Text variant="muted">{help}</Text>
-      </div>
-    </>
-  );
-}
 
 /** Settings > Departments & tasks > Entity types: the list of types and their department presets. */
 export function EntityTypesSettings() {

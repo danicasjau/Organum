@@ -22,15 +22,13 @@ from app.core.security import (
     require_not_archived,
 )
 from app.models.app_db import UserProjectIndex
-from app.models.identity import Account, ProjectMember
+from app.models.identity import Account, ProjectMember, ProjectStudio, Studio
 from app.models.project_db import Department
-from app.models.user import Company, CompanyDepartment, Role, User, UserDepartment
+from app.models.user import LinkedStudio, Role, StudioDepartment, User, UserDepartment
 from app.schemas.api import (
-    CompanyCreateRequest,
-    CompanyDepartmentsPutRequest,
-    CompanyOut,
-    CompanyUpdateRequest,
     ProjectRefOut,
+    StudioDepartmentsPutRequest,
+    StudioOut,
     UserCreateRequest,
     UserDepartmentsPutRequest,
     UserOut,
@@ -44,9 +42,10 @@ from app.services.auth_service import (
     write_audit,
 )
 from app.services.permissions import AuthContext, sync_user_project_index
-from app.services.resolver import ROLE_POWER, can_edit_account, can_grant
+from app.services.resolver import can_assign_role, can_edit_account
+from app.services.studio_sync import linked_studios, sync_project_studios
 
-router = APIRouter(tags=["users", "companies"])
+router = APIRouter(tags=["users", "studios"])
 
 _MAX_AVATAR_BYTES = 2 * 1024 * 1024
 
@@ -58,7 +57,7 @@ async def _build_user_out(
     projects_by_username: dict[str, list[ProjectRefOut]] | None = None,
 ) -> UserOut:
     role = await db.get(Role, user.role_id)
-    company = await db.get(Company, user.company_id) if user.company_id else None
+    studio = await db.get(LinkedStudio, user.studio_id) if user.studio_id else None
     dept_ids = list(
         (
             await db.execute(
@@ -93,8 +92,8 @@ async def _build_user_out(
         role_id=user.role_id,
         role_name=role.name if role else "unknown",
         role_label=role.label if role else "Unknown",
-        company_id=user.company_id,
-        company_name=company.name if company else None,
+        studio_id=user.studio_id,
+        studio_name=studio.name if studio else None,
         avatar_file=user.avatar_file,
         daily_capacity_hours=user.daily_capacity_hours,
         timezone=user.timezone,
@@ -105,21 +104,6 @@ async def _build_user_out(
         projects_working_on=projs,
         created_at=user.created_at,
         updated_at=user.updated_at,
-    )
-
-
-def _company_to_out(comp: Company) -> CompanyOut:
-    return CompanyOut(
-        id=comp.id,
-        name=comp.name,
-        short_code=comp.short_code,
-        kind=cast(Literal["internal", "external", "group"], comp.kind),
-        color=comp.color,
-        notes=comp.notes,
-        department_ids=sorted([cd.department_id for cd in comp.departments], key=str),
-        logo_file=comp.logo_file,
-        created_at=comp.created_at,
-        updated_at=comp.updated_at,
     )
 
 
@@ -184,30 +168,29 @@ async def create_user(
         raise AppError("forbidden", "Only administrators can create admin users", status_code=403)
 
     if target_role.name == "client":
-        if payload.company_id is None:
+        if payload.studio_id is None:
             raise AppError(
                 "invalid_user",
-                "Client users must belong to an external company",
+                "Client users must belong to an external studio",
                 status_code=400,
             )
-        comp = await db.get(Company, payload.company_id)
+        comp = await db.get(LinkedStudio, payload.studio_id)
         if comp is None:
-            raise NotFoundError("company", str(payload.company_id))
+            raise NotFoundError("studio", str(payload.studio_id))
         if comp.kind not in ("external", "client"):
             raise AppError(
                 "invalid_user",
-                "Client users must belong to a client or external company",
+                "Client users must belong to a client or external studio",
                 status_code=400,
             )
-    elif payload.company_id is not None:
-        comp = await db.get(Company, payload.company_id)
+    elif payload.studio_id is not None:
+        comp = await db.get(LinkedStudio, payload.studio_id)
         if comp is None:
-            raise NotFoundError("company", str(payload.company_id))
+            raise NotFoundError("studio", str(payload.studio_id))
 
-    power = ROLE_POWER.get(target_role.name, 30)
-    if not can_grant(auth.account.role, auth.account.power, target_role.name, power):
+    if not can_assign_role(auth.account.role, target_role.name):
         raise AppError(
-            "forbidden", "You cannot grant a role or power above your own", status_code=403
+            "forbidden", "Only an Admin can give the Admin or Executive Producer role", 403
         )
     validate_password(payload.password, uname)
     taken = await app_db.execute(select(Account.id).where(Account.username == uname))
@@ -221,7 +204,6 @@ async def create_user(
         email=payload.email.strip() if payload.email else None,
         password_hash=hash_password(payload.password),
         role=target_role.name,
-        power=power,
         must_change_password=payload.must_change_password,
     )
     app_db.add(account)
@@ -243,7 +225,7 @@ async def create_user(
         email=payload.email.strip() if payload.email else None,
         password_hash=ids.UNUSABLE_PASSWORD,
         role_id=target_role.id,
-        company_id=payload.company_id,
+        studio_id=payload.studio_id,
         daily_capacity_hours=payload.daily_capacity_hours,
         timezone=payload.timezone.strip() or "UTC",
         is_active=True,
@@ -314,14 +296,21 @@ async def update_user(
     if (
         not is_self
         and account is not None
-        and not can_edit_account(auth.account.power, account.power)
+        and not can_edit_account(
+            str(auth.account.id), auth.account.role, str(account.id), account.role
+        )
     ):
         raise AppError(
-            "forbidden", "You cannot edit someone with equal or higher power", status_code=403
+            "forbidden", "Only an Admin can edit an Admin or Executive Producer", status_code=403
         )
-    if is_self and fields - {"full_name", "email", "timezone", "daily_capacity_hours"} - {
-        k for k in fields if getattr(payload, k) == getattr(user, k, None)
-    }:
+    self_admin = is_self and auth.account.role == "admin"
+    if (
+        is_self
+        and not self_admin
+        and fields
+        - {"full_name", "email", "timezone", "daily_capacity_hours"}
+        - {k for k in fields if getattr(payload, k) == getattr(user, k, None)}
+    ):
         raise AppError(
             "forbidden", "You cannot change your own role, studio or status", status_code=403
         )
@@ -358,10 +347,10 @@ async def update_user(
             raise AppError(
                 "forbidden", "Only administrators can assign admin role", status_code=403
             )
-        if not is_self and new_role.id != user.role_id:
-            if not can_grant(auth.account.role, auth.account.power, new_role.name, 0):
+        if new_role.id != user.role_id:
+            if not can_assign_role(auth.account.role, new_role.name):
                 raise AppError(
-                    "forbidden", "You cannot grant a role above your own", status_code=403
+                    "forbidden", "Only an Admin can give the Admin role", status_code=403
                 )
             member = (
                 await ids.get_member(app_db, ctx.uuid, account.id) if account is not None else None
@@ -372,31 +361,29 @@ async def update_user(
                     "Change this role from the global Users panel",
                     status_code=403,
                 )
-            if ROLE_POWER.get(new_role.name, 0) > ROLE_POWER.get(account.role, 0) or ids.is_super(
-                new_role.name
-            ):
-                # A project override may only narrow: raising the role is a global change.
+            if ids.is_super(new_role.name):
+                # Admin and Executive Producer are global roles, never a project override.
                 raise AppError(
                     "forbidden",
-                    "A project role cannot exceed the person's global role",
+                    "Admin and Executive Producer are given from the global Users panel",
                     status_code=403,
                 )
             member.role_override = None if new_role.name == account.role else new_role.name
         user.role_id = new_role.id
 
-    if "company_id" in fields:
-        if payload.company_id is not None:
-            comp = await db.get(Company, payload.company_id)
+    if "studio_id" in fields:
+        if payload.studio_id is not None:
+            comp = await db.get(LinkedStudio, payload.studio_id)
             if comp is None:
-                raise NotFoundError("company", str(payload.company_id))
-        user.company_id = payload.company_id
+                raise NotFoundError("studio", str(payload.studio_id))
+        user.studio_id = payload.studio_id
 
     if new_role and new_role.name == "client":
-        comp = await db.get(Company, user.company_id) if user.company_id else None
+        comp = await db.get(LinkedStudio, user.studio_id) if user.studio_id else None
         if comp is None or comp.kind not in ("external", "client"):
             raise AppError(
                 "invalid_user",
-                "Client users must belong to an external company",
+                "Client users must belong to an external studio",
                 status_code=400,
             )
 
@@ -476,9 +463,11 @@ async def reset_user_password(
     account = await ids.account_for_local(app_db, user)
     if account is None:
         raise NotFoundError("account", user.username)
-    if not can_edit_account(auth.account.power, account.power):
+    if account.id != auth.account.id and not can_edit_account(
+        str(auth.account.id), auth.account.role, str(account.id), account.role
+    ):
         raise AppError(
-            "forbidden", "You cannot edit someone with equal or higher power", status_code=403
+            "forbidden", "Only an Admin can edit an Admin or Executive Producer", status_code=403
         )
     validate_password(payload.new_password, user.username)
     account.password_hash = hash_password(payload.new_password)
@@ -607,301 +596,174 @@ async def get_user_avatar(
     return Response(content=await asyncio.to_thread(candidate.read_bytes), media_type="image/png")
 
 
-# --- Companies CRUD ---
+# --- Studios linked to this project ---
+# Studios are created only in the global Studios menu (/directory/studios). Here people with
+# user.manage link an existing studio to the project or unlink it, and set its departments.
 
 
-@router.get("/companies", response_model=list[CompanyOut])
-async def list_companies(
+async def _studios_out(
+    db: AsyncSession, app_db: AsyncSession, project_uuid: str, only: UUID | None = None
+) -> list[StudioOut]:
+    stmt = (
+        select(LinkedStudio)
+        .options(selectinload(LinkedStudio.departments))
+        .order_by(LinkedStudio.name.asc())
+        .execution_options(populate_existing=True)
+    )
+    if only is not None:
+        stmt = stmt.where(LinkedStudio.id == only)
+    shares = {
+        ps.studio_id: ps
+        for ps in (
+            await app_db.execute(
+                select(ProjectStudio).where(ProjectStudio.project_uuid == project_uuid)
+            )
+        ).scalars()
+    }
+    logos = await linked_studios(app_db, project_uuid)
+    out = []
+    for s in (await db.execute(stmt)).scalars().all():
+        g = logos.get(s.id)
+        out.append(
+            StudioOut(
+                id=s.id,
+                name=s.name,
+                kind=cast(Literal["internal", "external", "client", "group"], s.kind),
+                color=s.color,
+                department_ids=sorted([d.department_id for d in s.departments], key=str),
+                has_logo=bool(g and g.logo_file),
+                logo_version=g.logo_file if g else None,
+                share_pct=shares[s.id].share_pct if s.id in shares else 0.0,
+            )
+        )
+    return out
+
+
+@router.get("/studios", response_model=list[StudioOut])
+async def list_studios(
     auth: Annotated[AuthContext, Depends(get_project_auth)],
+    ctx: Annotated[ProjectContext, Depends(get_project_context)],
     db: Annotated[AsyncSession, Depends(get_db)],
-) -> list[CompanyOut]:
-    stmt = select(Company).options(selectinload(Company.departments)).order_by(Company.name.asc())
+    app_db: Annotated[AsyncSession, Depends(get_app_db)],
+) -> list[StudioOut]:
+    if await sync_project_studios(app_db, db, ctx.uuid):
+        await db.commit()
+    rows = await _studios_out(db, app_db, ctx.uuid)
     if auth.role.name == "client":
-        if auth.user.company_id is None:
-            return []
-        stmt = stmt.where(Company.id == auth.user.company_id)
-    rows = (await db.execute(stmt)).scalars().all()
-    return [_company_to_out(c) for c in rows]
+        return [s for s in rows if s.id == auth.user.studio_id]
+    return rows
 
 
-@router.post("/companies", response_model=CompanyOut, status_code=201)
-async def create_company(
-    payload: CompanyCreateRequest,
-    request: Request,
-    auth: Annotated[AuthContext, Depends(require("user.manage", write=True))],
-    db: Annotated[AsyncSession, Depends(get_db)],
-) -> CompanyOut:
-    name = payload.name.strip()
-    short = payload.short_code.strip().upper()[:16]
-    if not name or not short:
-        raise AppError(
-            "invalid_request", "Company name and short code are required", status_code=400
-        )
-    dup = (
-        await db.execute(
-            select(Company).where((Company.name == name) | (Company.short_code == short))
-        )
-    ).scalar_one_or_none()
-    if dup is not None:
-        raise ConflictError("Company name or short code already exists")
-
-    comp = Company(
-        name=name,
-        short_code=short,
-        kind=payload.kind,
-        color=payload.color.strip() or "--series-1",
-        notes=payload.notes.strip(),
-    )
-    db.add(comp)
-    await db.flush()
-    for did in payload.department_ids:
-        if await db.get(Department, did) is not None:
-            db.add(CompanyDepartment(company_id=comp.id, department_id=did))
-
-    await write_audit(
-        db,
-        user_id=auth.user.id,
-        action="company.created",
-        target_type="company",
-        target_id=str(comp.id),
-        ip=client_ip_from_request(request),
-        detail={"name": name, "kind": payload.kind},
-    )
-    await db.commit()
-    loaded = (
-        await db.execute(
-            select(Company).where(Company.id == comp.id).options(selectinload(Company.departments))
-        )
-    ).scalar_one()
-    return _company_to_out(loaded)
-
-
-@router.patch("/companies/{company_id}", response_model=CompanyOut)
-async def update_company(
-    company_id: UUID,
-    payload: CompanyUpdateRequest,
-    request: Request,
-    auth: Annotated[AuthContext, Depends(require("user.manage", write=True))],
-    db: Annotated[AsyncSession, Depends(get_db)],
-) -> CompanyOut:
-    comp = (
-        await db.execute(
-            select(Company)
-            .where(Company.id == company_id)
-            .options(selectinload(Company.departments))
-        )
-    ).scalar_one_or_none()
-    if comp is None:
-        raise NotFoundError("company", str(company_id))
-    fields = payload.model_fields_set
-    if "name" in fields and payload.name is not None:
-        comp.name = payload.name.strip() or comp.name
-    if "short_code" in fields and payload.short_code is not None:
-        comp.short_code = payload.short_code.strip().upper()[:16] or comp.short_code
-    if "kind" in fields and payload.kind is not None:
-        comp.kind = payload.kind
-    if "color" in fields and payload.color is not None:
-        comp.color = payload.color.strip() or comp.color
-    if "notes" in fields and payload.notes is not None:
-        comp.notes = payload.notes.strip()
-
-    await write_audit(
-        db,
-        user_id=auth.user.id,
-        action="company.updated",
-        target_type="company",
-        target_id=str(comp.id),
-        ip=client_ip_from_request(request),
-        detail={"fields": sorted(fields)},
-    )
-    await db.commit()
-    await db.refresh(comp)
-    return _company_to_out(comp)
-
-
-def _company_logos_dir(ctx: ProjectContext) -> Path:
-    d = (ctx.pipeline_dir / "company_logos").resolve()
-    d.mkdir(parents=True, exist_ok=True)
-    return d
-
-
-async def _load_company(db: AsyncSession, company_id: UUID) -> Company:
-    comp = (
-        await db.execute(
-            select(Company)
-            .where(Company.id == company_id)
-            .options(selectinload(Company.departments))
-        )
-    ).scalar_one_or_none()
-    if comp is None:
-        raise NotFoundError("company", str(company_id))
-    return comp
-
-
-@router.post("/companies/{company_id}/logo", response_model=CompanyOut)
-async def upload_company_logo(
-    company_id: UUID,
+@router.put("/studios/{studio_id}", response_model=list[StudioOut])
+async def link_studio(
+    studio_id: UUID,
     request: Request,
     auth: Annotated[AuthContext, Depends(require("user.manage", write=True))],
     ctx: Annotated[ProjectContext, Depends(get_project_context)],
     db: Annotated[AsyncSession, Depends(get_db)],
-    file: UploadFile = File(...),
-) -> CompanyOut:
-    """Upload a logo/avatar for a studio, client or group (any image, stored as a PNG)."""
-    comp = await _load_company(db, company_id)
-    raw = await file.read(_MAX_AVATAR_BYTES + 1)
-    if len(raw) > _MAX_AVATAR_BYTES:
-        raise AppError("file_too_large", "Logo exceeds 2 MB limit", status_code=400)
-    logos_dir = _company_logos_dir(ctx)
-    dest = (logos_dir / f"{company_id}.png").resolve()
-    try:
-        dest.relative_to(logos_dir)
-    except ValueError as exc:
-        raise AppError("invalid_path", "Invalid logo path", status_code=400) from exc
-
-    def _convert_and_save() -> None:
-        try:
-            with Image.open(io.BytesIO(raw)) as im:
-                rgba = im.convert("RGBA")
-                rgba.thumbnail((256, 256), Image.Resampling.LANCZOS)
-                rgba.save(dest, format="PNG")
-        except Exception as exc:
-            raise AppError(
-                "invalid_image", f"Unsupported logo image: {exc}", status_code=400
-            ) from exc
-
-    await asyncio.to_thread(_convert_and_save)
-    comp.logo_file = f"{company_id}.png"
+    app_db: Annotated[AsyncSession, Depends(get_app_db)],
+) -> list[StudioOut]:
+    """Link an existing global studio to this project (creating one is global only)."""
+    studio = await app_db.get(Studio, studio_id)
+    if studio is None:
+        raise AppError(
+            "studio_not_found",
+            "Studios are created in the global Studios menu; link an existing one here",
+            status_code=404,
+        )
+    if await app_db.get(ProjectStudio, (ctx.uuid, studio_id)) is None:
+        app_db.add(ProjectStudio(project_uuid=ctx.uuid, studio_id=studio_id, share_pct=0.0))
+        await ids.audit(
+            app_db,
+            auth.account.id,
+            "project.studio_linked",
+            "studio",
+            studio_id,
+            {"name": studio.name},
+            ctx.uuid,
+        )
+        await app_db.commit()
     await write_audit(
         db,
         user_id=auth.user.id,
-        action="company.logo_updated",
-        target_type="company",
-        target_id=str(comp.id),
+        action="studio.linked",
+        target_type="studio",
+        target_id=str(studio_id),
+        ip=client_ip_from_request(request),
+        detail={"name": studio.name},
+    )
+    await sync_project_studios(app_db, db, ctx.uuid)
+    await db.commit()
+    return await _studios_out(db, app_db, ctx.uuid)
+
+
+@router.delete("/studios/{studio_id}", status_code=204)
+async def unlink_studio(
+    studio_id: UUID,
+    request: Request,
+    auth: Annotated[AuthContext, Depends(require("user.manage", write=True))],
+    ctx: Annotated[ProjectContext, Depends(get_project_context)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+    app_db: Annotated[AsyncSession, Depends(get_app_db)],
+) -> Response:
+    """Unlink a studio: the project forgets its departments, members, comments and shares."""
+    link = await app_db.get(ProjectStudio, (ctx.uuid, studio_id))
+    if link is None:
+        raise NotFoundError("studio", str(studio_id))
+    await app_db.delete(link)
+    await ids.audit(
+        app_db, auth.account.id, "project.studio_unlinked", "studio", studio_id, {}, ctx.uuid
+    )
+    await app_db.commit()
+    await write_audit(
+        db,
+        user_id=auth.user.id,
+        action="studio.unlinked",
+        target_type="studio",
+        target_id=str(studio_id),
         ip=client_ip_from_request(request),
         detail={},
     )
-    await db.commit()
-    return _company_to_out(await _load_company(db, company_id))
-
-
-@router.get("/companies/{company_id}/logo")
-async def get_company_logo(
-    company_id: UUID,
-    auth: Annotated[AuthContext, Depends(get_project_auth)],
-    ctx: Annotated[ProjectContext, Depends(get_project_context)],
-    db: Annotated[AsyncSession, Depends(get_db)],
-) -> Response:
-    _ = auth
-    comp = await db.get(Company, company_id)
-    if comp is None or not comp.logo_file:
-        raise NotFoundError("logo", str(company_id))
-    logos_dir = _company_logos_dir(ctx)
-    candidate = (logos_dir / Path(comp.logo_file).name).resolve()
-    try:
-        candidate.relative_to(logos_dir)
-    except ValueError as exc:
-        raise NotFoundError("logo", str(company_id)) from exc
-    if not candidate.is_file():
-        raise NotFoundError("logo", str(company_id))
-    return Response(
-        content=await asyncio.to_thread(candidate.read_bytes),
-        media_type="image/png",
-        headers={"Cache-Control": "private, max-age=300"},
-    )
-
-
-@router.delete("/companies/{company_id}/logo", response_model=CompanyOut)
-async def delete_company_logo(
-    company_id: UUID,
-    request: Request,
-    auth: Annotated[AuthContext, Depends(require("user.manage", write=True))],
-    ctx: Annotated[ProjectContext, Depends(get_project_context)],
-    db: Annotated[AsyncSession, Depends(get_db)],
-) -> CompanyOut:
-    comp = await _load_company(db, company_id)
-    if comp.logo_file:
-        candidate = (_company_logos_dir(ctx) / Path(comp.logo_file).name).resolve()
-        if candidate.is_file():
-            await asyncio.to_thread(candidate.unlink)
-        comp.logo_file = None
-        await write_audit(
-            db,
-            user_id=auth.user.id,
-            action="company.logo_removed",
-            target_type="company",
-            target_id=str(comp.id),
-            ip=client_ip_from_request(request),
-            detail={},
-        )
-        await db.commit()
-    return _company_to_out(await _load_company(db, company_id))
-
-
-@router.delete("/companies/{company_id}", status_code=204)
-async def delete_company(
-    company_id: UUID,
-    request: Request,
-    auth: Annotated[AuthContext, Depends(require("user.manage", write=True))],
-    db: Annotated[AsyncSession, Depends(get_db)],
-) -> Response:
-    comp = await db.get(Company, company_id)
-    if comp is None:
-        raise NotFoundError("company", str(company_id))
-    await write_audit(
-        db,
-        user_id=auth.user.id,
-        action="company.deleted",
-        target_type="company",
-        target_id=str(company_id),
-        ip=client_ip_from_request(request),
-        detail={"name": comp.name},
-    )
-    await db.delete(comp)
+    await sync_project_studios(app_db, db, ctx.uuid)
     await db.commit()
     return Response(status_code=204)
 
 
-@router.put("/companies/{company_id}/departments", response_model=CompanyOut)
-async def put_company_departments(
-    company_id: UUID,
-    payload: CompanyDepartmentsPutRequest,
+@router.put("/studios/{studio_id}/departments", response_model=StudioOut)
+async def put_studio_departments(
+    studio_id: UUID,
+    payload: StudioDepartmentsPutRequest,
     request: Request,
     auth: Annotated[AuthContext, Depends(require("user.manage", write=True))],
+    ctx: Annotated[ProjectContext, Depends(get_project_context)],
     db: Annotated[AsyncSession, Depends(get_db)],
-) -> CompanyOut:
+    app_db: Annotated[AsyncSession, Depends(get_app_db)],
+) -> StudioOut:
     comp = (
         await db.execute(
-            select(Company)
-            .where(Company.id == company_id)
-            .options(selectinload(Company.departments))
+            select(LinkedStudio)
+            .where(LinkedStudio.id == studio_id)
+            .options(selectinload(LinkedStudio.departments))
         )
     ).scalar_one_or_none()
     if comp is None:
-        raise NotFoundError("company", str(company_id))
-    await db.execute(delete(CompanyDepartment).where(CompanyDepartment.company_id == company_id))
+        raise NotFoundError("studio", str(studio_id))
+    await db.execute(delete(StudioDepartment).where(StudioDepartment.studio_id == studio_id))
     seen: set[UUID] = set()
     for did in payload.department_ids:
         if did in seen:
             continue
         if await db.get(Department, did) is not None:
-            db.add(CompanyDepartment(company_id=company_id, department_id=did))
+            db.add(StudioDepartment(studio_id=studio_id, department_id=did))
             seen.add(did)
     await write_audit(
         db,
         user_id=auth.user.id,
-        action="company.departments_updated",
-        target_type="company",
-        target_id=str(company_id),
+        action="studio.departments_updated",
+        target_type="studio",
+        target_id=str(studio_id),
         ip=client_ip_from_request(request),
         detail={"department_ids": [str(d) for d in seen]},
     )
     await db.commit()
-    loaded = (
-        await db.execute(
-            select(Company)
-            .where(Company.id == company_id)
-            .options(selectinload(Company.departments))
-        )
-    ).scalar_one()
-    return _company_to_out(loaded)
+    return (await _studios_out(db, app_db, ctx.uuid, studio_id))[0]

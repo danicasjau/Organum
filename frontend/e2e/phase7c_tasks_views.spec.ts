@@ -158,9 +158,11 @@ test.describe('Phase 7C — Tasks Panel Core, Matrix, Kanban, Review Queue, Link
     await expect(cliDock.getByText('Client review ready for beauty v0001 look check.')).toBeVisible();
     await expect(cliDock.getByText('Internal: key light intensity bumped +0.5 EV.')).toHaveCount(0);
 
-    await cliDock.getByLabel('Client comment').fill('Client E2E feedback: approved framing.');
+    // A new text each run: the e2e data is kept between runs.
+    const feedback = `Client E2E feedback ${Date.now().toString(36)}: approved framing.`;
+    await cliDock.getByLabel('Client comment').fill(feedback);
     await cliDock.getByRole('button', { name: 'Post Client Comment' }).click();
-    await expect(cliDock.getByText('Client E2E feedback: approved framing.')).toBeVisible({
+    await expect(cliDock.getByText(feedback)).toBeVisible({
       timeout: 10000,
     });
     await page.screenshot({ path: path.join(SCREENSHOTS_DIR, 'phase7c-client-tasks-dark.png') });

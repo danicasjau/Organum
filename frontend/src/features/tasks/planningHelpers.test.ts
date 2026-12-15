@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { TaskGraphEdgeOut, TaskListItemOut, UserOut } from '../../lib/api/client';
 import {
+  barChange,
   addDays,
   aggregateWorkloadWeeks,
   buildGanttRows,
@@ -36,7 +37,6 @@ function makeTask(partial: Partial<TaskListItemOut> & { id: string }): TaskListI
     needs_lead_review: true,
     needs_sup_review: false,
     needs_client_review: false,
-    complexity_rating: 2,
     ideal_start_date: partial.ideal_start_date ?? '2026-05-04',
     actual_start_date: null,
     ideal_finish_date: partial.ideal_finish_date ?? '2026-05-08',
@@ -53,7 +53,7 @@ function makeTask(partial: Partial<TaskListItemOut> & { id: string }): TaskListI
     assignments: partial.assignments ?? [],
     my_capacities: [],
     tags: [],
-    shared_company_ids: partial.shared_company_ids ?? [],
+    shared_studio_ids: partial.shared_studio_ids ?? [],
     updated_at: '2026-05-01T00:00:00Z',
   };
 }
@@ -131,8 +131,8 @@ describe('planningHelpers Gantt grouping, violations & push dependents', () => {
       role_id: 'r1',
       role_name: 'artist',
       role_label: 'Artist',
-      company_id: null,
-      company_name: null,
+      studio_id: null,
+      studio_name: null,
       daily_capacity_hours: 8,
       timezone: 'UTC',
       is_active: true,
@@ -258,5 +258,37 @@ describe('isoToZeroMonDays', () => {
     // 2026-12-07 is a Monday, 2026-12-05 a Saturday.
     expect(isWorkingDay('2026-12-07', isoToZeroMonDays([1, 2, 3, 4, 5]))).toBe(true);
     expect(isWorkingDay('2026-12-05', isoToZeroMonDays([1, 2, 3, 4, 5]))).toBe(false);
+  });
+});
+
+describe('barChange (Gantt change marks)', () => {
+  const base = { start: '2026-05-04', finish: '2026-05-08' };
+  it('is null when nothing changed or a date is missing', () => {
+    expect(barChange(base, '2026-05-04', '2026-05-08')).toBeNull();
+    expect(barChange({ start: null, finish: null }, '2026-05-04', '2026-05-08')).toBeNull();
+  });
+  it('marks the days added by extending the finish', () => {
+    expect(barChange(base, '2026-05-04', '2026-05-10')).toEqual({
+      before: base,
+      added: [{ from: '2026-05-09', to: '2026-05-10' }],
+      removed: [],
+    });
+  });
+  it('marks the days removed by shortening the start', () => {
+    expect(barChange(base, '2026-05-06', '2026-05-08')).toEqual({
+      before: base,
+      added: [],
+      removed: [{ from: '2026-05-04', to: '2026-05-05' }],
+    });
+  });
+  it('marks both sides of a move that overlaps', () => {
+    const c = barChange(base, '2026-05-06', '2026-05-10');
+    expect(c?.added).toEqual([{ from: '2026-05-09', to: '2026-05-10' }]);
+    expect(c?.removed).toEqual([{ from: '2026-05-04', to: '2026-05-05' }]);
+  });
+  it('marks the whole bar as new and the whole old one as removed without overlap', () => {
+    const c = barChange(base, '2026-05-20', '2026-05-22');
+    expect(c?.added).toEqual([{ from: '2026-05-20', to: '2026-05-22' }]);
+    expect(c?.removed).toEqual([base].map((b) => ({ from: b.start, to: b.finish })));
   });
 });

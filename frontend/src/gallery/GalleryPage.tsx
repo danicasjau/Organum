@@ -1105,14 +1105,14 @@ export function GalleryPage({
                         username: 'art_sam',
                         fullName: 'Sam Rivera',
                         roleLabel: 'Artist',
-                        companyName: 'Studio',
+                        studioName: 'Studio',
                       },
                       {
                         id: 'u2',
                         username: 'dir_alex',
                         fullName: 'Alex Vance',
                         roleLabel: 'Director',
-                        companyName: 'Studio',
+                        studioName: 'Studio',
                       },
                     ]}
                     selectedIds={pickedUsers}

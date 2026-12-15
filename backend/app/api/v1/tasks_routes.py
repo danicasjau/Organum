@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.deps import get_db, get_project_context
 from app.core.errors import AppError, ConflictError, NotFoundError
+from app.core.palette import PASTELS, PastelName
 from app.core.project_registry import ProjectContext
 from app.core.security import client_ip_from_request, get_project_auth, require
 from app.models.project_db import (
@@ -33,7 +34,7 @@ from app.models.tasks import (
     TaskTag,
     TimeLog,
 )
-from app.models.user import CompanyDepartment, TaskAssignment, TaskShare, User
+from app.models.user import StudioDepartment, TaskAssignment, TaskShare, User
 from app.schemas.api import (
     ClientFileSummaryOut,
     ClientProductOut,
@@ -73,6 +74,7 @@ from app.schemas.api import (
     TaskTransitionRequest,
     TimeLogCreateRequest,
     TimeLogOut,
+    TransitionImpactOut,
     TransitionOptionOut,
     WorkloadCellSchema,
     WorkloadResponse,
@@ -93,6 +95,7 @@ from app.services.task_service import (
     compute_blocked_upstream_map,
     create_task_comment,
     create_task_unified,
+    downstream_impact,
     execute_task_transition,
     get_allowed_transitions_for_task,
     get_project_policy,
@@ -215,7 +218,7 @@ async def _hydrate_task_list_items(
     for ts in (
         (await db.execute(select(TaskShare).where(TaskShare.task_id.in_(t_ids)))).scalars().all()
     ):
-        shares_by_task.setdefault(ts.task_id, []).append(ts.company_id)
+        shares_by_task.setdefault(ts.task_id, []).append(ts.studio_id)
 
     tag_rows = (
         await db.execute(
@@ -322,7 +325,7 @@ async def _hydrate_task_list_items(
                 needs_lead_review=t.needs_lead_review,
                 needs_sup_review=t.needs_sup_review,
                 needs_client_review=t.needs_client_review,
-                complexity_rating=t.complexity_rating,
+                color=cast(PastelName, t.color) if t.color in PASTELS else None,
                 ideal_start_date=t.ideal_start_date,
                 actual_start_date=t.actual_start_date,
                 ideal_finish_date=t.ideal_finish_date,
@@ -339,7 +342,7 @@ async def _hydrate_task_list_items(
                 assignments=assigns_by_task.get(t.id, []),
                 my_capacities=auth.my_task_capacities.get(t.id, []),
                 tags=sorted(tags_by_task.get(t.id, [])),
-                shared_company_ids=shares_by_task.get(t.id, []),
+                shared_studio_ids=shares_by_task.get(t.id, []),
                 updated_at=t.updated_at,
                 last_feedback_at=feedback[t.id][0] if t.id in feedback else None,
                 last_feedback_by=feedback[t.id][1] if t.id in feedback else None,
@@ -670,7 +673,7 @@ async def _build_client_task_detail(
     auth: AuthContext,
     task: Task,
 ) -> ClientTaskDetailOut:
-    shared_vers = await client_shared_version_ids(db, auth.user.company_id)
+    shared_vers = await client_shared_version_ids(db, auth.user.studio_id)
     ent = await db.get(Entity, task.entity_id)
     dept = await db.get(Department, task.department_id)
     _, policy = await get_project_policy(db)
@@ -785,7 +788,7 @@ async def list_tasks_endpoint(
     entity_id: UUID | None = None,
     entity_path_prefix: str | None = None,
     tag: str | None = None,
-    company_id: UUID | None = None,
+    studio_id: UUID | None = None,
     user_id: UUID | None = None,
     role_name: str | None = None,
     my_capacity: Literal["artist", "lead", "supervisor"] | None = None,
@@ -853,16 +856,16 @@ async def list_tasks_endpoint(
                 ),
             )
         )
-    if company_id is not None and not is_client:
-        comp_depts = select(CompanyDepartment.department_id).where(
-            CompanyDepartment.company_id == company_id
+    if studio_id is not None and not is_client:
+        studio_depts = select(StudioDepartment.department_id).where(
+            StudioDepartment.studio_id == studio_id
         )
-        comp_users = select(User.id).where(User.company_id == company_id)
+        studio_users = select(User.id).where(User.studio_id == studio_id)
         stmt = stmt.where(
             or_(
-                Task.department_id.in_(comp_depts),
+                Task.department_id.in_(studio_depts),
                 Task.id.in_(
-                    select(TaskAssignment.task_id).where(TaskAssignment.user_id.in_(comp_users))
+                    select(TaskAssignment.task_id).where(TaskAssignment.user_id.in_(studio_users))
                 ),
             )
         )
@@ -928,7 +931,7 @@ async def list_tasks_endpoint(
     next_cursor = str(offset + limit) if (offset + len(page_rows)) < total else None
 
     if is_client:
-        shared_vers = await client_shared_version_ids(db, auth.user.company_id)
+        shared_vers = await client_shared_version_ids(db, auth.user.studio_id)
         t_ids = [t.id for t in page_rows]
         full_tasks = (
             {
@@ -1027,7 +1030,6 @@ async def create_task_full_endpoint(
         needs_sup_review=payload.needs_sup_review,
         needs_client_review=payload.needs_client_review,
         bid_hours=payload.bid_hours,
-        complexity_rating=payload.complexity_rating,
         ideal_start_date=payload.ideal_start_date,
         ideal_finish_date=payload.ideal_finish_date,
         actor_user_id=auth.user.id,
@@ -1309,7 +1311,7 @@ async def workload_endpoint(
     date_from: date | None = None,
     date_to: date | None = None,
     department_id: UUID | None = None,
-    company_id: UUID | None = None,
+    studio_id: UUID | None = None,
 ) -> WorkloadResponse:
     if auth.role.name == "client":
         raise AppError("forbidden", "Workload view is not available to clients", status_code=403)
@@ -1320,8 +1322,8 @@ async def workload_endpoint(
     working_days = set(meta.working_days) if meta and meta.working_days else {1, 2, 3, 4, 5}
 
     u_stmt = select(User).where(User.is_active.is_(True)).order_by(User.full_name.asc())
-    if company_id is not None:
-        u_stmt = u_stmt.where(User.company_id == company_id)
+    if studio_id is not None:
+        u_stmt = u_stmt.where(User.studio_id == studio_id)
     users = list((await db.execute(u_stmt)).scalars().all())
     u_ids = {u.id for u in users}
 
@@ -1343,7 +1345,7 @@ async def workload_endpoint(
             username=u.username,
             full_name=u.full_name,
             daily_capacity_hours=u.daily_capacity_hours,
-            company_id=u.company_id,
+            studio_id=u.studio_id,
             department_ids=tuple(user_depts_map.get(u.id, [])),
         )
         for u in users
@@ -1527,7 +1529,7 @@ async def _compute_review_queue(
 
     now = datetime.now(UTC)
     shared_vers = (
-        await client_shared_version_ids(db, auth.user.company_id)
+        await client_shared_version_ids(db, auth.user.studio_id)
         if auth.role.name == "client"
         else set()
     )
@@ -1793,8 +1795,8 @@ async def patch_task_endpoint(
         "needs_lead_review",
         "needs_sup_review",
         "needs_client_review",
-        "complexity_rating",
         "bid_hours",
+        "color",
     }
 
     acted_via: str | None = None
@@ -1869,12 +1871,12 @@ async def patch_task_endpoint(
     if "needs_client_review" in fields_set and payload.needs_client_review is not None:
         _record("needs_client_review", task.needs_client_review, payload.needs_client_review)
         task.needs_client_review = payload.needs_client_review
-    if "complexity_rating" in fields_set:
-        _record("complexity_rating", task.complexity_rating, payload.complexity_rating)
-        task.complexity_rating = payload.complexity_rating
     if "bid_hours" in fields_set:
         _record("bid_hours", task.bid_hours, payload.bid_hours)
         task.bid_hours = payload.bid_hours
+    if "color" in fields_set:
+        _record("color", task.color, payload.color)
+        task.color = payload.color
     if "ideal_start_date" in fields_set:
         _record("ideal_start_date", task.ideal_start_date, payload.ideal_start_date)
         task.ideal_start_date = payload.ideal_start_date
@@ -1914,6 +1916,34 @@ async def transition_task_endpoint(
     if auth.role.name == "client":
         return await _build_client_task_detail(db, auth, loaded)
     return await _build_task_detail_out(db, auth, loaded, acted_as=acted_as)
+
+
+@router.get("/tasks/{task_id}/transition-impact", response_model=list[TransitionImpactOut])
+async def transition_impact_endpoint(
+    task_id: UUID,
+    to: str,
+    auth: Annotated[AuthContext, Depends(get_project_auth)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+) -> list[TransitionImpactOut]:
+    """Which dependent tasks a move would affect, to warn before moving a task back."""
+    task = await _ensure_task_visible_or_404(db, auth, task_id)
+    if to not in TASK_STATUSES:
+        raise AppError("invalid_transition", f"Unknown status '{to}'", 400)
+    if auth.role.name == "client":
+        return []
+    seen = await visible_task_ids(db, auth)
+    out: list[TransitionImpactOut] = []
+    for down, effect in await downstream_impact(db, task, to):
+        shown = seen is None or down.id in seen
+        out.append(
+            TransitionImpactOut(
+                task_id=down.id if shown else None,
+                task_code=down.task_code if shown else "(a task you cannot see)",
+                status=down.status,
+                effect="blocked" if effect == "blocked" else "conflict",
+            )
+        )
+    return out
 
 
 @router.put("/tasks/{task_id}/dependencies", response_model=list[TaskDependencyOut])

@@ -1,13 +1,12 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useMemo, useRef, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import {
   Avatar,
   Badge,
   Button,
-  ColorPicker,
   ConfirmDialog,
   Icon,
-  InlineEdit,
   Panel,
   SegmentedControl,
   Select,
@@ -20,18 +19,18 @@ import {
   useFlashToast,
 } from '../../components/ui';
 import { useCssVarRef } from '../../components/ui/_internal/useCssVar';
-import { apiClient, type CompanyOut, type DepartmentOut, type UserOut } from '../../lib/api/client';
+import { apiClient, type LinkedStudioOut, type DepartmentOut, type UserOut } from '../../lib/api/client';
+import { v04 } from '../../lib/api/v04';
 import { deptColorHex } from '../departments/deptColors';
 import { ActivationPeriodsEditor } from './ActivationPeriodsEditor';
-import { CompanyLogo } from './CompanyLogo';
-import { CreateCompanyDialog } from './CreateCompanyDialog';
+import { StudioLogo } from './StudioLogo';
 import { DepartmentMultiSelect } from './DepartmentMultiSelect';
 import { WorkHoursSummary } from './WorkHoursEditor';
 import './people.css';
 
 type Kind = 'internal' | 'external' | 'client' | 'group';
 const KIND_GROUPS: ReadonlyArray<{ kind: Kind; label: string }> = [
-  { kind: 'internal', label: 'Studios (internal)' },
+  { kind: 'internal', label: 'Internal studios' },
   { kind: 'external', label: 'External studios' },
   { kind: 'client', label: 'Clients' },
   { kind: 'group', label: 'Groups' },
@@ -55,11 +54,13 @@ function DeptChip({ dept }: { dept: DepartmentOut }) {
 }
 
 /**
- * CR04 §11: studios / clients / groups as a master list (grouped by kind, departments nested)
- * plus a side panel with departments, members, activation periods, working hours, comments.
+ * Studios linked to this project as a master list (grouped by kind, departments nested) plus a
+ * side panel with departments, members, activation periods, working hours and comments.
+ * Studios are created and edited (name, kind, colour, logo) only in the global Studios menu;
+ * here people link an existing one or unlink it.
  */
-export function CompaniesSection({
-  companies,
+export function StudiosSection({
+  studios,
   departments,
   users,
   projectUuid,
@@ -67,7 +68,7 @@ export function CompaniesSection({
   canEditActivation,
   currentUserId,
 }: {
-  companies: ReadonlyArray<CompanyOut>;
+  studios: ReadonlyArray<LinkedStudioOut>;
   departments: ReadonlyArray<DepartmentOut>;
   users: ReadonlyArray<UserOut>;
   projectUuid: string | null;
@@ -79,12 +80,19 @@ export function CompaniesSection({
   const toast = useToast();
   const [query, setQuery] = useState('');
   const [kindFilter, setKindFilter] = useState<'all' | Kind>('all');
-  const [selectedId, setSelectedId] = useState<string | null>(companies[0]?.id ?? null);
+  const [selectedId, setSelectedId] = useState<string | null>(studios[0]?.id ?? null);
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
-  const [createOpen, setCreateOpen] = useState(false);
+  const navigate = useNavigate();
+  const [linking, setLinking] = useState('');
+  const { data: allStudios = [] } = useQuery({
+    queryKey: ['studios'],
+    queryFn: () => v04.studios(),
+    enabled: canManage,
+  });
+  const unlinked = allStudios.filter((g) => !studios.some((c) => c.id === g.id));
   const [layout, setLayoutState] = useState<'grid' | 'list'>(() => {
     try {
-      return localStorage.getItem('organum.companiesLayout') === 'list' ? 'list' : 'grid';
+      return localStorage.getItem('organum.studiosLayout') === 'list' ? 'list' : 'grid';
     } catch {
       return 'grid';
     }
@@ -92,26 +100,26 @@ export function CompaniesSection({
   const setLayout = (v: 'grid' | 'list') => {
     setLayoutState(v);
     try {
-      localStorage.setItem('organum.companiesLayout', v);
+      localStorage.setItem('organum.studiosLayout', v);
     } catch {
       // ignore storage access issues
     }
   };
   const [error, setError] = useState<string | null>(null);
   useFlashToast(error, () => setError(null), 'danger');
-  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [confirmUnlink, setConfirmUnlink] = useState(false);
 
   const deptById = useMemo(() => new Map(departments.map((d) => [d.id, d])), [departments]);
   const q = query.trim().toLowerCase();
-  const filtered = companies.filter((c) => {
+  const filtered = studios.filter((c) => {
     if (kindFilter !== 'all' && c.kind !== kindFilter) return false;
     if (!q) return true;
     const deptNames = (c.department_ids ?? []).map((id) => deptById.get(id)?.name ?? '');
-    return [c.name, c.short_code, c.kind, ...deptNames].some((t) => t.toLowerCase().includes(q));
+    return [c.name, c.kind, ...deptNames].some((t) => t.toLowerCase().includes(q));
   });
-  const selected = companies.find((c) => c.id === selectedId) ?? filtered[0] ?? null;
+  const selected = studios.find((c) => c.id === selectedId) ?? filtered[0] ?? null;
 
-  const invalidate = () => queryClient.invalidateQueries({ queryKey: ['companies', projectUuid] });
+  const invalidate = () => queryClient.invalidateQueries({ queryKey: ['linked-studios', projectUuid] });
   const run = async (fn: () => Promise<unknown>, ok?: string) => {
     setError(null);
     try {
@@ -124,15 +132,15 @@ export function CompaniesSection({
   };
 
   return (
-    <div className="org-co" data-ui="companies-section">
+    <div className="org-co" data-ui="studios-section">
       <aside className="org-co__master">
         <div className="org-co__mhead">
           <span className="org-co__mtitle">
-            Studios &amp; clients <span className="org-co__mcount">{companies.length}</span>
+            Studios &amp; clients <span className="org-co__mcount">{studios.length}</span>
           </span>
           <SegmentedControl<'grid' | 'list'>
             size="sm"
-            ariaLabel="Companies layout"
+            ariaLabel="Studios layout"
             value={layout}
             onChange={setLayout}
             options={[
@@ -140,21 +148,42 @@ export function CompaniesSection({
               { value: 'list', label: <Icon name="list" size="sm" label="List" />, title: 'List' },
             ]}
           />
-          {canManage && (
-            <Button size="sm" variant="primary" onClick={() => setCreateOpen(true)}>
-              <Icon name="plus" size="sm" /> Add
-            </Button>
-          )}
         </div>
+        {canManage && (
+          <div className="org-co__filters">
+            <Select
+              ariaLabel="Link a studio"
+              placeholder="Link a studio…"
+              value={linking}
+              options={[
+                ...unlinked.map((g) => ({ value: g.id, label: `${g.name} (${g.kind})` })),
+                { value: '__new', label: 'New studio… (Studios menu)' },
+              ]}
+              onChange={(id) => {
+                if (id === '__new') {
+                  // Studios are created only in the global Studios menu.
+                  navigate('/studios?new=1');
+                  return;
+                }
+                setLinking(id);
+                void run(async () => {
+                  await apiClient.linkStudio(id, projectUuid);
+                  setSelectedId(id);
+                  setLinking('');
+                }, 'Studio linked');
+              }}
+            />
+          </div>
+        )}
         <div className="org-co__filters">
           <TextField
-            aria-label="Search companies"
-            placeholder="Search name, code or department…"
+            aria-label="Search studios"
+            placeholder="Search name, kind or department…"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
           />
           <Select
-            ariaLabel="Company kind filter"
+            ariaLabel="Studio kind filter"
             value={kindFilter}
             onChange={(v) => setKindFilter(v as 'all' | Kind)}
             options={[{ value: 'all', label: 'All kinds' }, ...KIND_OPTIONS]}
@@ -174,13 +203,12 @@ export function CompaniesSection({
                   className="org-co__card"
                   data-selected={isSel ? 'true' : undefined}
                   aria-current={isSel ? 'true' : undefined}
-                  aria-label={`${c.name} ${c.short_code}`}
+                  aria-label={c.name}
                   onClick={() => setSelectedId(c.id)}
                 >
-                  <CompanyLogo company={c} projectUuid={projectUuid} size="fill" />
+                  <StudioLogo studio={c} size="fill" />
                   <span className="org-co__card-name">{c.name}</span>
                   <span className="org-co__card-meta">
-                    <span className="org-co__card-code">{c.short_code}</span>
                     <span className="org-co__card-kind">{c.kind}</span>
                   </span>
                   <span className="org-co__card-depts">
@@ -237,9 +265,9 @@ export function CompaniesSection({
                             aria-current={selected?.id === c.id ? 'true' : undefined}
                             onClick={() => setSelectedId(c.id)}
                           >
-                            <CompanyLogo company={c} projectUuid={projectUuid} size="sm" />
+                            <StudioLogo studio={c} size="sm" />
                             <span>{c.name}</span>
-                            <Badge tone="neutral">{c.short_code}</Badge>
+                            <Badge tone="neutral">{c.kind}</Badge>
                           </button>
                         </div>
                         {open && (
@@ -267,13 +295,13 @@ export function CompaniesSection({
         )}
       </aside>
 
-      <section className="org-co__panel" aria-label="Company details">
+      <section className="org-co__panel" aria-label="Studio details">
         {!selected ? (
           <Text variant="muted">Select a studio, client or group.</Text>
         ) : (
-          <CompanyPanel
+          <StudioPanel
             key={selected.id}
-            company={selected}
+            studio={selected}
             departments={departments}
             users={users}
             projectUuid={projectUuid}
@@ -281,43 +309,34 @@ export function CompaniesSection({
             canEditActivation={canEditActivation}
             currentUserId={currentUserId}
             run={run}
-            onDelete={() => setConfirmDelete(true)}
+            onUnlink={() => setConfirmUnlink(true)}
           />
         )}
       </section>
 
-      <CreateCompanyDialog
-        open={createOpen}
-        onOpenChange={setCreateOpen}
-        departments={departments}
-        projectUuid={projectUuid}
-        onCreated={async (c) => {
-          await invalidate();
-          setSelectedId(c.id);
-          toast.push('success', `Created ${c.name}`);
-        }}
-      />
-
       <ConfirmDialog
-        open={confirmDelete}
-        onOpenChange={setConfirmDelete}
-        title={`Delete "${selected?.name ?? ''}"?`}
+        open={confirmUnlink}
+        onOpenChange={setConfirmUnlink}
+        title={`Unlink "${selected?.name ?? ''}" from this project?`}
         onConfirm={() =>
           run(async () => {
             if (!selected) return;
-            await apiClient.deleteCompany(selected.id, projectUuid);
+            await apiClient.unlinkStudio(selected.id, projectUuid);
             setSelectedId(null);
-          }, 'Deleted')
+          }, 'Unlinked')
         }
       >
-        <Text>Members keep their accounts but lose this company link.</Text>
+        <Text>
+          The studio stays in the Studios menu. This project forgets its departments, members,
+          comments, client shares and activation periods here.
+        </Text>
       </ConfirmDialog>
     </div>
   );
 }
 
-function CompanyPanel({
-  company,
+function StudioPanel({
+  studio,
   departments,
   users,
   projectUuid,
@@ -325,9 +344,9 @@ function CompanyPanel({
   canEditActivation,
   currentUserId,
   run,
-  onDelete,
+  onUnlink,
 }: {
-  company: CompanyOut;
+  studio: LinkedStudioOut;
   departments: ReadonlyArray<DepartmentOut>;
   users: ReadonlyArray<UserOut>;
   projectUuid: string | null;
@@ -335,21 +354,21 @@ function CompanyPanel({
   canEditActivation: boolean;
   currentUserId: string | null;
   run: (fn: () => Promise<unknown>, ok?: string) => Promise<void>;
-  onDelete: () => void;
+  onUnlink: () => void;
 }) {
+  const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const membersKey = ['company-members', projectUuid, company.id];
-  const commentsKey = ['company-comments', projectUuid, company.id];
+  const membersKey = ['studio-members', projectUuid, studio.id];
+  const commentsKey = ['studio-comments', projectUuid, studio.id];
   const members = useQuery({
     queryKey: membersKey,
-    queryFn: () => apiClient.getCompanyMembers(company.id, projectUuid),
+    queryFn: () => apiClient.getStudioMembers(studio.id, projectUuid),
   });
   const comments = useQuery({
     queryKey: commentsKey,
-    queryFn: () => apiClient.listCompanyComments(company.id, projectUuid),
+    queryFn: () => apiClient.listStudioComments(studio.id, projectUuid),
   });
   const [note, setNote] = useState('');
-  const logoInputRef = useRef<HTMLInputElement>(null);
 
   const userById = useMemo(() => new Map(users.map((u) => [u.id, u])), [users]);
   const options: UserPickerOption[] = users.map((u) => ({
@@ -357,7 +376,7 @@ function CompanyPanel({
     username: u.username,
     fullName: u.full_name,
     roleLabel: u.role_label,
-    companyName: u.company_name,
+    studioName: u.studio_name,
     departmentIds: u.department_ids ?? [],
     avatarUrl: u.avatar_file ? apiClient.userAvatarUrl(u.id, projectUuid) : null,
     isActive: u.is_active,
@@ -368,95 +387,33 @@ function CompanyPanel({
     .map((id) => userById.get(id))
     .filter((u): u is UserOut => Boolean(u));
 
-  const patch = (p: Parameters<typeof apiClient.updateCompany>[1]) =>
-    run(() => apiClient.updateCompany(company.id, p, projectUuid));
-
   return (
-    <div className="org-co__detail" data-ui="company-panel">
+    <div className="org-co__detail" data-ui="studio-panel">
       <div className="org-co__hero">
-        <CompanyLogo company={company} projectUuid={projectUuid} size="lg" />
-        {canManage && (
-          <div className="org-co__logo-actions">
-            <input
-              ref={logoInputRef}
-              type="file"
-              accept="image/*"
-              hidden
-              aria-label="Company logo file"
-              onChange={(e) => {
-                const f = e.target.files?.[0];
-                e.target.value = '';
-                if (f) void run(() => apiClient.uploadCompanyLogo(company.id, f, projectUuid), 'Logo updated');
-              }}
-            />
-            <Button size="sm" onClick={() => logoInputRef.current?.click()}>
-              <Icon name="upload" size="sm" /> {company.logo_file ? 'Change logo' : 'Upload logo'}
-            </Button>
-            {company.logo_file && (
-              <Button
-                size="sm"
-                variant="icon"
-                aria-label="Remove logo"
-                title="Remove logo"
-                onClick={() =>
-                  void run(() => apiClient.deleteCompanyLogo(company.id, projectUuid), 'Logo removed')
-                }
-              >
-                <Icon name="trash" size="sm" />
-              </Button>
-            )}
-          </div>
-        )}
+        <StudioLogo studio={studio} size="lg" />
       </div>
       <div className="org-co__header">
-        <Swatch color={company.color} />
-        {canManage ? (
-          <InlineEdit
-            ariaLabel="Company name"
-            value={company.name}
-            onCommit={(name) => patch({ name })}
-          />
-        ) : (
-          <strong>{company.name}</strong>
-        )}
-        {canManage ? (
-          <InlineEdit
-            ariaLabel="Company code"
-            mono
-            value={company.short_code}
-            onCommit={(short_code) => patch({ short_code: short_code.toUpperCase() })}
-          />
-        ) : (
-          <Badge tone="neutral">{company.short_code}</Badge>
-        )}
-        <Select
-          ariaLabel="Company kind"
-          disabled={!canManage}
-          value={company.kind}
-          onChange={(kind) => void patch({ kind: kind as Kind })}
-          options={KIND_OPTIONS}
-        />
-        <ColorPicker
-          ariaLabel="Company color"
-          disabled={!canManage}
-          value={deptColorHex(company.color)}
-          onChange={(color) => void patch({ color })}
-        />
+        <Swatch color={studio.color} />
+        <strong>{studio.name}</strong>
+        <Badge tone="neutral">{studio.kind}</Badge>
+        <Button size="sm" onClick={() => navigate('/studios')}>
+          Edit in Studios menu
+        </Button>
         {canManage && (
-          <Button size="sm" variant="icon" aria-label="Delete company" onClick={onDelete}>
-            <Icon name="trash" size="sm" />
+          <Button size="sm" variant="danger" onClick={onUnlink}>
+            Unlink
           </Button>
         )}
       </div>
 
       <Panel title="Departments">
         <DepartmentMultiSelect
-          ariaLabel="Company departments"
+          ariaLabel="Studio departments"
           departments={departments}
-          selectedIds={company.department_ids ?? []}
+          selectedIds={studio.department_ids ?? []}
           disabled={!canManage}
           onChange={(ids) =>
-            void run(() => apiClient.setCompanyDepartments(company.id, ids, projectUuid))
+            void run(() => apiClient.setStudioDepartments(studio.id, ids, projectUuid))
           }
         />
       </Panel>
@@ -499,7 +456,7 @@ function CompanyPanel({
                 placeholder="Link people…"
                 onChange={(ids) =>
                   void run(async () => {
-                    await apiClient.putCompanyMembers(company.id, ids, projectUuid);
+                    await apiClient.putStudioMembers(studio.id, ids, projectUuid);
                     await queryClient.invalidateQueries({ queryKey: membersKey });
                   })
                 }
@@ -511,8 +468,8 @@ function CompanyPanel({
 
       <Panel title="Activation periods">
         <ActivationPeriodsEditor
-          targetKind="company"
-          targetId={company.id}
+          targetKind="studio"
+          targetId={studio.id}
           projectUuid={projectUuid}
           editable={canEditActivation}
         />
@@ -525,7 +482,7 @@ function CompanyPanel({
             e.preventDefault();
             if (!note.trim()) return;
             void run(async () => {
-              await apiClient.addCompanyComment(company.id, note.trim(), projectUuid);
+              await apiClient.addStudioComment(studio.id, note.trim(), projectUuid);
               setNote('');
               await queryClient.invalidateQueries({ queryKey: commentsKey });
             });
@@ -556,7 +513,7 @@ function CompanyPanel({
                     aria-label="Delete comment"
                     onClick={() =>
                       void run(async () => {
-                        await apiClient.deleteCompanyComment(company.id, c.id, projectUuid);
+                        await apiClient.deleteStudioComment(studio.id, c.id, projectUuid);
                         await queryClient.invalidateQueries({ queryKey: commentsKey });
                       })
                     }

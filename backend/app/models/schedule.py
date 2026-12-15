@@ -24,7 +24,7 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base, TimestampMixin, utc_now
 
-MILESTONE_TARGETS: tuple[str, ...] = ("department", "user", "entity", "task", "company")
+MILESTONE_TARGETS: tuple[str, ...] = ("department", "user", "entity", "task", "studio")
 
 
 class Milestone(TimestampMixin, Base):
@@ -39,7 +39,7 @@ class Milestone(TimestampMixin, Base):
             " + (CASE WHEN user_id IS NULL THEN 0 ELSE 1 END)"
             " + (CASE WHEN entity_id IS NULL THEN 0 ELSE 1 END)"
             " + (CASE WHEN task_id IS NULL THEN 0 ELSE 1 END)"
-            " + (CASE WHEN company_id IS NULL THEN 0 ELSE 1 END) <= 1",
+            " + (CASE WHEN studio_id IS NULL THEN 0 ELSE 1 END) <= 1",
             name="ck_milestone_single_target",
         ),
     )
@@ -60,8 +60,8 @@ class Milestone(TimestampMixin, Base):
     task_id: Mapped[uuid.UUID | None] = mapped_column(
         Uuid, ForeignKey("tasks.id", ondelete="CASCADE"), index=True, nullable=True
     )
-    company_id: Mapped[uuid.UUID | None] = mapped_column(
-        Uuid, ForeignKey("companies.id", ondelete="CASCADE"), index=True, nullable=True
+    studio_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("studios.id", ondelete="CASCADE"), index=True, nullable=True
     )
     note: Mapped[str] = mapped_column(Text, default="", nullable=False)
     status: Mapped[str] = mapped_column(String(8), default="open", nullable=False)

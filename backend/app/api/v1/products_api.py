@@ -43,7 +43,7 @@ async def get_task_product(
 ) -> ProductOut | ClientProductOut:
     task, _ = await load_task_with_product(db, task_id)
     if auth.role.name == "client":
-        shared_vers = await client_shared_version_ids(db, auth.user.company_id)
+        shared_vers = await client_shared_version_ids(db, auth.user.studio_id)
         client_prod = _client_product_out(task, shared_vers)
         if client_prod is None:
             raise NotFoundError("task", str(task_id))

@@ -14,7 +14,6 @@ import {
   NumberField,
   PrioritySegmented,
   ScrollArea,
-  SegmentedControl,
   Select,
   Spinner,
   Stack,
@@ -29,8 +28,9 @@ import {
 } from '../../components/ui';
 import {
   apiClient,
+  askNotify,
   type ClientTaskDetailOut,
-  type CompanyOut,
+  type LinkedStudioOut,
   type TaskDetailOut,
   type TransitionOptionOut,
   type UserOut,
@@ -38,6 +38,8 @@ import {
 import { hasPerm, useAuthStore } from '../auth/authStore';
 import { DepartmentTag } from '../departments/DepartmentTag';
 import { WatchToggle } from '../notifications/NotifyChoice';
+import { DEFAULT_PASTEL, isPastel, type PastelName } from '../../lib/palette';
+import { PastelPicker } from './PastelPicker';
 import { useProjectStore } from '../project/projectStore';
 import { buildReviewFeed } from '../reviews/reviewFeed';
 import { useReviewSeenStore } from '../reviews/reviewSeenStore';
@@ -52,18 +54,23 @@ import {
 import { downloadUrl } from '../../lib/download';
 import { TaskTransitionDialog } from './TaskTransitionDialog';
 import './TaskDetail.css';
+import { StatusMenu } from './statusChange';
 
 const EMPTY_USERS: UserOut[] = [];
 
-const COMPLEXITY_OPTIONS = [
-  { value: 'none', label: '–', title: 'Unset' },
-  { value: '1', label: '1', title: '1 · Simple' },
-  { value: '2', label: '2', title: '2 · Easy' },
-  { value: '3', label: '3', title: '3 · Medium' },
-  { value: '4', label: '4', title: '4 · Hard' },
-  { value: '5', label: '5', title: '5 · Hero' },
-];
-const EMPTY_COMPANIES: CompanyOut[] = [];
+const EMPTY_STUDIOS: LinkedStudioOut[] = [];
+
+type AssignRole = 'artist' | 'lead' | 'supervisor';
+interface AssigneeView {
+  user_id: string;
+  username: string;
+  full_name: string;
+  avatar_file: string | null;
+}
+
+function sameIds(a: readonly string[], b: readonly string[]): boolean {
+  return a.length === b.length && [...a].sort().join() === [...b].sort().join();
+}
 
 const PEOPLE_ROLES = [
   { role: 'artist', label: 'Artists', placeholder: 'Assign artist...' },
@@ -74,7 +81,8 @@ const PEOPLE_ROLES = [
 /** Fields edited in the panel and saved together with the Save button. */
 interface TaskFields {
   priority: string;
-  complexity_rating: number | null;
+  /** Gantt pastel; null follows the project's base colour. */
+  color: PastelName | null;
   ideal_start_date: string | null;
   ideal_finish_date: string | null;
   bid_hours: number;
@@ -87,7 +95,7 @@ interface TaskFields {
 function savedFields(t: TaskDetailOut): TaskFields {
   return {
     priority: t.priority ?? 'normal',
-    complexity_rating: t.complexity_rating ?? null,
+    color: isPastel(t.color) ? t.color : null,
     ideal_start_date: t.ideal_start_date ?? null,
     ideal_finish_date: t.ideal_finish_date ?? null,
     bid_hours: t.bid_hours ?? 0,
@@ -202,15 +210,15 @@ export function TaskDetail({
   });
   const users = usersData ?? EMPTY_USERS;
 
-  const canViewCompanies =
+  const canViewStudios =
     !isClientRole &&
     (hasPerm(auth?.permissions, 'user.view') || hasPerm(auth?.permissions, 'task.share_client'));
-  const { data: companiesData } = useQuery({
-    queryKey: ['companies', activeProjectUuid],
-    queryFn: () => apiClient.listCompanies(activeProjectUuid),
-    enabled: Boolean(activeProjectUuid && canViewCompanies),
+  const { data: studiosData } = useQuery({
+    queryKey: ['linked-studios', activeProjectUuid],
+    queryFn: () => apiClient.listStudios(activeProjectUuid),
+    enabled: Boolean(activeProjectUuid && canViewStudios),
   });
-  const companies = companiesData ?? EMPTY_COMPANIES;
+  const studios = studiosData ?? EMPTY_STUDIOS;
 
   // CR04 §6: scheduled outside an assignee's / department's / studio's activation period.
   const { data: scheduleWarnings } = useQuery({
@@ -228,6 +236,16 @@ export function TaskDetail({
   });
 
   const [edits, setEdits] = useState<Partial<TaskFields>>({});
+  const { data: projectSettings } = useQuery({
+    queryKey: ['project-settings', activeProjectUuid],
+    queryFn: () => apiClient.getProjectSettings(activeProjectUuid),
+    enabled: Boolean(activeProjectUuid && !isClientRole),
+  });
+  const projectPastel: PastelName = isPastel(projectSettings?.gantt_color)
+    ? projectSettings.gantt_color
+    : DEFAULT_PASTEL;
+  // Assignees picked in the panel, per role; sent with Save like the other fields.
+  const [assignEdits, setAssignEdits] = useState<Partial<Record<AssignRole, string[]>>>({});
   const [saving, setSaving] = useState(false);
   const [depTargetId, setDepTargetId] = useState('');
   const [depThreshold, setDepThreshold] = useState<'APP' | 'PUBLISHED' | 'ANY_STATUS'>('APP');
@@ -258,6 +276,7 @@ export function TaskDetail({
   const detailId = detail?.id;
   useEffect(() => {
     setEdits({});
+    setAssignEdits({});
     setConflictMsg(null);
   }, [detailId]);
 
@@ -288,11 +307,11 @@ export function TaskDetail({
     navigate(`/viewer?${qs.toString()}`);
   };
 
-  const companyById = useMemo(() => {
-    const m = new Map<string, CompanyOut>();
-    for (const c of companies) m.set(c.id, c);
+  const studioById = useMemo(() => {
+    const m = new Map<string, LinkedStudioOut>();
+    for (const c of studios) m.set(c.id, c);
     return m;
-  }, [companies]);
+  }, [studios]);
 
   const userOptions: UserPickerOption[] = useMemo(
     () =>
@@ -301,12 +320,12 @@ export function TaskDetail({
         username: u.username,
         fullName: u.full_name,
         roleLabel: u.role_label,
-        companyName: u.company_id ? (companyById.get(u.company_id)?.name ?? null) : null,
+        studioName: u.studio_id ? (studioById.get(u.studio_id)?.name ?? null) : null,
         departmentIds: u.department_ids ?? [],
         avatarUrl: u.avatar_file ? apiClient.userAvatarUrl(u.id, activeProjectUuid) : null,
         isActive: u.is_active,
       })),
-    [users, companyById, activeProjectUuid],
+    [users, studioById, activeProjectUuid],
   );
 
   if (isLoading) {
@@ -387,7 +406,7 @@ export function TaskDetail({
         <div className="org-tdet__hdr">
           <div className="org-tdet__hdr-top">
             <span className="org-tdet__code">{cDetail.task_code}</span>
-            <StatusChip status={cDetail.status} />
+            <StatusMenu task={cDetail} compact={false} />
             {onClose && (
               <Button size="sm" variant="icon" aria-label="Close task detail" onClick={onClose}>
                 <Icon name="close" size="sm" />
@@ -542,27 +561,51 @@ export function TaskDetail({
 
   const saved = savedFields(full);
   const draft = { ...saved, ...edits };
-  const changed = (Object.keys(edits) as (keyof TaskFields)[]).filter(
+  const changedFields = (Object.keys(edits) as (keyof TaskFields)[]).filter(
     (k) => edits[k] !== saved[k],
   );
+  const savedAssignees = (role: AssignRole) =>
+    (full.assignments ?? []).filter((a) => a.assignment_role === role).map((a) => a.user_id);
+  const changedRoles = (Object.keys(assignEdits) as AssignRole[]).filter(
+    (role) => !sameIds(assignEdits[role] ?? [], savedAssignees(role)),
+  );
+  const changed = [...changedFields, ...changedRoles];
   const edit = (patch: Partial<TaskFields>) => setEdits((e) => ({ ...e, ...patch }));
+  const discard = () => {
+    setEdits({});
+    setAssignEdits({});
+  };
 
+  /** Everything is sent together, and the notify question is asked once, at the end. */
   const save = async () => {
     if (changed.length === 0) return;
     setConflictMsg(null);
     setSaving(true);
     try {
-      await apiClient.patchTask(
-        taskId,
-        {
-          ...Object.fromEntries(changed.map((k) => [k, draft[k]])),
-          expected_updated_at: full.updated_at,
-        },
-        activeProjectUuid,
+      const datesChanged = changedFields.some(
+        (k) => k === 'ideal_start_date' || k === 'ideal_finish_date',
       );
+      const notify = await askNotify(datesChanged || changedRoles.length > 0);
+      if (changedFields.length > 0) {
+        await apiClient.patchTask(
+          taskId,
+          {
+            ...Object.fromEntries(changedFields.map((k) => [k, draft[k]])),
+            expected_updated_at: full.updated_at,
+          },
+          activeProjectUuid,
+          notify ?? 'none',
+        );
+      }
+      if (changedRoles.length > 0) {
+        const next = PEOPLE_ROLES.flatMap(({ role }) =>
+          assignForRole(role).map((uid) => ({ user_id: uid, assignment_role: role })),
+        );
+        await apiClient.putTaskAssignments(taskId, next, activeProjectUuid, notify ?? 'none');
+      }
       // Keep the draft on screen until the saved task is back, so nothing flickers to old values.
       await invalidateTask();
-      setEdits({});
+      discard();
       flashSaved();
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Update failed';
@@ -576,25 +619,9 @@ export function TaskDetail({
     }
   };
 
-  const assignForRole = (role: 'artist' | 'lead' | 'supervisor') =>
-    (full.assignments ?? []).filter((a) => a.assignment_role === role).map((a) => a.user_id);
-
-  const updateAssignmentsRole = async (
-    role: 'artist' | 'lead' | 'supervisor',
-    nextIds: string[],
-  ) => {
-    const kept = (full.assignments ?? [])
-      .filter((a) => a.assignment_role !== role)
-      .map((a) => ({ user_id: a.user_id, assignment_role: a.assignment_role }));
-    const replaced = nextIds.map((uid) => ({ user_id: uid, assignment_role: role }));
-    try {
-      await apiClient.putTaskAssignments(taskId, [...kept, ...replaced], activeProjectUuid);
-      await invalidateTask();
-      flashSaved();
-    } catch (err) {
-      toast.push('danger', err instanceof Error ? err.message : 'Assignment update failed');
-    }
-  };
+  const assignForRole = (role: AssignRole) => assignEdits[role] ?? savedAssignees(role);
+  const updateAssignmentsRole = (role: AssignRole, nextIds: string[]) =>
+    setAssignEdits((e) => ({ ...e, [role]: nextIds }));
 
   type Dep = { upstream_task_id: string; threshold: 'APP' | 'PUBLISHED' | 'ANY_STATUS'; from_entity_link: boolean };
   const depsOf = (t: TaskDetailOut): Dep[] =>
@@ -788,7 +815,7 @@ export function TaskDetail({
               </span>
             </div>
             <div className="org-tdet__info-side">
-              <StatusChip status={full.status} />
+              <StatusMenu task={full} compact={false} />
               {(full.product?.versions ?? []).length > 0 && (
                 <Button
                   size="sm"
@@ -806,11 +833,11 @@ export function TaskDetail({
                   variant="icon"
                   aria-label="Share with client"
                   title={
-                    (full.shared_company_ids?.length ?? 0) > 0
-                      ? `Shared with ${full.shared_company_ids?.length} client(s)`
+                    (full.shared_studio_ids?.length ?? 0) > 0
+                      ? `Shared with ${full.shared_studio_ids?.length} client(s)`
                       : 'Share with client'
                   }
-                  pressed={(full.shared_company_ids?.length ?? 0) > 0}
+                  pressed={(full.shared_studio_ids?.length ?? 0) > 0}
                   onClick={() => setShareOpen(true)}
                 >
                   <Icon name="send" size="sm" />
@@ -848,14 +875,14 @@ export function TaskDetail({
             />
           </div>
           <div className="org-review__priority">
-            <span className="org-review__etched">Complexity</span>
-            <SegmentedControl<string>
-              size="sm"
-              ariaLabel="Task complexity"
+            <span className="org-review__etched">Gantt colour</span>
+            <PastelPicker
+              ariaLabel="Gantt colour"
+              value={draft.color}
               disabled={!canEditFields}
-              value={draft.complexity_rating ? String(draft.complexity_rating) : 'none'}
-              onChange={(val) => edit({ complexity_rating: val === 'none' ? null : Number(val) })}
-              options={COMPLEXITY_OPTIONS}
+              followLabel="Project colour"
+              followColor={projectPastel}
+              onChange={(color) => edit({ color })}
             />
           </div>
         </div>
@@ -902,7 +929,21 @@ export function TaskDetail({
             <h3 className="org-tdet__block-title">People</h3>
             <div className="org-tdet__people">
               {PEOPLE_ROLES.map(({ role, label, placeholder }) => {
-                const assigned = (full.assignments ?? []).filter((a) => a.assignment_role === role);
+                const assigned: AssigneeView[] = assignForRole(role).flatMap((uid) => {
+                  const kept = (full.assignments ?? []).find(
+                    (a) => a.assignment_role === role && a.user_id === uid,
+                  );
+                  const u = kept ?? users.find((x) => x.id === uid);
+                  if (!u) return [];
+                  return [
+                    {
+                      user_id: uid,
+                      username: u.username,
+                      full_name: u.full_name,
+                      avatar_file: u.avatar_file ?? null,
+                    },
+                  ];
+                });
                 return (
                   <div key={role} className="org-tdet__people-row" data-role={role}>
                     <span className="org-tdet__role-label">{label}</span>
@@ -937,7 +978,7 @@ export function TaskDetail({
                           departmentId={full.department_id}
                           canShowAll={canShowAllDepts}
                           placeholder={placeholder}
-                          onChange={(ids) => void updateAssignmentsRole(role, ids)}
+                          onChange={(ids) => updateAssignmentsRole(role, ids)}
                           trigger={
                             <Button size="sm" aria-label={`Edit ${label.toLowerCase()}`}>
                               <Icon name={assigned.length === 0 ? 'plus' : 'pencil'} size="sm" />
@@ -1043,7 +1084,7 @@ export function TaskDetail({
         </div>
       </ScrollArea>
 
-      {(canEditFields || canEditSchedule) && (
+      {(canEditFields || canEditSchedule || canAssign) && (
         <div className="org-tdet__savebar" data-dirty={changed.length > 0 ? 'true' : undefined}>
           <Text size="sm" variant="muted">
             {changed.length === 0
@@ -1051,7 +1092,7 @@ export function TaskDetail({
               : `${changed.length} unsaved change${changed.length === 1 ? '' : 's'}`}
           </Text>
           <span className="org-xpage__grow" />
-          <Button size="sm" disabled={changed.length === 0 || saving} onClick={() => setEdits({})}>
+          <Button size="sm" disabled={changed.length === 0 || saving} onClick={discard}>
             Discard
           </Button>
           <Button
@@ -1091,9 +1132,9 @@ export function TaskDetail({
         onOpenChange={setShareOpen}
         taskId={full.id}
         taskCode={full.task_code}
-        companies={companies}
+        studios={studios}
         versions={full.product?.versions ?? []}
-        initialCompanyIds={full.shared_company_ids ?? []}
+        initialStudioIds={full.shared_studio_ids ?? []}
         onShared={() => void invalidateTask()}
       />
     </div>

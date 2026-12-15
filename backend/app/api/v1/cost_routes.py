@@ -114,6 +114,7 @@ class ItemIn(BaseModel):
     description: str = ""
     tags: list[Annotated[str, Field(min_length=1, max_length=64)]] = []
     task_id: str | None = None
+    entities: list[Annotated[str, Field(min_length=1, max_length=36)]] = []
     eventualities: list[EventualityIn] = []
 
     @model_validator(mode="after")
@@ -144,6 +145,19 @@ class PaidIn(BaseModel):
 
 class BudgetIn(BaseModel):
     total_budget: Money
+
+
+class ProjectionIn(BaseModel):
+    """Expected spending per month; a month left out has no expectation."""
+
+    months: dict[Annotated[str, Field(pattern=r"^\d{4}-(0[1-9]|1[0-2])$")], Money]
+
+
+class EntityBindIn(BaseModel):
+    entity_id: str = Field(min_length=1, max_length=36)
+    rev: int | None = None
+    # New price: the amount of a one-time or limited cost, the monthly cost of a periodical one.
+    price: Money | None = None
 
 
 class SaveIn(BaseModel):
@@ -373,7 +387,9 @@ async def _source(db: AsyncSession, scope: CostScope, sid: UUID) -> CostSource:
 
 async def _drag_check(access: cs.CostAccess, changed: bool) -> None:
     if changed and not access.can_drag:
-        raise AppError("forbidden", "You do not have enough power to move dates", status_code=403)
+        raise AppError(
+            "forbidden", "You are not allowed to move dates (schedule.drag)", status_code=403
+        )
 
 
 @router.put("/{project_uuid}/{studio_id}/sources/{source_id}", status_code=204)
@@ -411,7 +427,7 @@ async def move_source_date(
     auth: Auth,
     db: Db,
 ) -> Response:
-    """Financing Gantt: only dates change, and only with enough power."""
+    """Financing Gantt: only dates change, and only with schedule.drag."""
     scope, access = await cs.require_scope(
         db, auth, project_uuid, studio_id, write=True, tab="financing"
     )
@@ -451,17 +467,65 @@ async def delete_source(
 
 @router.get("/{project_uuid}/{studio_id}/items")
 async def list_items(
-    project_uuid: str, studio_id: UUID, auth: Auth, db: Db, all_companies: bool = False
+    project_uuid: str,
+    studio_id: UUID,
+    auth: Auth,
+    db: Db,
+    registry: Registry,
+    all_studios: bool = False,
 ) -> list[Any]:
     scope, _ = await cs.require_scope(db, auth, project_uuid, studio_id, tab="spending")
     out = await cs.items_out(db, scope)
-    if all_companies:
+    if all_studios:
         for a in await cs.list_access(db, auth):
             same = a.project_uuid == project_uuid and a.studio_id != studio_id
             if same and "spending" not in a.denied_tabs:
                 out += await cs.items_out(db, await cs.get_scope(db, project_uuid, a.studio_id))
+    hidden = {str(e) for e in await _hidden_entities(db, auth, registry, project_uuid)}
     await db.commit()
-    return out
+    return [_mask_item(r, hidden) for r in out]
+
+
+def _mask_item(row: Any, hidden: set[str]) -> Any:
+    """Never reveal that a cost pays for an entity the caller cannot see."""
+    if hidden:
+        row["entities"] = [e for e in row["entities"] if e not in hidden]
+    return row
+
+
+async def _entities_to_store(
+    db: AsyncSession,
+    auth: AccountAuth,
+    registry: ProjectRegistry,
+    project_uuid: str,
+    before: list[str],
+    given: list[str],
+) -> list[str]:
+    """The entity list to save: the given ones (which must exist and be visible) plus any
+    hidden ones already bound, which the caller could neither see nor remove."""
+    hidden = {str(e) for e in await _hidden_entities(db, auth, registry, project_uuid)}
+    wanted = [e for e in dict.fromkeys(given) if e not in hidden]
+    if wanted:
+        ids_: list[UUID] = []
+        for e in wanted:
+            try:
+                ids_.append(UUID(e))
+            except ValueError as exc:
+                raise NotFoundError("entity", e) from exc
+        ctx = await registry.get_project(project_uuid, db)
+        async with ctx.session_factory() as pdb:
+            found = {
+                str(x)
+                for x in (
+                    await pdb.execute(
+                        select(Entity.id).where(Entity.id.in_(ids_), Entity.archived_at.is_(None))
+                    )
+                ).scalars()
+            }
+        missing = [e for e in wanted if e not in found]
+        if missing:
+            raise NotFoundError("entity", missing[0])
+    return wanted + [e for e in before if e in hidden and e not in wanted]
 
 
 async def _write_item(db: AsyncSession, i: CostItem, body: ItemIn) -> None:
@@ -499,18 +563,31 @@ async def _item(db: AsyncSession, scope: CostScope, item_id: UUID) -> CostItem:
     return i
 
 
-async def _item_response(db: AsyncSession, scope: CostScope, item_id: UUID) -> Any:
-    return next(r for r in await cs.items_out(db, scope) if r["id"] == str(item_id))
+async def _item_response(
+    db: AsyncSession,
+    scope: CostScope,
+    item_id: UUID,
+    auth: AccountAuth | None = None,
+    registry: ProjectRegistry | None = None,
+) -> Any:
+    row = next(r for r in await cs.items_out(db, scope) if r["id"] == str(item_id))
+    if auth is not None and registry is not None:
+        hidden = {str(e) for e in await _hidden_entities(db, auth, registry, scope.project_uuid)}
+        row = _mask_item(row, hidden)
+    return row
 
 
 @router.post("/{project_uuid}/{studio_id}/items", status_code=201)
-async def create_item(project_uuid: str, studio_id: UUID, body: ItemIn, auth: Auth, db: Db) -> Any:
+async def create_item(
+    project_uuid: str, studio_id: UUID, body: ItemIn, auth: Auth, db: Db, registry: Registry
+) -> Any:
     scope, _ = await cs.require_scope(db, auth, project_uuid, studio_id, write=True, tab="spending")
     i = CostItem(id=cs.new_id(), scope_id=scope.id)
+    i.entities = await _entities_to_store(db, auth, registry, project_uuid, [], body.entities)
     await _write_item(db, i, body)
     await _audit(db, auth, scope, "cost.item.created", i.id, {"name": i.name})
     await db.commit()
-    return await _item_response(db, scope, i.id)
+    return await _item_response(db, scope, i.id, auth, registry)
 
 
 @router.post("/preview")
@@ -534,7 +611,13 @@ async def preview_item(body: ItemIn, auth: Auth, db: Db) -> Any:
 
 @router.put("/{project_uuid}/{studio_id}/items/{item_id}")
 async def update_item(
-    project_uuid: str, studio_id: UUID, item_id: UUID, body: ItemIn, auth: Auth, db: Db
+    project_uuid: str,
+    studio_id: UUID,
+    item_id: UUID,
+    body: ItemIn,
+    auth: Auth,
+    db: Db,
+    registry: Registry,
 ) -> Any:
     scope, access = await cs.require_scope(
         db, auth, project_uuid, studio_id, write=True, tab="spending"
@@ -544,15 +627,24 @@ async def update_item(
     await _drag_check(access, (i.start, i.end) != (body.start, body.end))
     before = {"name": i.name, "amount": i.amount, "monthly": i.monthly, "start": str(i.start)}
     i.rev += 1
+    i.entities = await _entities_to_store(
+        db, auth, registry, project_uuid, list(i.entities or []), body.entities
+    )
     await _write_item(db, i, body)
     await _audit(db, auth, scope, "cost.item.updated", item_id, {"before": before})
     await db.commit()
-    return await _item_response(db, scope, item_id)
+    return await _item_response(db, scope, item_id, auth, registry)
 
 
 @router.patch("/{project_uuid}/{studio_id}/items/{item_id}/paid")
 async def set_paid(
-    project_uuid: str, studio_id: UUID, item_id: UUID, body: PaidIn, auth: Auth, db: Db
+    project_uuid: str,
+    studio_id: UUID,
+    item_id: UUID,
+    body: PaidIn,
+    auth: Auth,
+    db: Db,
+    registry: Registry,
 ) -> Any:
     scope, _ = await cs.require_scope(db, auth, project_uuid, studio_id, write=True, tab="spending")
     i = await _item(db, scope, item_id)
@@ -560,12 +652,18 @@ async def set_paid(
     i.paid, i.rev = body.paid, i.rev + 1
     await _audit(db, auth, scope, "cost.item.updated", item_id, {"paid": body.paid})
     await db.commit()
-    return await _item_response(db, scope, item_id)
+    return await _item_response(db, scope, item_id, auth, registry)
 
 
 @router.patch("/{project_uuid}/{studio_id}/items/{item_id}/move")
 async def move_item(
-    project_uuid: str, studio_id: UUID, item_id: UUID, body: MoveIn, auth: Auth, db: Db
+    project_uuid: str,
+    studio_id: UUID,
+    item_id: UUID,
+    body: MoveIn,
+    auth: Auth,
+    db: Db,
+    registry: Registry,
 ) -> Any:
     scope, access = await cs.require_scope(
         db, auth, project_uuid, studio_id, write=True, tab="cashflow"
@@ -583,7 +681,93 @@ async def move_item(
     i.start, i.end, i.rev = new.start, new.end, i.rev + 1
     await _audit(db, auth, scope, "cost.item.updated", item_id, diff)
     await db.commit()
-    return await _item_response(db, scope, item_id)
+    return await _item_response(db, scope, item_id, auth, registry)
+
+
+@router.post("/{project_uuid}/{studio_id}/items/{item_id}/entities")
+async def bind_entity(
+    project_uuid: str,
+    studio_id: UUID,
+    item_id: UUID,
+    body: EntityBindIn,
+    auth: Auth,
+    db: Db,
+    registry: Registry,
+) -> Any:
+    """Bind an entity to a cost and, optionally, change the cost's price."""
+    scope, _ = await cs.require_scope(db, auth, project_uuid, studio_id, write=True, tab="spending")
+    i = await _item(db, scope, item_id)
+    _check_rev(i.rev, body.rev)
+    before = list(i.entities or [])
+    added = await _entities_to_store(db, auth, registry, project_uuid, [], [body.entity_id])
+    if not added:
+        raise NotFoundError("entity", body.entity_id)
+    diff: dict[str, Any] = {"entity": body.entity_id}
+    i.entities = list(dict.fromkeys([*before, *added]))
+    if body.price is not None:
+        field = "monthly" if i.type == "periodical" else "amount"
+        old = getattr(i, field)
+        setattr(i, field, cm.to_cents(body.price))
+        diff[field] = [old, getattr(i, field)]
+    i.rev += 1
+    await _audit(db, auth, scope, "cost.item.entity_bound", item_id, diff)
+    await db.commit()
+    return await _item_response(db, scope, item_id, auth, registry)
+
+
+@router.delete("/{project_uuid}/{studio_id}/items/{item_id}/entities/{entity_id}", status_code=204)
+async def unbind_entity(
+    project_uuid: str, studio_id: UUID, item_id: UUID, entity_id: str, auth: Auth, db: Db
+) -> Response:
+    scope, _ = await cs.require_scope(db, auth, project_uuid, studio_id, write=True, tab="spending")
+    i = await _item(db, scope, item_id)
+    if entity_id in (i.entities or []):
+        i.entities = [e for e in i.entities if e != entity_id]
+        i.rev += 1
+        await _audit(db, auth, scope, "cost.item.entity_unbound", item_id, {"entity": entity_id})
+        await db.commit()
+    return Response(status_code=204)
+
+
+@router.get("/entity/{project_uuid}/{entity_id}/costs")
+async def entity_costs(
+    project_uuid: str, entity_id: str, auth: Auth, db: Db, registry: Registry
+) -> list[Any]:
+    """Per studio the caller may budget in this project: the costs bound to the entity."""
+    hidden = {str(e) for e in await _hidden_entities(db, auth, registry, project_uuid)}
+    if entity_id in hidden:
+        raise NotFoundError("entity", entity_id)
+    studios = {s.id: s.name for s in (await db.execute(select(Studio))).scalars()}
+    out = []
+    for a in await cs.list_access(db, auth):
+        if a.project_uuid != project_uuid or "spending" in a.denied_tabs:
+            continue
+        scope = await cs.get_scope(db, project_uuid, a.studio_id)
+        rows = [r for r in await cs.items_out(db, scope) if entity_id in r["entities"]]
+        out.append(
+            {
+                "studio_id": str(a.studio_id),
+                "studio_name": studios.get(a.studio_id, "?"),
+                "can_write": a.can_write,
+                "items": [_mask_item(r, hidden) for r in rows],
+            }
+        )
+    await db.commit()
+    return out
+
+
+@router.put("/{project_uuid}/{studio_id}/projection", status_code=204)
+async def put_projection(
+    project_uuid: str, studio_id: UUID, body: ProjectionIn, auth: Auth, db: Db
+) -> Response:
+    scope, _ = await cs.require_scope(
+        db, auth, project_uuid, studio_id, write=True, tab="financing"
+    )
+    old = dict(scope.projection or {})
+    scope.projection = {m: cm.to_cents(v) for m, v in sorted(body.months.items())}
+    await _audit(db, auth, scope, "cost.projection", scope.id, {"before": old})
+    await db.commit()
+    return Response(status_code=204)
 
 
 @router.delete("/{project_uuid}/{studio_id}/items/{item_id}", status_code=204)
@@ -858,6 +1042,8 @@ async def cashflow(
 ) -> Any:
     scope, access = await cs.require_scope(db, auth, project_uuid, studio_id, tab="cashflow")
     out = await cs.cashflow_out(db, [scope], set(tag or []))
+    hidden = {str(e) for e in await _hidden_entities(db, auth, registry, project_uuid)}
+    out["items"] = [_mask_item(r, hidden) for r in out["items"]]
     out["dates"] = []
     if "financing" not in access.denied_tabs:
         fin = await cs.financing_out(db, registry, scope)
@@ -1170,7 +1356,7 @@ async def export_tab(
 async def _super_scopes(
     db: AsyncSession, projects: list[str] | None, studios: list[UUID] | None
 ) -> list[CostScope]:
-    """Every project/company pair, plus old scopes whose studio was unassigned later."""
+    """Every project/studio pair, plus old scopes whose studio was unassigned later."""
     pairs = {
         (p, s)
         for p, s in (
@@ -1289,15 +1475,15 @@ async def super_export(
             "rows": _group(rows, "project_uuid", "project_title"),
         },
         {
-            "name": "By company",
-            "columns": [_col("name", "Company"), *money],
+            "name": "By studio",
+            "columns": [_col("name", "LinkedStudio"), *money],
             "rows": _group(rows, "studio_id", "studio_name"),
         },
         {
             "name": "Share of production",
             "columns": [
                 _col("project_title", "Project"),
-                _col("studio_name", "Company"),
+                _col("studio_name", "LinkedStudio"),
                 _col("share_pct", "Share %", "number"),
             ],
             "rows": rows,

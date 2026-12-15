@@ -168,7 +168,7 @@ async def load_periods(
 @dataclass
 class ScheduleWarning:
     task_id: UUID
-    kind: str  # user | department | company
+    kind: str  # user | department | studio
     target_id: UUID
     target_name: str
     message: str
@@ -204,10 +204,10 @@ async def activation_warnings(
         users_by_task.setdefault(tid, []).append(user)
 
     from app.models.project_db import Department
-    from app.models.user import Company
+    from app.models.user import LinkedStudio
 
     dept_names = {d.id: d.name for d in (await db.execute(select(Department))).scalars().all()}
-    comp_names = {c.id: c.name for c in (await db.execute(select(Company))).scalars().all()}
+    studio_names = {c.id: c.name for c in (await db.execute(select(LinkedStudio))).scalars().all()}
 
     out: list[ScheduleWarning] = []
     for t in tasks:
@@ -226,7 +226,7 @@ async def activation_warnings(
                     f"{name} is not active for the whole task ({span})",
                 )
             )
-        seen_companies: set[UUID] = set()
+        seen_studios: set[UUID] = set()
         for u in users_by_task.get(t.id, []):
             up = periods.get(("user", u.id))
             if up and not covers(up, start, end):
@@ -239,16 +239,16 @@ async def activation_warnings(
                         f"{u.full_name} is not active for the whole task ({span})",
                     )
                 )
-            if u.company_id and u.company_id not in seen_companies:
-                seen_companies.add(u.company_id)
-                cp = periods.get(("company", u.company_id))
+            if u.studio_id and u.studio_id not in seen_studios:
+                seen_studios.add(u.studio_id)
+                cp = periods.get(("studio", u.studio_id))
                 if cp and not covers(cp, start, end):
-                    name = comp_names.get(u.company_id, "studio")
+                    name = studio_names.get(u.studio_id, "studio")
                     out.append(
                         ScheduleWarning(
                             t.id,
-                            "company",
-                            u.company_id,
+                            "studio",
+                            u.studio_id,
                             name,
                             f"Studio {name} is not active for the whole task ({span})",
                         )

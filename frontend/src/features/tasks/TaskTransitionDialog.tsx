@@ -9,7 +9,11 @@ import {
   Text,
   TextArea,
 } from '../../components/ui';
-import type { ClientProductOut, ProductVersionOut } from '../../lib/api/client';
+import type {
+  ClientProductOut,
+  ProductVersionOut,
+  TransitionImpactOut,
+} from '../../lib/api/client';
 import './TaskTransitionDialog.css';
 
 type AnyVersionOut = ProductVersionOut | NonNullable<ClientProductOut['versions']>[number];
@@ -27,6 +31,10 @@ export interface TaskTransitionDialogProps {
   versions?: ReadonlyArray<AnyVersionOut>;
   defaultVersionId?: string | null;
   onSubmit: (payload: { version_id?: string | null; comment?: string | null }) => Promise<void>;
+  /** Dependent tasks this move leaves with an unmet dependency: shown as a warning. */
+  affected?: ReadonlyArray<TransitionImpactOut>;
+  /** Offered next to the versions: save a new version without leaving the dialog. */
+  onSaveVersion?: () => void;
 }
 
 export function TaskTransitionDialog({
@@ -42,6 +50,8 @@ export function TaskTransitionDialog({
   versions = [],
   defaultVersionId = null,
   onSubmit,
+  affected = [],
+  onSaveVersion,
 }: TaskTransitionDialogProps) {
   const [comment, setComment] = useState('');
   const [versionId, setVersionId] = useState(defaultVersionId ?? versions[0]?.id ?? '');
@@ -51,9 +61,12 @@ export function TaskTransitionDialog({
   useEffect(() => {
     if (open) {
       setComment('');
-      setVersionId(defaultVersionId ?? versions[0]?.id ?? '');
       setErr(null);
     }
+  }, [open]);
+  // A version saved from the dialog becomes the chosen one; the typed comment is kept.
+  useEffect(() => {
+    if (open) setVersionId(defaultVersionId ?? versions[0]?.id ?? '');
   }, [open, defaultVersionId, versions]);
 
   const handleConfirm = async () => {
@@ -98,6 +111,31 @@ export function TaskTransitionDialog({
     >
       <Stack gap="2" className="org-tdlg">
         {err && <Banner severity="danger">{err}</Banner>}
+        {affected.length > 0 && (
+          <Banner severity="warning">
+            <Stack gap="1">
+              <Text size="sm">
+                {affected.length === 1 ? 'One task depends' : `${affected.length} tasks depend`} on
+                this one and will be left with an unmet dependency:
+              </Text>
+              <ul className="org-tdlg__affected" aria-label="Affected tasks">
+                {affected.map((a, i) => (
+                  <li key={a.task_id ?? i}>
+                    <Text size="sm" variant="mono">
+                      {a.task_code}
+                    </Text>{' '}
+                    <StatusChip status={a.status} compact />{' '}
+                    <Text size="sm" variant="muted">
+                      {a.effect === 'conflict'
+                        ? 'already under way: it will show a dependency conflict'
+                        : 'not started: it will show as blocked'}
+                    </Text>
+                  </li>
+                ))}
+              </ul>
+            </Stack>
+          </Banner>
+        )}
         <div className="org-tdlg__summary">
           <Text size="sm">{taskName}</Text>
           <StatusChip status={targetStatus} compact />
@@ -107,10 +145,14 @@ export function TaskTransitionDialog({
             <Text size="sm" variant="muted">
               Submitted Version
             </Text>
-            {versions.length === 0 ? (
+            {versions.length === 0 && !onSaveVersion ? (
               <Banner severity="warning">
                 No published versions exist on this task. Publish a version first if required.
               </Banner>
+            ) : versions.length === 0 ? (
+              <Text size="sm" variant="muted">
+                No versions yet.
+              </Text>
             ) : (
               <Select
                 ariaLabel="Submitted version"
@@ -121,6 +163,11 @@ export function TaskTransitionDialog({
                   label: `${v.label} (${v.files?.length ?? 0} files)`,
                 }))}
               />
+            )}
+            {onSaveVersion && (
+              <Button size="sm" onClick={onSaveVersion}>
+                Save a new version…
+              </Button>
             )}
           </Stack>
         )}

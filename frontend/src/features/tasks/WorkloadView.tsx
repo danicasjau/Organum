@@ -14,7 +14,7 @@ import {
 } from '../../components/ui';
 import {
   apiClient,
-  type CompanyOut,
+  type LinkedStudioOut,
   type DepartmentOut,
   type TaskListItemOut,
   type UserOut,
@@ -33,6 +33,7 @@ import {
 import { hideMenu, useHidden } from './hiddenItemsStore';
 import { useTasksStore, type WorkloadGroupBy, type WorkloadZoom } from './tasksStore';
 import './WorkloadView.css';
+import { StatusMenu } from './statusChange';
 
 interface SelectedCellInfo {
   user: WorkloadRowSchema;
@@ -50,7 +51,7 @@ export function WorkloadView({
   tasks: ReadonlyArray<TaskListItemOut>;
   users: ReadonlyArray<UserOut>;
   /** Kept for API compatibility: filtering uses the shared /tasks filter bar. */
-  companies?: ReadonlyArray<CompanyOut>;
+  studios?: ReadonlyArray<LinkedStudioOut>;
   departments?: ReadonlyArray<DepartmentOut>;
   selectedTaskId: string | null;
   onSelectTask: (taskId: string) => void;
@@ -64,10 +65,10 @@ export function WorkloadView({
   const todayIso = useMemo(() => todayIsoUtc(), []);
   const [dateFrom, setDateFrom] = useState<string>(() => addDays(todayIso, -2));
   const [dateTo, setDateTo] = useState<string>(() => addDays(todayIso, 21));
-  // Department / company / search come from the shared /tasks filter bar.
+  // Department / studio / search come from the shared /tasks filter bar.
   const globalFilters = useTasksStore((s) => s.filters);
   const deptFilter = globalFilters.department_id ?? '';
-  const companyFilter = globalFilters.company_id ?? '';
+  const studioFilter = globalFilters.studio_id ?? '';
   const searchQ = (globalFilters.q ?? '').trim().toLowerCase();
   const hiddenWl = useHidden('workload');
   const [unscheduledOpen, setUnscheduledOpen] = useState<boolean>(false);
@@ -84,14 +85,14 @@ export function WorkloadView({
     isLoading,
     error,
   } = useQuery({
-    queryKey: ['workload', activeProjectUuid, dateFrom, dateTo, deptFilter, companyFilter],
+    queryKey: ['workload', activeProjectUuid, dateFrom, dateTo, deptFilter, studioFilter],
     queryFn: () =>
       apiClient.getWorkload(
         {
           date_from: dateFrom || undefined,
           date_to: dateTo || undefined,
           department_id: deptFilter || undefined,
-          company_id: companyFilter || undefined,
+          studio_id: studioFilter || undefined,
         },
         activeProjectUuid,
       ),
@@ -159,7 +160,7 @@ export function WorkloadView({
     const baseRows = searchQ
       ? columnsAndRows.rows.filter((r) => {
           const u = usersById.get(r.user_id);
-          const hay = `${u?.full_name ?? ''} ${u?.username ?? ''} ${u?.company_name ?? ''}`;
+          const hay = `${u?.full_name ?? ''} ${u?.username ?? ''} ${u?.studio_name ?? ''}`;
           return hay.toLowerCase().includes(searchQ);
         })
       : columnsAndRows.rows;
@@ -169,9 +170,9 @@ export function WorkloadView({
     const buckets = new Map<string, WorkloadRowSchema[]>();
     for (const r of baseRows) {
       let groupLabel = 'Unassigned';
-      if (workloadGroupBy === 'company') {
+      if (workloadGroupBy === 'studio') {
         const u = usersById.get(r.user_id);
-        groupLabel = u?.company_name ?? 'In-house / Unscoped';
+        groupLabel = u?.studio_name ?? 'In-house / Unscoped';
       } else if (workloadGroupBy === 'department') {
         groupLabel = userPrimaryDeptMap.get(r.user_id) ?? 'General / Other';
       }
@@ -241,7 +242,7 @@ export function WorkloadView({
             options={[
               { value: 'none', label: 'Group: None' },
               { value: 'department', label: 'Group: Department' },
-              { value: 'company', label: 'Group: Company' },
+              { value: 'studio', label: 'Group: Studio' },
             ]}
           />
         </div>
@@ -396,7 +397,7 @@ export function WorkloadView({
                         <span className="org-workload__mono">
                           {t ? t.task_code : tid.slice(0, 8)}
                         </span>
-                        {t && <StatusChip status={t.status} compact />}
+                        {t && <StatusMenu task={t} />}
                       </div>
                       {t && (
                         <Text size="sm" variant="muted">

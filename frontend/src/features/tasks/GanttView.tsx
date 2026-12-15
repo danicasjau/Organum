@@ -27,7 +27,7 @@ import {
 import { useCssVarRef } from '../../components/ui/_internal/useCssVar';
 import {
   apiClient,
-  type CompanyOut,
+  type LinkedStudioOut,
   type TaskGraphEdgeOut,
   type TaskListItemOut,
   type UserOut,
@@ -37,6 +37,8 @@ import { DepartmentTag } from '../departments/DepartmentTag';
 import { useProjectStore } from '../project/projectStore';
 import {
   addDays,
+  barChange,
+  type DaySpan,
   buildGanttRows,
   collectDependencyChain,
   computeDependencyViolations,
@@ -50,7 +52,9 @@ import {
   type GanttRow,
   type GanttTaskRow,
 } from './planningHelpers';
-import { canPerformOnTask } from './taskHelpers';
+import { canPerformOnTask, isOverdueDate } from './taskHelpers';
+import { DEFAULT_PASTEL, isPastel, type PastelName } from '../../lib/palette';
+import { PastelPicker } from './PastelPicker';
 import { useTasksStore, type GanttGroupBy, type GanttPatchItem } from './tasksStore';
 import './GanttView.css';
 import { DraftBar } from '../schedule/DraftBar';
@@ -72,6 +76,7 @@ import { useScheduleDraft } from '../schedule/useScheduleDraft';
 import { VersionsPanel } from '../schedule/VersionsPanel';
 import { hideMenu, useHidden } from './hiddenItemsStore';
 import { ghostsFromDiff, useScheduleCompareStore, type GhostDates } from '../schedule/compareStore';
+import { StatusMenu } from './statusChange';
 
 /** What the Eye menu can show or hide on the Gantt. */
 type GanttVisKey = 'labels' | 'dept' | 'meta' | 'milestones' | 'today' | 'actual' | 'weekends';
@@ -131,62 +136,23 @@ interface DragPreviewState {
   hoverGroupKey: string | null;
 }
 
-interface BarChange {
-  kind: 'moved' | 'resized';
-  before: { start: string; finish: string };
-  /** Days added by a resize, drawn in their own colour. */
-  segments: { side: 'start' | 'end'; from: string; to: string }[];
-}
-
-/** How the shown dates differ from the published ones (null when they do not). */
-export function barChange(
-  published: { start: string | null; finish: string | null } | undefined,
-  start: string | null | undefined,
-  finish: string | null | undefined,
-): BarChange | null {
-  const bs = published?.start ?? null;
-  const bf = published?.finish ?? published?.start ?? null;
-  if (!bs || !bf || !start || !finish || (bs === start && bf === finish)) return null;
-  const before = { start: bs, finish: bf };
-  if (diffDays(bs, bf) === diffDays(start, finish)) return { kind: 'moved', before, segments: [] };
-  const segments: BarChange['segments'] = [];
-  if (start < bs) {
-    const to = addDays(bs, -1);
-    segments.push({ side: 'start', from: start, to: to < finish ? to : finish });
-  }
-  if (finish > bf) {
-    const from = addDays(bf, 1);
-    segments.push({ side: 'end', from: from > start ? from : start, to: finish });
-  }
-  return { kind: 'resized', before, segments };
-}
-
-/** Where the bar is in the published version (dashed outline). */
-function PublishedOutline({
-  start,
-  finish,
-  startIso,
-  dayPx,
-}: {
-  start: string;
-  finish: string;
-  startIso: string;
-  dayPx: number;
-}) {
+/** Days removed from the bar: light grey with dark grey stripes, where they used to be. */
+function RemovedPart({ span, startIso, dayPx }: { span: DaySpan; startIso: string; dayPx: number }) {
   const ref = useRef<HTMLDivElement>(null);
-  useCssVarRef(ref, '--gantt-bar-x', `${diffDays(startIso, start) * dayPx}px`);
-  useCssVarRef(ref, '--gantt-bar-w', `${Math.max(dayPx, (diffDays(start, finish) + 1) * dayPx)}px`);
+  useCssVarRef(ref, '--gantt-bar-x', `${diffDays(startIso, span.from) * dayPx}px`);
+  useCssVarRef(ref, '--gantt-bar-w', `${(diffDays(span.from, span.to) + 1) * dayPx}px`);
   return (
     <div
       ref={ref}
-      className="org-gantt__published"
+      className="org-gantt__removed"
       aria-hidden="true"
-      title={`Published: ${start} → ${finish}`}
+      data-gantt-removed=""
+      title={`Removed: ${span.from} → ${span.to}`}
     />
   );
 }
 
-/** Days a resize added to the bar, in the colour of changes. */
+/** Days added to the bar: its own colour with stripes of a stronger shade. */
 function AddedPart({
   from,
   to,
@@ -206,7 +172,7 @@ function AddedPart({
 
 interface PendingReassign {
   task: TaskListItemOut;
-  targetType: 'user' | 'company';
+  targetType: 'user' | 'studio';
   targetId: string | null;
   targetLabel: string;
 }
@@ -305,7 +271,7 @@ function TreeVirtualRow({
         {primaryArtist && (
           <Avatar username={primaryArtist.username} fullName={primaryArtist.full_name} size="sm" />
         )}
-        <StatusChip status={task.status} compact />
+        <StatusMenu task={task} />
       </span>
     </div>
   );
@@ -374,10 +340,16 @@ function TimelineTaskRow({
   onBeginDrag,
   ghost,
   published,
+  baseColor,
+  todayIso,
 }: {
+  /** Dates in the version picked in Versions > Compare (only when they differ from the master). */
   ghost?: GhostDates;
-  /** Dates of the published version: a bar whose draft or dragged dates differ is coloured. */
+  /** Dates in the master version: draft or dragged dates that differ are marked against them. */
   published?: { start: string | null; finish: string | null };
+  /** The project's pastel; a task's own colour wins. */
+  baseColor: PastelName;
+  todayIso: string;
   row: GanttTaskRow;
   topPx: number;
   startIso: string;
@@ -406,15 +378,7 @@ function TimelineTaskRow({
   const fillRef = useRef<HTMLDivElement>(null);
   const actualBarRef = useRef<HTMLDivElement>(null);
   const sideRef = useRef<HTMLDivElement>(null);
-  const ghostRef = useRef<HTMLDivElement>(null);
   const { task } = row;
-  const ghostStart = ghost?.start ?? null;
-  const ghostFinish = ghost?.finish ?? ghost?.start ?? null;
-  const ghostX = ghostStart ? diffDays(startIso, ghostStart) * dayPx : 0;
-  const ghostW =
-    ghostStart && ghostFinish ? Math.max(dayPx, (diffDays(ghostStart, ghostFinish) + 1) * dayPx) : 0;
-  useCssVarRef(ghostRef, '--gantt-bar-x', `${ghostX}px`);
-  useCssVarRef(ghostRef, '--gantt-bar-w', `${ghostW}px`);
 
   const isPreview = dragPreview?.taskId === task.id;
   const pushed = dragPreview?.pushed?.find((p) => p.taskId === task.id);
@@ -429,7 +393,13 @@ function TimelineTaskRow({
   const idealX = startDate ? diffDays(startIso, startDate) * dayPx : 0;
   const idealW =
     startDate && finishDate ? Math.max(dayPx, (diffDays(startDate, finishDate) + 1) * dayPx) : 0;
-  const change = barChange(published, startDate, finishDate);
+  // Marks compare with the master version, or with the version being compared in Versions.
+  const baseline = ghost?.start ? ghost : published;
+  const change = barChange(baseline, startDate, finishDate);
+  const pastel: PastelName = isPastel(task.color) ? task.color : baseColor;
+  const done = task.status === 'APP';
+  const overdue = isOverdueDate(finishDate, task.status, todayIso);
+  const alert = violated || overdue;
   const progressPct =
     task.bid_hours && task.bid_hours > 0
       ? Math.min(100, Math.round((task.logged_hours / task.bid_hours) * 100))
@@ -458,40 +428,30 @@ function TimelineTaskRow({
       data-task-row-id={task.id}
       onClick={() => onClearSelection()}
     >
-      {ghostStart && (
-        <div
-          ref={ghostRef}
-          className="org-gantt__ghost"
-          aria-hidden="true"
-          title={`Compared version: ${ghostStart} → ${ghostFinish ?? ghostStart}`}
-        />
-      )}
-      {change && hasIdeal && (
-        <PublishedOutline
-          start={change.before.start}
-          finish={change.before.finish}
-          startIso={startIso}
-          dayPx={dayPx}
-        />
-      )}
+      {change?.removed.map((span) => (
+        <RemovedPart key={`${span.from}-${span.to}`} span={span} startIso={startIso} dayPx={dayPx} />
+      ))}
       {hasIdeal ? (
         <div
           ref={idealBarRef}
           className={`org-gantt__bar ${canEditDates ? 'is-editable' : ''} ${
             violated ? 'is-violated' : ''
-          } ${selected ? 'is-selected' : ''} ${linked ? 'is-linked' : ''} ${
+          } ${alert ? 'is-alert' : ''} ${selected ? 'is-selected' : ''} ${linked ? 'is-linked' : ''} ${
             isDraft ? 'is-draft' : ''
-          } ${pushed ? 'is-pushed' : ''} org-gantt__bar--${task.status.toLowerCase()}`}
+          } ${pushed ? 'is-pushed' : ''}`}
           data-gantt-bar={task.id}
+          data-pastel={pastel}
+          data-done={done ? 'true' : undefined}
+          data-overdue={overdue ? 'true' : undefined}
           data-selected={selected ? 'true' : undefined}
           data-linked={linked ? 'true' : undefined}
           data-draft={isDraft ? 'true' : undefined}
           data-pushed={pushed ? 'true' : undefined}
-          data-change={change?.kind}
+          data-change={change ? 'true' : undefined}
           title={`${task.task_code}: ${startDate} → ${finishDate} (${task.status}, ${task.logged_hours}h / ${task.bid_hours ?? 0}h)${
-            change
-              ? ` · ${change.kind === 'moved' ? 'moved' : 'resized'} from ${change.before.start} → ${change.before.finish}`
-              : ''
+            overdue ? ' · overdue' : ''
+          }${violated ? ' · dependency conflict' : ''}${
+            change ? ` · was ${change.before.start} → ${change.before.finish}` : ''
           }`}
           onClick={(e) => {
             e.stopPropagation();
@@ -517,12 +477,12 @@ function TimelineTaskRow({
             />
           )}
           <div ref={fillRef} className="org-gantt__bar-fill" />
-          {change?.segments.map((s) => (
-            <AddedPart key={s.side} from={s.from} to={s.to} barStart={startDate ?? ''} dayPx={dayPx} />
+          {change?.added.map((s) => (
+            <AddedPart key={s.from} from={s.from} to={s.to} barStart={startDate ?? ''} dayPx={dayPx} />
           ))}
-          {(violated || isDraft || pushed) && (
+          {(alert || isDraft || pushed) && (
             <span className="org-gantt__bar-mark" aria-hidden="true">
-              {violated ? '!' : '✎'}
+              {alert ? '!' : '✎'}
             </span>
           )}
           {canEditDates && (
@@ -561,7 +521,7 @@ function TimelineTaskRow({
       )}
       {hasIdeal && (
         <div ref={sideRef} className="org-gantt__bar-side">
-          <span className="org-gantt__bar-side-name">
+          <span className="org-gantt__bar-side-name" data-done={done ? 'true' : undefined}>
             {task.entity_name} · {task.task_name || task.name}
           </span>
           <DepartmentTag
@@ -586,7 +546,7 @@ function TimelineTaskRow({
 export function GanttView({
   tasks: liveTasks,
   users,
-  companies,
+  studios,
   selectedTaskId,
   onSelectTask,
   onClearSelection = () => undefined,
@@ -596,7 +556,7 @@ export function GanttView({
   onCreateTask?: () => void;
   tasks: ReadonlyArray<TaskListItemOut>;
   users: ReadonlyArray<UserOut>;
-  companies: ReadonlyArray<CompanyOut>;
+  studios: ReadonlyArray<LinkedStudioOut>;
   selectedTaskId: string | null;
   onSelectTask: (taskId: string) => void;
   onClearSelection?: () => void;
@@ -741,8 +701,8 @@ export function GanttView({
       ),
     [liveMilestones, schedule.changes],
   );
-  const companyOfUser = useMemo(
-    () => new Map(users.map((u) => [u.id, u.company_id ?? null])),
+  const studioOfUser = useMemo(
+    () => new Map(users.map((u) => [u.id, u.studio_id ?? null])),
     [users],
   );
   const milestoneTargets = useMemo<MilestoneTargets>(() => {
@@ -759,9 +719,9 @@ export function GanttView({
       entity: sorted(ents),
       task: tasks.map((t) => ({ value: t.id, label: t.task_code })),
       user: users.map((u) => ({ value: u.id, label: u.full_name })),
-      company: companies.map((c) => ({ value: c.id, label: c.name })),
+      studio: studios.map((c) => ({ value: c.id, label: c.name })),
     };
-  }, [tasks, users, companies]);
+  }, [tasks, users, studios]);
 
   // Esc clears the selection (CR04 §9).
   useEffect(() => {
@@ -779,6 +739,9 @@ export function GanttView({
     ? isoToZeroMonDays(settings.working_days)
     : DEFAULT_WORKING_DAYS;
   const enforceDeps = Boolean(settings?.enforce_dependencies_in_gantt);
+  const projectPastel: PastelName = isPastel(settings?.gantt_color)
+    ? settings.gantt_color
+    : DEFAULT_PASTEL;
   const dayPx = ganttDayPx;
   const todayIso = useMemo(() => todayIsoUtc(), []);
   const ghosts = useMemo(() => {
@@ -798,9 +761,9 @@ export function GanttView({
         groupBy: ganttGroupBy,
         collapsedGroups: collapsedSet,
         users,
-        companies,
+        studios,
       }),
-    [tasks, ganttGroupBy, collapsedSet, users, companies],
+    [tasks, ganttGroupBy, collapsedSet, users, studios],
   );
 
   const tasksById = useMemo(() => {
@@ -1102,7 +1065,7 @@ export function GanttView({
 
       let hoverGroupKey: string | null = null;
       if (
-        (ganttGroupBy === 'user' || ganttGroupBy === 'company') &&
+        (ganttGroupBy === 'user' || ganttGroupBy === 'studio') &&
         Math.abs(dy) >= ROW_HEIGHT_PX * 0.75
       ) {
         const el = document.elementFromPoint(ev.clientX, ev.clientY);
@@ -1156,7 +1119,7 @@ export function GanttView({
       window.removeEventListener('mouseup', onUp);
       setDragPreview(null);
 
-      // Reassignment drop onto User or Company header
+      // Reassignment drop onto User or Studio header
       if (latest.hoverGroupKey) {
         const canAssign = canPerformOnTask(auth, 'task.assign', task.my_capacities);
         if (!canAssign) {
@@ -1174,12 +1137,12 @@ export function GanttView({
           });
           return;
         }
-        if (latest.hoverGroupKey.startsWith('company:')) {
-          const cid = latest.hoverGroupKey.slice('company:'.length);
-          const c = companies.find((x) => x.id === cid);
+        if (latest.hoverGroupKey.startsWith('studio:')) {
+          const cid = latest.hoverGroupKey.slice('studio:'.length);
+          const c = studios.find((x) => x.id === cid);
           setPendingReassign({
             task,
-            targetType: 'company',
+            targetType: 'studio',
             targetId: cid === '__internal__' ? null : cid,
             targetLabel: c ? c.name : 'In-house / Unscoped',
           });
@@ -1372,10 +1335,10 @@ export function GanttView({
         ]);
       } else {
         const candidateUser = targetId
-          ? users.find((u) => u.is_active && u.company_id === targetId)
+          ? users.find((u) => u.is_active && u.studio_id === targetId)
           : undefined;
         if (targetId && !candidateUser) {
-          toast.push('warning', `No active user in company ${targetLabel} to assign`);
+          toast.push('warning', `No active user in studio ${targetLabel} to assign`);
           setPendingReassign(null);
           setBusyMutation(false);
           return;
@@ -1595,6 +1558,16 @@ export function GanttView({
             Today
           </Button>
           {!isClient && (
+            <ProjectColorButton
+              value={projectPastel}
+              canEdit={
+                auth?.user.role_name === 'admin' ||
+                (auth?.permissions['task.create'] ?? 'none') !== 'none' ||
+                (auth?.permissions['task.edit_fields'] ?? 'none') !== 'none'
+              }
+            />
+          )}
+          {!isClient && (
             <Button
               size="sm"
               variant={showVersions ? 'primary' : 'default'}
@@ -1709,7 +1682,7 @@ export function GanttView({
                 { value: 'entity_path', label: 'Entity path' },
                 { value: 'department', label: 'Department' },
                 { value: 'user', label: 'User' },
-                { value: 'company', label: 'Company' },
+                { value: 'studio', label: 'Studio' },
                 { value: 'status', label: 'Status' },
                 { value: 'priority', label: 'Priority' },
                 { value: 'none', label: 'None' },
@@ -1859,7 +1832,7 @@ export function GanttView({
                 milestone={m}
                 x={diffDays(startIso, m.date) * dayPx + dayPx / 2}
                 height={Math.max(ROW_HEIGHT_PX, totalHeightPx)}
-                lateCount={lateTaskIds(m, tasks, companyOfUser).length}
+                lateCount={lateTaskIds(m, tasks, studioOfUser).length}
                 editable={schedule.canEditMilestones && !isClient}
                 dayPx={dayPx}
                 onEdit={() => setMsDialog({ ...m, target_id: m.target_id ?? null } as never)}
@@ -1940,6 +1913,8 @@ export function GanttView({
                   onBeginDrag={beginDrag}
                   ghost={ghosts[row.task.id]}
                   published={publishedDates.get(row.task.id)}
+                  baseColor={projectPastel}
+                  todayIso={todayIso}
                 />
               );
             })}
@@ -2069,6 +2044,50 @@ export function GanttView({
         )}
       </Dialog>
     </div>
+  );
+}
+
+/** Project base colour of the bars (tasks without a colour of their own use it). */
+function ProjectColorButton({ value, canEdit }: { value: PastelName; canEdit: boolean }) {
+  const activeProjectUuid = useProjectStore((s) => s.activeProjectUuid);
+  const queryClient = useQueryClient();
+  const toast = useToast();
+  const [open, setOpen] = useState(false);
+  const chipRef = useRef<HTMLSpanElement>(null);
+  useCssVarRef(chipRef, '--swatch-color', `var(--pastel-${value})`);
+  const change = async (next: PastelName | null) => {
+    if (!next || next === value) return;
+    try {
+      await apiClient.patchProjectSettings({ gantt_color: next }, activeProjectUuid);
+      await queryClient.invalidateQueries({ queryKey: ['project-settings', activeProjectUuid] });
+      setOpen(false);
+    } catch (err) {
+      toast.push('danger', err instanceof Error ? err.message : 'Could not change the colour');
+    }
+  };
+  return (
+    <Popover
+      open={open}
+      onOpenChange={setOpen}
+      trigger={
+        <Button size="sm" aria-label="Project colour" title="Base colour of this project's bars">
+          <span ref={chipRef} className="org-gantt__color-chip" aria-hidden="true" />
+          Colour
+        </Button>
+      }
+    >
+      <div className="org-gantt__color-pop">
+        <Text size="sm" variant="muted">
+          Project colour{canEdit ? '' : ' (you cannot change it)'}
+        </Text>
+        <PastelPicker
+          ariaLabel="Project colour"
+          value={value}
+          disabled={!canEdit}
+          onChange={(next) => void change(next)}
+        />
+      </div>
+    </Popover>
   );
 }
 

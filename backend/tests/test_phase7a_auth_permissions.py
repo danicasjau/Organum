@@ -18,6 +18,7 @@ from tests.conftest import (
     attach_csrf_hook,
     login_client,
     make_entity_product_dir,
+    post_studio,
     strong_password,
 )
 
@@ -266,10 +267,11 @@ async def test_roles_capacities_director_external_client_isolation_and_archive(
     lgt_file = lgt_ver["files"][0]
     fx_file = fx_task["product"]["versions"][0]["files"][0]
 
-    # Seed companies
+    # Seed studios
     c_int = (
-        await admin_client.post(
-            f"{base}/companies",
+        await post_studio(
+            admin_client,
+            f"{base}/studios",
             json={
                 "name": "Internal",
                 "short_code": "INT",
@@ -279,8 +281,9 @@ async def test_roles_capacities_director_external_client_isolation_and_archive(
         )
     ).json()
     c_fx = (
-        await admin_client.post(
-            f"{base}/companies",
+        await post_studio(
+            admin_client,
+            f"{base}/studios",
             json={
                 "name": "FX Vendor",
                 "short_code": "FXV",
@@ -290,8 +293,9 @@ async def test_roles_capacities_director_external_client_isolation_and_archive(
         )
     ).json()
     c_cli = (
-        await admin_client.post(
-            f"{base}/companies",
+        await post_studio(
+            admin_client,
+            f"{base}/studios",
             json={
                 "name": "Acme Client",
                 "short_code": "ACM",
@@ -310,7 +314,7 @@ async def test_roles_capacities_director_external_client_isolation_and_archive(
                 "full_name": uname.title(),
                 "password": STRONG_PW,
                 "role_id": roles[rname],
-                "company_id": cid,
+                "studio_id": cid,
                 "department_ids": depts,
                 "must_change_password": False,
             },
@@ -342,7 +346,7 @@ async def test_roles_capacities_director_external_client_isolation_and_archive(
     assert (
         await admin_client.put(
             f"{base}/versions/{lgt_ver['id']}/shares",
-            json={"company_ids": [c_cli["id"]]},
+            json={"studio_ids": [c_cli["id"]]},
         )
     ).status_code == 200
 
@@ -493,21 +497,32 @@ async def test_role_and_capacity_matrix_editing(
     assert updated.status_code == 200
     assert "entity.link" in updated.json()["supervisor"]
 
-    # Create custom role and edit permissions
-    new_role = (
-        await admin_client.post(
-            f"{base}/roles",
-            json={"name": "coord_custom", "label": "Coordinator Custom", "rank": 55},
-        )
-    ).json()
-    assert new_role["is_system"] is False
+    # Custom roles are global (Admin only); each project sets what they may do there.
+    created = await admin_client.post(
+        "/api/v1/directory/roles", json={"name": "coord_custom", "label": "Coordinator Custom"}
+    )
+    assert created.status_code == 201, created.text
+    assert {"name": "coord_custom", "label": "Coordinator Custom", "system": False} in (
+        created.json()
+    )
+    new_role = next(
+        r for r in (await admin_client.get(f"{base}/roles")).json() if r["name"] == "coord_custom"
+    )
+    assert new_role["is_system"] is False and set(new_role["permissions"].values()) == {"none"}
     upd_rp = await admin_client.put(
         f"{base}/roles/{new_role['id']}/permissions",
         json={"permissions": {"task.view": "all", "user.view": "all"}},
     )
     assert upd_rp.status_code == 200
     assert upd_rp.json()["permissions"]["task.view"] == "all"
-    assert (await admin_client.delete(f"{base}/roles/{new_role['id']}")).status_code == 204
+    renamed = await admin_client.patch(
+        "/api/v1/directory/roles/coord_custom", json={"label": "Coordinator"}
+    )
+    assert {"name": "coord_custom", "label": "Coordinator", "system": False} in renamed.json()
+    assert (await admin_client.delete("/api/v1/directory/roles/admin")).status_code == 404
+    assert (await admin_client.delete("/api/v1/directory/roles/coord_custom")).status_code == 200
+    names = {r["name"] for r in (await admin_client.get(f"{base}/roles")).json()}
+    assert "coord_custom" not in names
     _ = uuid.uuid4()
 
 

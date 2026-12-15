@@ -467,7 +467,7 @@
 }
 
 @layer components {
-  /* ---- Companies: master header, grid cards, logos, create dialog ---- */
+  /* ---- Studios: master header, grid cards, logos, create dialog ---- */
   .org-co__mhead {
     display: flex;
     align-items: center;
@@ -676,7 +676,7 @@
 }
 
 @layer components {
-  /* ---- Departments: list + settings, and the departments × companies matrix ---- */
+  /* ---- Departments: list + settings, and the departments × studios matrix ---- */
   .org-dp__bar {
     flex-shrink: 0;
     width: var(--dirty-bar-w);
@@ -762,7 +762,7 @@
     gap: var(--space-3);
   }
 
-  .org-dp__companies {
+  .org-dp__studios {
     display: flex;
     flex-wrap: wrap;
     gap: var(--space-2);

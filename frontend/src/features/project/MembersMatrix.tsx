@@ -1,44 +1,28 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Button, Checkbox, Select, Text, useToast } from '../../components/ui';
-import { errorText, ROLE_LABELS, roleLabel, v04, type MemberRow, type ProjectCard } from '../../lib/api/v04';
-import { useAuthStore } from '../auth/authStore';
+import { Button, Select, Text, useToast } from '../../components/ui';
+import { errorText, roleLabel, v04, type MemberRow, type ProjectCard } from '../../lib/api/v04';
+import {
+  MATRIX_KEYS,
+  OverrideChoice,
+  RoleOverrideSelect,
+  withOverride,
+} from '../users/PermissionOverrides';
+import { useRoles } from '../users/useRoles';
 
-/** Permissions that can be switched off per person in one project. */
-export const CAPS = ['comment', 'edit', 'share.create', 'cost.view', 'cost.edit', 'schedule.drag', 'folder.permissions', 'user.manage'];
-const OVERRIDES = Object.keys(ROLE_LABELS).filter((r) => r !== 'admin' && r !== 'executive_producer');
-
-export function RoleOverrideSelect({
-  value,
-  disabled,
-  onChange,
-}: {
-  value: string | null;
-  disabled?: boolean;
-  onChange: (role: string | null) => void;
-}) {
-  return (
-    <Select
-      ariaLabel="Role in this project"
-      disabled={disabled}
-      value={value ?? ''}
-      options={[
-        { value: '', label: 'Global role' },
-        ...OVERRIDES.map((r) => ({ value: r, label: roleLabel(r) })),
-      ]}
-      onChange={(v) => onChange(v || null)}
-    />
-  );
-}
-
+/** Members of one project: role here and the most used per-person overrides. */
 export function MembersMatrix({ card }: { card: ProjectCard }) {
   const toast = useToast();
   const queryClient = useQueryClient();
-  const power = useAuthStore((s) => s.auth?.power ?? 0);
+  useRoles(); // labels of custom roles
   const { data: members = [] } = useQuery({
     queryKey: ['members', card.uuid],
     queryFn: () => v04.members(card.uuid),
   });
-  const { data: accounts = [] } = useQuery({ queryKey: ['accounts'], queryFn: () => v04.accounts() });
+  const { data: accounts = [] } = useQuery({
+    queryKey: ['accounts'],
+    queryFn: () => v04.accounts(),
+  });
+  const editable = new Set(accounts.filter((a) => a.can_edit).map((a) => a.id));
   const run = async (job: () => Promise<unknown>) => {
     try {
       await job();
@@ -64,7 +48,7 @@ export function MembersMatrix({ card }: { card: ProjectCard }) {
             <th>Person</th>
             <th>Global role</th>
             <th>Role here</th>
-            {CAPS.map((c) => (
+            {MATRIX_KEYS.map((c) => (
               <th key={c}>{c}</th>
             ))}
             <th />
@@ -72,7 +56,7 @@ export function MembersMatrix({ card }: { card: ProjectCard }) {
         </thead>
         <tbody>
           {members.map((m) => {
-            const locked = power <= m.power;
+            const locked = !editable.has(m.account_id);
             return (
               <tr key={m.account_id}>
                 <td>{m.display_name}</td>
@@ -84,18 +68,18 @@ export function MembersMatrix({ card }: { card: ProjectCard }) {
                     onChange={(role_override) => void save(m, { role_override })}
                   />
                 </td>
-                {CAPS.map((c) => (
+                {MATRIX_KEYS.map((c) => (
                   <td key={c}>
-                    <Checkbox
-                      ariaLabel={`${c} for ${m.display_name}`}
+                    <OverrideChoice
+                      compact
+                      label={`${c} for ${m.display_name}`}
                       disabled={locked}
-                      checked={m.extra_permissions[c] !== 'deny'}
-                      onChange={(on) => {
-                        const next = { ...m.extra_permissions };
-                        if (on) delete next[c];
-                        else next[c] = 'deny';
-                        void save(m, { extra_permissions: next });
-                      }}
+                      value={m.extra_permissions[c]}
+                      onChange={(choice) =>
+                        void save(m, {
+                          extra_permissions: withOverride(m.extra_permissions, c, choice),
+                        })
+                      }
                     />
                   </td>
                 ))}
@@ -114,7 +98,8 @@ export function MembersMatrix({ card }: { card: ProjectCard }) {
         </tbody>
       </table>
       <Text variant="muted">
-        Unticking removes a permission here. Ticking never gives more than the person&apos;s role.
+        Default follows the person&apos;s role; Allow and Deny always win over it. Every other
+        permission is in the person&apos;s panel (Users).
       </Text>
       {outside.length > 0 && (
         <Select

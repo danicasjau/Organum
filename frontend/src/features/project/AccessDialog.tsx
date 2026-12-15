@@ -3,12 +3,13 @@ import { useEffect, useRef, useState } from 'react';
 import { Banner, Button, Checkbox, Dialog, Select, Text, TextField } from '../../components/ui';
 import {
   errorText,
-  ROLE_LABELS,
   roleLabel,
+  SUPER_ROLES,
   v04,
   type AccessLevel,
   type AccessRule,
 } from '../../lib/api/v04';
+import { useRoles } from '../users/useRoles';
 import { ColorField } from './ColorField';
 import './project.css';
 
@@ -33,6 +34,7 @@ export function AccessDialog({
   target: AccessTarget;
   onClose: () => void;
 }) {
+  const roles = useRoles();
   const queryClient = useQueryClient();
   const { data: members = [] } = useQuery({
     queryKey: ['members', project],
@@ -97,9 +99,9 @@ export function AccessDialog({
   const has = (t: string, s: string) =>
     rules.some((r) => r.subject_type === t && r.subject_id === s);
   const addable = [
-    ...Object.keys(ROLE_LABELS)
-      .filter((r) => r !== 'admin' && r !== 'executive_producer' && !has('role', r))
-      .map((r) => ({ value: `role:${r}`, label: roleLabel(r), group: 'Roles' })),
+    ...roles
+      .filter((r) => !SUPER_ROLES.includes(r.name) && !has('role', r.name))
+      .map((r) => ({ value: `role:${r.name}`, label: r.label, group: 'Roles' })),
     ...members
       .filter((m) => !has('user', m.account_id))
       .map((m) => ({ value: `user:${m.account_id}`, label: m.display_name, group: 'People' })),

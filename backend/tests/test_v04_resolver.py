@@ -11,8 +11,8 @@ from app.services.resolver import (
     Grant,
     Node,
     Subject,
+    can_assign_role,
     can_edit_account,
-    can_grant,
     resolve,
 )
 
@@ -28,9 +28,8 @@ def g(
     st: str = "user",
     sid: str = "u1",
     res: Node = ENT,
-    power: int = 0,
 ) -> Grant:
-    return Grant(st, sid, res.resource_type, res.resource_id, effect, level, power)
+    return Grant(st, sid, res.resource_type, res.resource_id, effect, level)
 
 
 def test_role_default_applies_without_rules() -> None:
@@ -66,19 +65,31 @@ def test_super_bypasses_even_explicit_deny() -> None:
     assert resolve(boss, [Node("entity", "e1", True)], [g("deny")], VIEW) == ADMIN
 
 
-def test_power_breaks_ties_between_allows() -> None:
-    rules = [g("allow", EDIT, power=50), g("allow", VIEW, st="role", sid="artist", power=80)]
-    assert resolve(ART, [ENT], rules, EDIT) == VIEW
+def test_wider_allow_wins_when_role_and_person_both_have_one() -> None:
+    rules = [g("allow", EDIT), g("allow", VIEW, st="role", sid="artist")]
+    assert resolve(ART, [ENT], rules, EDIT) == EDIT
 
 
-@pytest.mark.parametrize(("a", "t", "ok"), [(80, 79, True), (80, 80, False), (80, 95, False)])
-def test_never_edit_equal_or_higher_power(a: int, t: int, ok: bool) -> None:
-    assert can_edit_account(a, t) is ok
+@pytest.mark.parametrize(
+    ("actor", "target", "same", "ok"),
+    [
+        ("admin", "admin", False, True),
+        ("admin", "admin", True, True),  # Admins edit themselves
+        ("producer", "artist", False, True),
+        ("producer", "producer", False, True),
+        ("producer", "producer", True, False),  # nobody else edits their own account
+        ("producer", "executive_producer", False, False),
+        ("executive_producer", "admin", False, False),
+    ],
+)
+def test_who_edits_whom_follows_roles(actor: str, target: str, same: bool, ok: bool) -> None:
+    assert can_edit_account("a", actor, "a" if same else "b", target) is ok
 
 
-def test_never_grant_above_own_role_or_power() -> None:
-    assert can_grant("producer", 80, "artist", 40)
-    assert not can_grant("producer", 80, "admin", 10)
-    assert not can_grant("producer", 80, "executive_producer", 10)
-    assert not can_grant("producer", 80, "artist", 81)
-    assert not can_grant("executive_producer", 95, "admin", 95)
+def test_only_admins_give_super_roles() -> None:
+    assert can_assign_role("producer", "artist")
+    assert can_assign_role("producer", "my_custom_role")
+    assert not can_assign_role("producer", "admin")
+    assert not can_assign_role("executive_producer", "admin")
+    assert not can_assign_role("executive_producer", "executive_producer")
+    assert can_assign_role("admin", "executive_producer")

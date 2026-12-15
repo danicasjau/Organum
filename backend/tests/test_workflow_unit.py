@@ -79,14 +79,15 @@ def test_allowed_and_forbidden_transitions_across_all_pairs() -> None:
         },
     )
     expected_valid: dict[str, set[str]] = {
+        # Forward steps, retake/hold, and every earlier step (moving back).
         "WTG": {"RDY", "HLD"},
-        "RDY": {"IP", "HLD"},
-        "IP": {"P_LEAD", "HLD"},
-        "RTK": {"IP", "P_LEAD", "HLD"},
-        "P_LEAD": {"P_SUP", "RTK", "HLD"},
-        "P_SUP": {"P_CLIENT", "RTK", "HLD"},
-        "P_CLIENT": {"APP", "RTK", "HLD"},
-        "APP": {"RTK", "HLD"},
+        "RDY": {"IP", "HLD", "WTG"},
+        "IP": {"P_LEAD", "HLD", "WTG", "RDY"},
+        "RTK": {"IP", "P_LEAD", "HLD", "WTG", "RDY"},
+        "P_LEAD": {"P_SUP", "RTK", "HLD", "WTG", "RDY", "IP"},
+        "P_SUP": {"P_CLIENT", "RTK", "HLD", "WTG", "RDY", "IP", "P_LEAD"},
+        "P_CLIENT": {"APP", "RTK", "HLD", "WTG", "RDY", "IP", "P_LEAD", "P_SUP"},
+        "APP": {"RTK", "HLD", "WTG", "RDY", "IP", "P_LEAD", "P_SUP", "P_CLIENT"},
         "HLD": {"IP"},  # when status_before_hold="IP"
     }
     policy = WorkflowPolicy(require_version_to_submit=True)

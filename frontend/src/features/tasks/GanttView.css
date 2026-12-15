@@ -290,8 +290,8 @@
     display: flex;
     align-items: center;
     padding: 0 var(--space-1);
-    background: var(--accent);
-    color: var(--accent-text);
+    background: var(--gantt-task-color, var(--pastel-white));
+    color: var(--pastel-ink);
     border: 1px solid var(--border-dark);
     border-radius: var(--radius-1);
     font-size: var(--font-size-2xs);
@@ -307,30 +307,73 @@
     cursor: grab;
   }
 
-  .org-gantt__bar--app {
-    background: var(--status-app-bg);
-    color: var(--status-app-fg);
+  /* Colour: the task's own pastel, else the project's base pastel (white by default). */
+  .org-gantt__bar[data-pastel='white'] {
+    --gantt-task-color: var(--pastel-white);
+    --gantt-task-strong: var(--pastel-white-strong);
   }
 
-  .org-gantt__bar--rtk {
-    background: var(--status-rtk-bg);
-    color: var(--status-rtk-fg);
+  .org-gantt__bar[data-pastel='rose'] {
+    --gantt-task-color: var(--pastel-rose);
+    --gantt-task-strong: var(--pastel-rose-strong);
   }
 
-  .org-gantt__bar--hld {
-    background: var(--status-hld-bg);
-    color: var(--status-hld-fg);
+  .org-gantt__bar[data-pastel='peach'] {
+    --gantt-task-color: var(--pastel-peach);
+    --gantt-task-strong: var(--pastel-peach-strong);
   }
 
-  .org-gantt__bar--p_lead,
-  .org-gantt__bar--p_sup,
-  .org-gantt__bar--p_client {
-    background: var(--status-p-lead-bg);
-    color: var(--status-p-lead-fg);
+  .org-gantt__bar[data-pastel='butter'] {
+    --gantt-task-color: var(--pastel-butter);
+    --gantt-task-strong: var(--pastel-butter-strong);
   }
 
-  .org-gantt__bar.is-violated {
-    outline: 1px solid var(--danger);
+  .org-gantt__bar[data-pastel='mint'] {
+    --gantt-task-color: var(--pastel-mint);
+    --gantt-task-strong: var(--pastel-mint-strong);
+  }
+
+  .org-gantt__bar[data-pastel='sage'] {
+    --gantt-task-color: var(--pastel-sage);
+    --gantt-task-strong: var(--pastel-sage-strong);
+  }
+
+  .org-gantt__bar[data-pastel='sky'] {
+    --gantt-task-color: var(--pastel-sky);
+    --gantt-task-strong: var(--pastel-sky-strong);
+  }
+
+  .org-gantt__bar[data-pastel='periwinkle'] {
+    --gantt-task-color: var(--pastel-periwinkle);
+    --gantt-task-strong: var(--pastel-periwinkle-strong);
+  }
+
+  .org-gantt__bar[data-pastel='lavender'] {
+    --gantt-task-color: var(--pastel-lavender);
+    --gantt-task-strong: var(--pastel-lavender-strong);
+  }
+
+  .org-gantt__bar[data-pastel='sand'] {
+    --gantt-task-color: var(--pastel-sand);
+    --gantt-task-strong: var(--pastel-sand-strong);
+  }
+
+  /* Finished: light grey; its name beside the bar is struck through. */
+  .org-gantt__bar[data-done='true'] {
+    --gantt-task-color: var(--gantt-done-bg);
+    --gantt-task-strong: var(--gantt-done-fg);
+    color: var(--gantt-done-fg);
+  }
+
+  .org-gantt__bar-side-name[data-done='true'] {
+    color: var(--text-dim);
+    text-decoration: line-through;
+  }
+
+  /* Overdue or a dependency conflict: red outline. */
+  .org-gantt__bar.is-alert {
+    outline: var(--gantt-alert-w) solid var(--danger);
+    outline-offset: 0;
     border-color: var(--danger);
   }
 
@@ -679,22 +722,6 @@
     pointer-events: none;
   }
 
-  /* ---- Compared (older) version: grey-yellow ghost behind live bars ---- */
-  .org-gantt__ghost {
-    position: absolute;
-    left: var(--gantt-bar-x, 0px);
-    width: var(--gantt-bar-w, var(--gantt-day-w));
-    top: 50%;
-    height: calc(var(--gantt-bar-h) + var(--space-1));
-    transform: translateY(-50%);
-    border: 1px dashed color-mix(in srgb, var(--warning) 70%, var(--text-off));
-    border-radius: var(--radius-1);
-    background: color-mix(in srgb, var(--warning) 22%, var(--text-off) 18%);
-    opacity: 0.7;
-    pointer-events: none;
-    user-select: none;
-  }
-
   .org-gantt__compare-chip {
     display: inline-flex;
     align-items: center;
@@ -762,18 +789,9 @@
 }
 
 @layer components {
-  /* Changes not published yet (draft, or while dragging): the bar takes the colour of changes;
-     a resize splits off the added days in a second colour; the published place is outlined. */
-  .org-gantt__bar[data-change='moved'] {
-    background: var(--series-4);
-    color: var(--text-on-fill);
-  }
-
-  .org-gantt__bar[data-change='resized'] {
-    background: var(--series-2);
-    color: var(--text-on-fill);
-  }
-
+  /* Changes against the master (or the compared) version, until the draft is saved or
+     discarded: added days keep the bar's colour with stronger stripes; removed days stay
+     where they were, light grey with dark grey stripes. */
   .org-gantt__added {
     position: absolute;
     top: 0;
@@ -782,22 +800,47 @@
     width: var(--gantt-ext-w, 0px);
     background: repeating-linear-gradient(
       135deg,
-      var(--series-3) 0 var(--space-2),
-      color-mix(in srgb, var(--series-3) 70%, var(--text)) var(--space-2) var(--space-3)
+      var(--gantt-task-color) 0 var(--space-1),
+      var(--gantt-task-strong) var(--space-1) var(--space-2)
     );
     pointer-events: none;
   }
 
-  .org-gantt__published {
+  .org-gantt__removed {
     position: absolute;
     left: var(--gantt-bar-x, 0px);
     width: var(--gantt-bar-w, var(--gantt-day-w));
     top: 50%;
     height: var(--gantt-bar-h);
     transform: translateY(-50%);
-    border: var(--border-w-strong) dashed var(--text-dim);
+    border: 1px solid var(--gantt-removed-stripe);
     border-radius: var(--radius-1);
-    background: color-mix(in srgb, var(--text-dim) 12%, transparent);
+    box-sizing: border-box;
+    background: repeating-linear-gradient(
+      135deg,
+      var(--gantt-removed-bg) 0 var(--space-1),
+      var(--gantt-removed-stripe) var(--space-1) var(--space-2)
+    );
     pointer-events: none;
+    z-index: var(--z-local-2);
+  }
+}
+
+@layer components {
+  .org-gantt__color-chip {
+    display: inline-block;
+    width: var(--space-3);
+    height: var(--space-3);
+    margin-right: var(--space-1);
+    border: 1px solid var(--groove-dark);
+    border-radius: 50%;
+    background: var(--swatch-color, var(--pastel-white));
+  }
+
+  .org-gantt__color-pop {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    padding: var(--space-2);
   }
 }

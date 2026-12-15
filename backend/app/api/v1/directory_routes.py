@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import io
+import re
 import secrets
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -13,7 +14,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, File, Response, UploadFile
 from PIL import Image, ImageOps
 from pydantic import BaseModel, Field
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.deps import get_app_db, get_project_registry, get_settings_dep
@@ -25,7 +26,7 @@ from app.models.app_db import KnownProject
 from app.models.identity import (
     Account,
     AppAudit,
-    DefaultListItem,
+    CustomRole,
     PermissionGrant,
     ProjectInfo,
     ProjectMember,
@@ -34,20 +35,20 @@ from app.models.identity import (
     Studio,
 )
 from app.models.project_db import Entity, ProjectMeta, Task
-from app.models.scheduling import CompanyMember
-from app.models.user import Company, TaskAssignment, User
+from app.models.scheduling import StudioMember
+from app.models.user import LinkedStudio, Role, TaskAssignment, User
 from app.models.visibility import FolderSetting
 from app.services import identity_service as ids
 from app.services import mail_templates, mailer
 from app.services.auth_service import hash_password, validate_password
-from app.services.permission_floors import GATES
+from app.services.permissions import OVERRIDE_KEYS
 from app.services.resolver import (
     CAPABILITIES,
     DEFAULT_CAPABILITIES,
-    ROLE_POWER,
+    can_assign_role,
     can_edit_account,
-    can_grant,
 )
+from app.services.studio_sync import sync_project_studios
 
 router = APIRouter(tags=["directory"])
 
@@ -295,20 +296,33 @@ async def get_cover(project_uuid: str, auth: Auth, db: Db, registry: Registry) -
 
 @router.put("/directory/projects/{project_uuid}/studios")
 async def put_project_studios(
-    project_uuid: str, body: list[StudioShare], auth: Super, db: Db
+    project_uuid: str, body: list[StudioShare], auth: Super, db: Db, registry: Registry
 ) -> Any:
+    """Cost Control shares (Admin and Executive Producer). A listed studio that is not linked yet
+    is linked; a linked studio left out keeps its link with a 0% share. Unlinking is done only
+    from inside the project (DELETE /projects/{p}/studios/{id}), never as a side effect here."""
     await project_caps(db, auth, project_uuid)
     if sum(s.share_pct for s in body) > 100.0001:
         raise AppError("invalid_share", "Studio shares exceed 100%", status_code=400)
     if len({s.studio_id for s in body}) != len(body):
         raise AppError("invalid_share", "A studio is listed twice", status_code=400)
-    await db.execute(delete(ProjectStudio).where(ProjectStudio.project_uuid == project_uuid))
-    for s in body:
-        if await db.get(Studio, s.studio_id) is None:
-            raise NotFoundError("studio", str(s.studio_id))
-        db.add(
-            ProjectStudio(project_uuid=project_uuid, studio_id=s.studio_id, share_pct=s.share_pct)
-        )
+    shares = {s.studio_id: s.share_pct for s in body}
+    for sid in shares:
+        if await db.get(Studio, sid) is None:
+            raise NotFoundError("studio", str(sid))
+    linked = {
+        r.studio_id: r
+        for r in (
+            await db.execute(
+                select(ProjectStudio).where(ProjectStudio.project_uuid == project_uuid)
+            )
+        ).scalars()
+    }
+    for sid, row in linked.items():
+        row.share_pct = shares.get(sid, 0.0)
+    for sid, pct in shares.items():
+        if sid not in linked:
+            db.add(ProjectStudio(project_uuid=project_uuid, studio_id=sid, share_pct=pct))
     await ids.audit(
         db,
         auth.account.id,
@@ -319,6 +333,10 @@ async def put_project_studios(
         project_uuid,
     )
     await db.commit()
+    ctx = await registry.get_project(project_uuid, db)
+    async with ctx.session_factory() as pdb:
+        if await sync_project_studios(db, pdb, project_uuid):
+            await pdb.commit()
     return (await _project_rows(db, auth, project_uuid))[0]["studios"]
 
 
@@ -337,7 +355,6 @@ async def list_members(project_uuid: str, auth: Auth, db: Db) -> list[Any]:
             "username": a.username,
             "display_name": a.display_name,
             "role": a.role,
-            "power": a.power,
             "active": a.active,
             "role_override": m.role_override,
             "extra_permissions": m.extra_permissions,
@@ -350,8 +367,8 @@ async def _manageable(db: AsyncSession, auth: AccountAuth, account_id: UUID) -> 
     target = await db.get(Account, account_id)
     if target is None:
         raise NotFoundError("account", str(account_id))
-    if not can_edit_account(auth.account.power, target.power):
-        raise forbid("You cannot edit someone with equal or higher power")
+    if not can_edit_account(str(auth.account.id), auth.account.role, str(target.id), target.role):
+        raise forbid("Only an Admin can edit an Admin, an Executive Producer or themselves")
     return target
 
 
@@ -362,15 +379,14 @@ async def put_member(
     await need_cap(db, auth, project_uuid, "user.manage")
     target = await _manageable(db, auth, account_id)
     role = body.role_override
-    if role is not None:
-        if role not in ROLE_POWER or ids.is_super(role):
-            raise AppError("invalid_role", "Not a valid project role", status_code=400)
-        if ROLE_POWER[role] > ROLE_POWER.get(target.role, 0):
-            raise forbid("A project role cannot exceed the person's global role")
-    if set(body.extra_permissions) - set(CAPABILITIES) - set(GATES):
-        raise AppError("invalid_capability", "Unknown capability", status_code=400)
-    if any(v == "allow" and k not in GATES for k, v in body.extra_permissions.items()):
-        raise AppError("invalid_capability", "Only minimum-level rules can be allowed", 400)
+    if role is not None and (not await ids.is_valid_role(db, role) or ids.is_super(role)):
+        raise AppError("invalid_role", "Not a valid project role", status_code=400)
+    unknown = set(body.extra_permissions) - OVERRIDE_KEYS
+    if unknown:
+        raise AppError(
+            "invalid_capability", f"Unknown permission: {', '.join(sorted(unknown))}", 400
+        )
+    await ids.guard_last_admin(db, target, overrides=body.extra_permissions)
     member = await ids.get_member(db, project_uuid, account_id)
     if member is None:
         if not auth.is_super and await _shared_projects(db, auth, account_id) == 0:
@@ -397,6 +413,8 @@ async def put_member(
 async def remove_member(project_uuid: str, account_id: UUID, auth: Auth, db: Db) -> Response:
     await need_cap(db, auth, project_uuid, "user.manage")
     await _manageable(db, auth, account_id)
+    if account_id == auth.account.id and auth.account.role != "admin":
+        raise forbid("You cannot remove yourself from a project")
     await db.execute(
         delete(ProjectMember).where(
             ProjectMember.project_uuid == project_uuid, ProjectMember.account_id == account_id
@@ -410,15 +428,35 @@ async def remove_member(project_uuid: str, account_id: UUID, auth: Auth, db: Db)
 # --- studios ------------------------------------------------------------------------------
 
 
+StudioKind = Literal["internal", "external", "client", "group"]
+
+
 class StudioIn(BaseModel):
     name: str = Field(min_length=1, max_length=128)
+    kind: StudioKind = "internal"
     color: str = Field(default="--series-1", pattern=_COLOR)
+
+
+async def _sync_linked(db: AsyncSession, registry: ProjectRegistry, studio_id: UUID) -> None:
+    """Copy a studio's name, kind and colour into every project it is linked to."""
+    rows = await db.execute(
+        select(ProjectStudio.project_uuid).where(ProjectStudio.studio_id == studio_id)
+    )
+    for project_uuid in rows.scalars().all():
+        try:
+            ctx = await registry.get_project(project_uuid, db)
+        except AppError:
+            continue
+        async with ctx.session_factory() as pdb:
+            if await sync_project_studios(db, pdb, project_uuid):
+                await pdb.commit()
 
 
 def _studio_out(s: Studio) -> Any:
     return {
         "id": str(s.id),
         "name": s.name,
+        "kind": s.kind,
         "color": s.color,
         "has_logo": bool(s.logo_file),
         "logo_version": s.logo_file,
@@ -452,7 +490,7 @@ async def create_studio(body: StudioIn, auth: Super, db: Db) -> Any:
     name = body.name.strip()
     if await db.scalar(select(func.count()).where(Studio.name == name)):
         raise ConflictError(f"Studio '{name}' already exists")
-    s = Studio(name=name, color=body.color)
+    s = Studio(name=name, kind=body.kind, color=body.color)
     db.add(s)
     await db.flush()
     await ids.audit(db, auth.account.id, "studio.created", "studio", s.id, {"name": name})
@@ -461,17 +499,24 @@ async def create_studio(body: StudioIn, auth: Super, db: Db) -> Any:
 
 
 @router.patch("/directory/studios/{studio_id}")
-async def patch_studio(studio_id: UUID, body: StudioIn, auth: Super, db: Db) -> Any:
+async def patch_studio(
+    studio_id: UUID, body: StudioIn, auth: Super, db: Db, registry: Registry
+) -> Any:
     s = await db.get(Studio, studio_id)
     if s is None:
         raise NotFoundError("studio", str(studio_id))
     clash = select(func.count()).where(Studio.name == body.name.strip(), Studio.id != s.id)
     if await db.scalar(clash):
         raise ConflictError("Another studio has this name")
-    diff = {"name": [s.name, body.name.strip()], "color": [s.color, body.color]}
-    s.name, s.color = body.name.strip(), body.color
+    diff = {
+        "name": [s.name, body.name.strip()],
+        "kind": [s.kind, body.kind],
+        "color": [s.color, body.color],
+    }
+    s.name, s.kind, s.color = body.name.strip(), body.kind, body.color
     await ids.audit(db, auth.account.id, "studio.updated", "studio", s.id, diff)
     await db.commit()
+    await _sync_linked(db, registry, s.id)
     return _studio_out(s)
 
 
@@ -481,7 +526,7 @@ async def delete_studio(studio_id: UUID, auth: Super, db: Db, cfg: Config) -> Re
     if s is None:
         raise NotFoundError("studio", str(studio_id))
     if await db.scalar(select(func.count()).where(ProjectStudio.studio_id == studio_id)):
-        raise ConflictError("This studio still has projects: unassign them first")
+        raise ConflictError("This studio is still linked to projects: unlink it first")
     await db.delete(s)
     await ids.audit(db, auth.account.id, "studio.deleted", "studio", studio_id, {"name": s.name})
     await db.commit()
@@ -539,29 +584,6 @@ async def get_studio_logo(studio_id: UUID, auth: Auth, db: Db, cfg: Config) -> R
     )
 
 
-@router.post("/directory/studios/import", status_code=200)
-async def import_studios(auth: Super, db: Db, registry: Registry) -> Any:
-    """Create studios from the internal companies already defined inside projects."""
-    have = {s.name.lower() for s in (await db.execute(select(Studio))).scalars()}
-    added: list[str] = []
-    for known in await ids.accessible_projects(db, auth.account):
-        try:
-            ctx = await registry.get_project(known.uuid, db)
-        except AppError:
-            continue
-        async with ctx.session_factory() as pdb:
-            names = await pdb.execute(
-                select(Company.name, Company.color).where(Company.kind == "internal")
-            )
-            for name, color in names.all():
-                if name.lower() not in have:
-                    have.add(name.lower())
-                    db.add(Studio(name=name, color=color))
-                    added.append(name)
-    await db.commit()
-    return {"added": added}
-
-
 # --- accounts (Users panel) ---------------------------------------------------------------
 
 
@@ -571,7 +593,6 @@ class AccountIn(BaseModel):
     email: str | None = None
     password: str
     role: str
-    power: int | None = Field(default=None, ge=0, le=100)
     studio_id: UUID | None = None
     project_uuids: list[str] = []
 
@@ -580,7 +601,6 @@ class AccountPatch(BaseModel):
     display_name: str | None = None
     email: str | None = None
     role: str | None = None
-    power: int | None = Field(default=None, ge=0, le=100)
     studio_id: UUID | None = None
     active: bool | None = None
     cost_read_only: bool | None = None
@@ -621,9 +641,9 @@ async def _account_rows(
         members.setdefault(m.account_id, []).append(m)
     studios = {s.id: s.name for s in (await db.execute(select(Studio))).scalars()}
 
-    # Derived, read-only: active tasks, companies and photo come from the project databases.
+    # Derived, read-only: active tasks, studios and photo come from the project databases.
     tasks: dict[str, int] = {}
-    companies: dict[str, set[str]] = {}
+    member_of: dict[str, set[str]] = {}
     avatars: dict[str, tuple[str, str]] = {}
     for p in projects:
         try:
@@ -643,18 +663,20 @@ async def _account_rows(
                 tasks[uname] = tasks.get(uname, 0) + n
             for uname, cname in (
                 await pdb.execute(
-                    select(User.username, Company.name).join(Company, Company.id == User.company_id)
+                    select(User.username, LinkedStudio.name).join(
+                        LinkedStudio, LinkedStudio.id == User.studio_id
+                    )
                 )
             ).all():
-                companies.setdefault(uname, set()).add(cname)
+                member_of.setdefault(uname, set()).add(cname)
             for uname, cname in (
                 await pdb.execute(
-                    select(User.username, Company.name)
-                    .join(CompanyMember, CompanyMember.user_id == User.id)
-                    .join(Company, Company.id == CompanyMember.company_id)
+                    select(User.username, LinkedStudio.name)
+                    .join(StudioMember, StudioMember.user_id == User.id)
+                    .join(LinkedStudio, LinkedStudio.id == StudioMember.studio_id)
                 )
             ).all():
-                companies.setdefault(uname, set()).add(cname)
+                member_of.setdefault(uname, set()).add(cname)
             for uname, uid in (
                 await pdb.execute(
                     select(User.username, User.id).where(User.avatar_file.is_not(None))
@@ -671,7 +693,6 @@ async def _account_rows(
                 "display_name": a.display_name,
                 "email": a.email,
                 "role": a.role,
-                "power": a.power,
                 "studio_id": str(a.studio_id) if a.studio_id else None,
                 "studio_name": studios.get(a.studio_id) if a.studio_id else None,
                 "active": a.active,
@@ -688,12 +709,12 @@ async def _account_rows(
                     for m in members.get(a.id, [])
                 ],
                 "active_tasks": tasks.get(a.username, 0),
-                "companies": sorted(companies.get(a.username, set())),
+                "studios": sorted(member_of.get(a.username, set())),
                 "avatar_url": f"/api/v1/projects/{photo[0]}/users/{photo[1]}/avatar"
                 if photo
                 else None,
                 "can_edit": "user.manage" in auth.capabilities
-                and can_edit_account(auth.account.power, a.power),
+                and can_edit_account(str(auth.account.id), auth.account.role, str(a.id), a.role),
             }
         )
     return out
@@ -719,11 +740,10 @@ async def list_accounts(auth: Auth, db: Db, registry: Registry) -> list[Any]:
 @router.post("/directory/accounts", status_code=201)
 async def create_account(body: AccountIn, auth: Auth, db: Db, registry: Registry) -> Any:
     auth.need("user.manage")
-    if body.role not in ROLE_POWER:
+    if not await ids.is_valid_role(db, body.role):
         raise AppError("invalid_role", "Unknown role", status_code=400)
-    power = ROLE_POWER[body.role] if body.power is None else body.power
-    if not can_grant(auth.account.role, auth.account.power, body.role, power):
-        raise forbid("You cannot grant a role or power above your own")
+    if not can_assign_role(auth.account.role, body.role):
+        raise forbid("Only an Admin can give the Admin or Executive Producer role")
     if not auth.is_super and not body.project_uuids:
         raise AppError("invalid_request", "Choose at least one project", status_code=400)
     for p in body.project_uuids:
@@ -738,7 +758,6 @@ async def create_account(body: AccountIn, auth: Auth, db: Db, registry: Registry
         email=(body.email or "").strip() or None,
         password_hash=hash_password(body.password),
         role=body.role,
-        power=power,
         studio_id=body.studio_id,
         must_change_password=True,
     )
@@ -753,7 +772,7 @@ async def create_account(body: AccountIn, auth: Auth, db: Db, registry: Registry
         "user.created",
         "user",
         a.id,
-        {"username": a.username, "role": a.role, "power": a.power},
+        {"username": a.username, "role": a.role},
     )
     await db.commit()
     if welcome is not None:
@@ -860,19 +879,17 @@ async def patch_account(
     fields = body.model_fields_set
     diff: dict[str, Any] = {}
     role = body.role if "role" in fields and body.role else a.role
-    power = a.power
-    if "power" in fields and body.power is not None:
-        power = body.power
-    if role != a.role or power != a.power:
-        if role not in ROLE_POWER:
+    if role != a.role:
+        if not await ids.is_valid_role(db, role):
             raise AppError("invalid_role", "Unknown role", status_code=400)
-        if not can_grant(auth.account.role, auth.account.power, role, power):
-            raise forbid("You cannot grant a role or power above your own")
+        if not can_assign_role(auth.account.role, role):
+            raise forbid("Only an Admin can give the Admin or Executive Producer role")
+    await ids.guard_last_admin(db, a, role=role, active=body.active)
     if "studio_id" in fields:
         await _home_studio(db, auth, body.studio_id)
     if "cost_read_only" in fields and not auth.is_super:
         raise forbid("Only Admin and Executive Producer can change Cost Control access")
-    updates: dict[str, Any] = {"role": role, "power": power}
+    updates: dict[str, Any] = {"role": role}
     if body.display_name is not None and body.display_name.strip():
         updates["display_name"] = body.display_name.strip()
     if "email" in fields:
@@ -973,14 +990,10 @@ async def _replace_rules(
         PermissionGrant.resource_type == rtype,
         PermissionGrant.resource_id == rid,
     )
-    old = {
-        (g.subject_type, g.subject_id): g
-        for g in (await db.execute(select(PermissionGrant).where(*where))).scalars()
-    }
     await db.execute(delete(PermissionGrant).where(*where))
     for r in rules:
         if r.subject_type == "role":
-            if r.subject_id not in ROLE_POWER:
+            if not await ids.is_valid_role(db, r.subject_id):
                 raise AppError("invalid_role", "Unknown role", status_code=400)
         else:
             member = await ids.get_member(db, project_uuid, UUID(r.subject_id))
@@ -988,8 +1001,6 @@ async def _replace_rules(
                 raise AppError("invalid_user", "Not a member of this project", status_code=400)
         effect = "deny" if r.level == "hidden" else "allow"
         level = "view" if r.level == "hidden" else r.level
-        before = old.get((r.subject_type, r.subject_id))
-        same = before is not None and before.effect == effect and before.level == level
         db.add(
             PermissionGrant(
                 project_uuid=project_uuid,
@@ -999,8 +1010,6 @@ async def _replace_rules(
                 resource_id=rid,
                 effect=effect,
                 level=level,
-                # An untouched rule keeps the power of whoever set it.
-                author_power=before.author_power if same and before else auth.account.power,
             )
         )
     await ids.audit(
@@ -1169,10 +1178,6 @@ class SmtpTest(BaseModel):
     kind: Literal["test", "welcome"] = "test"
 
 
-class GlobalSettingsIn(BaseModel):
-    power_drag_dates: int = Field(ge=0, le=100)
-
-
 class CapabilityIn(BaseModel):
     role: str
     capability: str
@@ -1182,7 +1187,6 @@ class CapabilityIn(BaseModel):
 @router.get("/directory/settings")
 async def get_global_settings(auth: Auth, db: Db) -> Any:
     out: dict[str, Any] = {
-        "power_drag_dates": await ids.get_setting(db, "power.drag_dates"),
         "smtp_configured": await mailer.load_config(db) is not None,
     }
     if auth.account.role == "admin":
@@ -1191,16 +1195,6 @@ async def get_global_settings(auth: Auth, db: Db) -> Any:
         out["smtp"]["has_password"] = bool(raw.get("password"))
         out["mail"] = await mail_templates.load_automations(db)
     return out
-
-
-@router.put("/directory/settings")
-async def put_global_settings(body: GlobalSettingsIn, auth: Super, db: Db) -> Any:
-    await ids.set_setting(db, "power.drag_dates", body.power_drag_dates)
-    await ids.audit(
-        db, auth.account.id, "settings.updated", "settings", "global", body.model_dump()
-    )
-    await db.commit()
-    return await get_global_settings(auth, db)
 
 
 def _admin_only(auth: AccountAuth) -> None:
@@ -1295,11 +1289,114 @@ async def put_language(body: LanguageIn, auth: Auth, db: Db) -> Any:
     return {"language": body.language}
 
 
+# --- roles (built-in and custom) ------------------------------------------------------------
+
+
+class CustomRoleIn(BaseModel):
+    label: str = Field(min_length=1, max_length=128)
+    name: str | None = Field(default=None, max_length=64)
+
+
+async def _roles_out(db: AsyncSession) -> list[Any]:
+    custom = await ids.custom_roles(db)
+    return [
+        {"name": name, "label": label, "system": name not in custom}
+        for name, label in (await ids.role_labels(db)).items()
+    ]
+
+
+async def _each_project(db: AsyncSession, registry: ProjectRegistry) -> list[Any]:
+    out = []
+    for known in (await db.execute(select(KnownProject))).scalars():
+        try:
+            out.append(await registry.get_project(known.uuid, db))
+        except AppError:
+            continue
+    return out
+
+
+@router.get("/directory/roles")
+async def list_roles_global(auth: Auth, db: Db) -> list[Any]:
+    """Every role a person can hold. Each project sets what a role may do there."""
+    return await _roles_out(db)
+
+
+@router.post("/directory/roles", status_code=201)
+async def create_custom_role(body: CustomRoleIn, auth: Auth, db: Db, registry: Registry) -> Any:
+    _admin_only(auth)
+    label = body.label.strip()
+    name = re.sub(r"[^a-z0-9_]+", "_", (body.name or label).strip().lower()).strip("_")[:64]
+    if not name or not label:
+        raise AppError("invalid_request", "A role needs a name", status_code=400)
+    if await ids.is_valid_role(db, name):
+        raise ConflictError(f"Role '{name}' already exists")
+    db.add(CustomRole(name=name, label=label))
+    await ids.audit(db, auth.account.id, "role.created", "role", name, {"label": label})
+    await db.commit()
+    for ctx in await _each_project(db, registry):
+        async with ctx.session_factory() as pdb:
+            await ids.sync_custom_roles(db, pdb)
+            await pdb.commit()
+    return await _roles_out(db)
+
+
+@router.patch("/directory/roles/{name}")
+async def rename_custom_role(
+    name: str, body: CustomRoleIn, auth: Auth, db: Db, registry: Registry
+) -> Any:
+    _admin_only(auth)
+    role = await db.get(CustomRole, name)
+    if role is None:
+        raise NotFoundError("role", name)
+    role.label = body.label.strip() or role.label
+    await ids.audit(db, auth.account.id, "role.updated", "role", name, {"label": role.label})
+    await db.commit()
+    for ctx in await _each_project(db, registry):
+        async with ctx.session_factory() as pdb:
+            await ids.sync_custom_roles(db, pdb)
+            await pdb.commit()
+    return await _roles_out(db)
+
+
+@router.delete("/directory/roles/{name}")
+async def delete_custom_role(name: str, auth: Auth, db: Db, registry: Registry) -> Any:
+    """Built-in roles stay. A custom role is deleted only when nobody holds it."""
+    _admin_only(auth)
+    role = await db.get(CustomRole, name)
+    if role is None:
+        raise NotFoundError("role", name)
+    held = await db.scalar(select(func.count()).where(Account.role == name))
+    here = await db.scalar(select(func.count()).where(ProjectMember.role_override == name))
+    if held or here:
+        raise ConflictError("Give the people with this role another role first")
+    for ctx in await _each_project(db, registry):
+        async with ctx.session_factory() as pdb:
+            local = (await pdb.execute(select(Role).where(Role.name == name))).scalar_one_or_none()
+            if local is not None:
+                artist = (await pdb.execute(select(Role).where(Role.name == "artist"))).scalar_one()
+                await pdb.execute(
+                    update(User).where(User.role_id == local.id).values(role_id=artist.id)
+                )
+                await pdb.delete(local)
+                await pdb.commit()
+    await db.execute(delete(RoleCapability).where(RoleCapability.role == name))
+    await db.execute(
+        delete(PermissionGrant).where(
+            PermissionGrant.subject_type == "role", PermissionGrant.subject_id == name
+        )
+    )
+    await db.delete(role)
+    await ids.audit(db, auth.account.id, "role.deleted", "role", name, {})
+    await db.commit()
+    return await _roles_out(db)
+
+
 @router.get("/directory/capabilities")
 async def get_capabilities(auth: Super, db: Db) -> Any:
+    labels = await ids.role_labels(db)
     return {
         "capabilities": list(CAPABILITIES),
-        "roles": {r: sorted(await ids.capabilities_for(db, r)) for r in DEFAULT_CAPABILITIES},
+        "roles": {r: sorted(await ids.capabilities_for(db, r)) for r in labels},
         "defaults": {r: sorted(c) for r, c in DEFAULT_CAPABILITIES.items()},
     }
 
@@ -1307,7 +1404,7 @@ async def get_capabilities(auth: Super, db: Db) -> Any:
 @router.put("/directory/capabilities")
 async def put_capability(body: CapabilityIn, auth: Auth, db: Db) -> Any:
     _admin_only(auth)
-    if body.role not in ROLE_POWER or body.capability not in CAPABILITIES:
+    if not await ids.is_valid_role(db, body.role) or body.capability not in CAPABILITIES:
         raise AppError("invalid_capability", "Unknown role or capability", status_code=400)
     if ids.is_super(body.role):
         raise forbid("Admin and Executive Producer always have every capability")
@@ -1319,25 +1416,6 @@ async def put_capability(body: CapabilityIn, auth: Auth, db: Db) -> Any:
     await ids.audit(db, auth.account.id, "capability.set", "role", body.role, body.model_dump())
     await db.commit()
     return await get_capabilities(auth, db)
-
-
-@router.get("/directory/defaults/departments")
-async def get_default_departments(auth: Super, db: Db) -> list[str]:
-    """Departments copied into new projects."""
-    return await ids.default_departments(db)
-
-
-@router.put("/directory/defaults/departments")
-async def put_default_departments(body: list[str], auth: Super, db: Db) -> list[str]:
-    names = list(dict.fromkeys(n.strip()[:128] for n in body if n.strip()))
-    await db.execute(delete(DefaultListItem).where(DefaultListItem.kind == "department"))
-    for n, name in enumerate(names):
-        db.add(DefaultListItem(kind="department", name=name, sort_order=n))
-    await ids.audit(
-        db, auth.account.id, "defaults.departments", "settings", "global", {"names": names}
-    )
-    await db.commit()
-    return names
 
 
 @router.get("/directory/audit")

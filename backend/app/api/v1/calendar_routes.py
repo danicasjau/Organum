@@ -18,13 +18,13 @@ from app.core.security import get_project_auth
 from app.models.project_db import Department, Entity, ProjectMeta, Task
 from app.models.schedule import Milestone
 from app.models.scheduling import ActivationPeriod
-from app.models.user import Company, Role, TaskAssignment, User, UserDepartment
+from app.models.user import LinkedStudio, Role, TaskAssignment, User, UserDepartment
 from app.schemas.api import (
     ActivationPeriodOut,
-    CalendarCompanyOut,
     CalendarDepartmentOut,
     CalendarOut,
     CalendarScheduleOut,
+    CalendarStudioOut,
     CalendarTaskOut,
     CalendarUserOut,
     ExportSettingsOut,
@@ -133,18 +133,20 @@ async def calendar_data(
             full_name=u.full_name,
             role_name=r.name,
             role_label=r.label,
-            company_id=u.company_id,
+            studio_id=u.studio_id,
             department_ids=ud.get(u.id, []),
         )
         for u, r in user_rows
         if r.name != "client"
     ]
     user_ids = [u.id for u in users]
-    involved_companies = {u.company_id for u in users if u.company_id}
-    companies = [
-        CalendarCompanyOut(id=c.id, name=c.name, kind=c.kind, color=c.color)
-        for c in (await db.execute(select(Company).order_by(Company.name))).scalars().all()
-        if c.kind != "client" and (not scoped or c.id in involved_companies)
+    involved_studios = {u.studio_id for u in users if u.studio_id}
+    studios = [
+        CalendarStudioOut(id=c.id, name=c.name, kind=c.kind, color=c.color)
+        for c in (await db.execute(select(LinkedStudio).order_by(LinkedStudio.name)))
+        .scalars()
+        .all()
+        if c.kind != "client" and (not scoped or c.id in involved_studios)
     ]
 
     schedules: dict[str, CalendarScheduleOut] = {}
@@ -156,7 +158,7 @@ async def calendar_data(
 
     shown = {
         "department": {d.id for d in departments},
-        "company": {c.id for c in companies},
+        "studio": {c.id for c in studios},
         "user": set(user_ids),
     }
     activations = [
@@ -202,7 +204,7 @@ async def calendar_data(
         working_days=list(meta.working_days if meta and meta.working_days else [1, 2, 3, 4, 5]),
         tasks=tasks,
         departments=departments,
-        companies=companies,
+        studios=studios,
         users=users,
         schedules=schedules,
         activations=activations,

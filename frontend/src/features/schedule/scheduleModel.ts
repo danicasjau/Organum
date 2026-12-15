@@ -217,7 +217,7 @@ export interface TaskForMilestone extends DatedTask {
 export function lateTaskIds(
   m: Pick<MilestoneLike, 'date' | 'target_kind' | 'target_id'>,
   tasks: ReadonlyArray<TaskForMilestone>,
-  companyOfUser: ReadonlyMap<string, string | null | undefined> = new Map(),
+  studioOfUser: ReadonlyMap<string, string | null | undefined> = new Map(),
 ): string[] {
   return tasks
     .filter((t) => {
@@ -235,8 +235,8 @@ export function lateTaskIds(
           return t.entity_id === m.target_id;
         case 'user':
           return assignees.includes(m.target_id ?? '');
-        case 'company':
-          return assignees.some((u) => companyOfUser.get(u) === m.target_id);
+        case 'studio':
+          return assignees.some((u) => studioOfUser.get(u) === m.target_id);
         default:
           return false;
       }

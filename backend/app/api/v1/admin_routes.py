@@ -4,13 +4,14 @@ from datetime import UTC, datetime
 from typing import Annotated, Any, Literal, cast
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query, Request, Response
+from fastapi import APIRouter, Depends, Query, Request
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from app.core.deps import get_db, get_project_context
-from app.core.errors import AppError, ConflictError, NotFoundError
+from app.core.deps import get_app_db, get_db, get_project_context
+from app.core.errors import AppError, NotFoundError
+from app.core.palette import PASTELS, PastelName
 from app.core.project_registry import ProjectContext
 from app.core.security import (
     client_ip_from_request,
@@ -23,7 +24,7 @@ from app.models.tasks import TaskEvent
 from app.models.user import (
     AuditLog,
     CapacityPermission,
-    Company,
+    LinkedStudio,
     Role,
     RolePermission,
     TaskAssignment,
@@ -42,15 +43,14 @@ from app.schemas.api import (
     DbTableSummaryOut,
     ProjectSettingsOut,
     ProjectSettingsPatchRequest,
-    RoleCreateRequest,
     RoleOut,
     RolePermissionsPutRequest,
-    RoleUpdateRequest,
     TaskAssignmentOut,
     TaskAssignmentsPutRequest,
     TaskSharesPutRequest,
     VersionSharesPutRequest,
 )
+from app.services import identity_service as ids
 from app.services.auth_service import write_audit
 from app.services.db_viewer import browse_db_table, execute_readonly_sql, list_db_tables
 from app.services.permissions import (
@@ -60,6 +60,7 @@ from app.services.permissions import (
     AuthContext,
     assert_can,
 )
+from app.services.resolver import SYSTEM_ROLES
 
 router = APIRouter(tags=["admin"])
 
@@ -76,7 +77,6 @@ def _role_to_out(r: Role) -> RoleOut:
         id=r.id,
         name=r.name,
         label=r.label,
-        rank=r.rank,
         is_system=r.is_system,
         permissions=perms,
         default_permissions=defaults,
@@ -87,123 +87,22 @@ def _role_to_out(r: Role) -> RoleOut:
 async def list_roles(
     auth: Annotated[AuthContext, Depends(get_project_auth)],
     db: Annotated[AsyncSession, Depends(get_db)],
+    app_db: Annotated[AsyncSession, Depends(get_app_db)],
 ) -> list[RoleOut]:
+    """This project's permission matrix: built-in roles first, then the custom ones.
+
+    Roles are created, renamed and deleted globally (/directory/roles, Admin only).
+    """
     if not auth.has_any_scope("user.view") and not auth.has_any_scope("role.manage"):
         raise AppError("forbidden", "Missing permission to view roles", status_code=403)
-    roles = (
-        (
-            await db.execute(
-                select(Role)
-                .options(selectinload(Role.permissions))
-                .order_by(Role.rank.desc(), Role.name.asc())
-            )
-        )
-        .scalars()
-        .all()
-    )
-    return [_role_to_out(r) for r in roles]
-
-
-@router.post("/roles", response_model=RoleOut, status_code=201)
-async def create_role(
-    payload: RoleCreateRequest,
-    request: Request,
-    auth: Annotated[AuthContext, Depends(require("role.manage", write=True))],
-    db: Annotated[AsyncSession, Depends(get_db)],
-) -> RoleOut:
-    name = payload.name.strip().lower().replace(" ", "_")
-    label = payload.label.strip()
-    if not name or not label:
-        raise AppError("invalid_request", "Role name and label are required", status_code=400)
-    existing = (await db.execute(select(Role).where(Role.name == name))).scalar_one_or_none()
-    if existing is not None:
-        raise ConflictError(f"Role '{name}' already exists")
-
-    role = Role(name=name, label=label, rank=payload.rank, is_system=False)
-    db.add(role)
-    await db.flush()
-    for k in ALL_PERMISSION_KEYS:
-        db.add(RolePermission(role_id=role.id, permission_key=k, scope="none"))
-    await write_audit(
-        db,
-        user_id=auth.user.id,
-        action="role.created",
-        target_type="role",
-        target_id=str(role.id),
-        ip=client_ip_from_request(request),
-        detail={"name": name, "label": label},
-    )
+    await ids.sync_custom_roles(app_db, db)
     await db.commit()
-    loaded = (
-        await db.execute(
-            select(Role)
-            .where(Role.id == role.id)
-            .options(selectinload(Role.permissions))
-            .execution_options(populate_existing=True)
-        )
-    ).scalar_one()
-    return _role_to_out(loaded)
-
-
-@router.patch("/roles/{role_id}", response_model=RoleOut)
-async def update_role(
-    role_id: UUID,
-    payload: RoleUpdateRequest,
-    request: Request,
-    auth: Annotated[AuthContext, Depends(require("role.manage", write=True))],
-    db: Annotated[AsyncSession, Depends(get_db)],
-) -> RoleOut:
-    role = (
-        await db.execute(
-            select(Role).where(Role.id == role_id).options(selectinload(Role.permissions))
-        )
-    ).scalar_one_or_none()
-    if role is None:
-        raise NotFoundError("role", str(role_id))
-    if payload.label is not None:
-        role.label = payload.label.strip() or role.label
-    if payload.rank is not None:
-        role.rank = payload.rank
-    await write_audit(
-        db,
-        user_id=auth.user.id,
-        action="role.updated",
-        target_type="role",
-        target_id=str(role.id),
-        ip=client_ip_from_request(request),
-        detail={"label": role.label, "rank": role.rank},
-    )
-    await db.commit()
-    return _role_to_out(role)
-
-
-@router.delete("/roles/{role_id}", status_code=204)
-async def delete_role(
-    role_id: UUID,
-    request: Request,
-    auth: Annotated[AuthContext, Depends(require("role.manage", write=True))],
-    db: Annotated[AsyncSession, Depends(get_db)],
-) -> Response:
-    role = await db.get(Role, role_id)
-    if role is None:
-        raise NotFoundError("role", str(role_id))
-    if role.is_system:
-        raise AppError("forbidden", "System roles cannot be deleted", status_code=403)
-    in_use = (await db.execute(select(User.id).where(User.role_id == role_id))).first()
-    if in_use is not None:
-        raise ConflictError("Cannot delete a role while users are assigned to it")
-    await write_audit(
-        db,
-        user_id=auth.user.id,
-        action="role.deleted",
-        target_type="role",
-        target_id=str(role_id),
-        ip=client_ip_from_request(request),
-        detail={"name": role.name},
-    )
-    await db.delete(role)
-    await db.commit()
-    return Response(status_code=204)
+    roles = (await db.execute(select(Role).options(selectinload(Role.permissions)))).scalars().all()
+    order = {name: i for i, name in enumerate(SYSTEM_ROLES)}
+    return [
+        _role_to_out(r)
+        for r in sorted(roles, key=lambda r: (order.get(r.name, len(order)), r.label.lower()))
+    ]
 
 
 @router.put("/roles/{role_id}/permissions", response_model=RoleOut)
@@ -331,6 +230,7 @@ async def get_project_settings(
         admin_sql_console_enabled=meta.admin_sql_console_enabled,
         link_dependency_depth=meta.link_dependency_depth,
         styled_exports=meta.styled_exports,
+        gantt_color=cast(PastelName, meta.gantt_color if meta.gantt_color in PASTELS else "white"),
     )
 
 
@@ -353,7 +253,16 @@ async def patch_project_settings(
                 "Only administrators can unarchive a project",
                 status_code=403,
             )
-    other_fields = fields - {"status"}
+    # The Gantt base colour belongs to whoever may create or modify tasks.
+    if "gantt_color" in fields:
+        await require_not_archived(auth)
+        if not (auth.has_any_scope("task.create") or auth.has_any_scope("task.edit_fields")):
+            raise AppError(
+                "forbidden",
+                "You need permission to create or modify tasks to change the Gantt colour",
+                status_code=403,
+            )
+    other_fields = fields - {"status", "gantt_color"}
     if other_fields:
         await require_not_archived(auth)
         if not auth.has_any_scope("role.manage") and not auth.is_super:
@@ -393,6 +302,8 @@ async def patch_project_settings(
         meta.link_dependency_depth = payload.link_dependency_depth
     if "styled_exports" in fields and payload.styled_exports is not None:
         meta.styled_exports = payload.styled_exports
+    if "gantt_color" in fields and payload.gantt_color is not None:
+        meta.gantt_color = payload.gantt_color
 
     if "status" in fields and payload.status != old_status:
         await write_audit(
@@ -428,6 +339,7 @@ async def patch_project_settings(
         admin_sql_console_enabled=meta.admin_sql_console_enabled,
         link_dependency_depth=meta.link_dependency_depth,
         styled_exports=meta.styled_exports,
+        gantt_color=cast(PastelName, meta.gantt_color if meta.gantt_color in PASTELS else "white"),
     )
 
 
@@ -568,13 +480,13 @@ async def put_task_shares(
     await db.execute(delete(TaskShare).where(TaskShare.task_id == task_id))
     now = datetime.now(UTC)
     seen: set[UUID] = set()
-    for cid in payload.company_ids:
+    for cid in payload.studio_ids:
         if cid in seen:
             continue
-        comp = await db.get(Company, cid)
+        comp = await db.get(LinkedStudio, cid)
         if comp is None:
-            raise NotFoundError("company", str(cid))
-        db.add(TaskShare(task_id=task_id, company_id=cid, shared_by=auth.user.id, shared_at=now))
+            raise NotFoundError("studio", str(cid))
+        db.add(TaskShare(task_id=task_id, studio_id=cid, shared_by=auth.user.id, shared_at=now))
         seen.add(cid)
 
     if payload.version_ids is not None:
@@ -600,7 +512,7 @@ async def put_task_shares(
                     db.add(
                         VersionShare(
                             version_id=vid,
-                            company_id=cid,
+                            studio_id=cid,
                             shared_by=auth.user.id,
                             shared_at=now,
                         )
@@ -626,7 +538,7 @@ async def put_task_shares(
         target_type="task",
         target_id=str(task_id),
         ip=client_ip_from_request(request),
-        detail={"company_ids": [str(c) for c in sorted(seen, key=str)]},
+        detail={"studio_ids": [str(c) for c in sorted(seen, key=str)]},
     )
     await db.commit()
     return sorted(seen, key=str)
@@ -647,30 +559,30 @@ async def put_version_shares(
     await db.execute(delete(VersionShare).where(VersionShare.version_id == version_id))
     now = datetime.now(UTC)
     seen: set[UUID] = set()
-    for cid in payload.company_ids:
+    for cid in payload.studio_ids:
         if cid in seen:
             continue
-        comp = await db.get(Company, cid)
+        comp = await db.get(LinkedStudio, cid)
         if comp is None:
-            raise NotFoundError("company", str(cid))
+            raise NotFoundError("studio", str(cid))
         db.add(
             VersionShare(
-                version_id=version_id, company_id=cid, shared_by=auth.user.id, shared_at=now
+                version_id=version_id, studio_id=cid, shared_by=auth.user.id, shared_at=now
             )
         )
-        # Ensure parent task is also shared with that company so entity/task tree lists it
+        # Ensure parent task is also shared with that studio so entity/task tree lists it
         if prod is not None:
             existing_ts = (
                 await db.execute(
                     select(TaskShare).where(
-                        TaskShare.task_id == prod.task_id, TaskShare.company_id == cid
+                        TaskShare.task_id == prod.task_id, TaskShare.studio_id == cid
                     )
                 )
             ).first()
             if existing_ts is None:
                 db.add(
                     TaskShare(
-                        task_id=prod.task_id, company_id=cid, shared_by=auth.user.id, shared_at=now
+                        task_id=prod.task_id, studio_id=cid, shared_by=auth.user.id, shared_at=now
                     )
                 )
         seen.add(cid)
@@ -682,7 +594,7 @@ async def put_version_shares(
         target_type="product_version",
         target_id=str(version_id),
         ip=client_ip_from_request(request),
-        detail={"company_ids": [str(c) for c in sorted(seen, key=str)]},
+        detail={"studio_ids": [str(c) for c in sorted(seen, key=str)]},
     )
     await db.commit()
     return sorted(seen, key=str)

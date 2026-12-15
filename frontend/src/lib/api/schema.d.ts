@@ -64,13 +64,33 @@ export interface paths {
         };
         /**
          * Auth Bootstrap Info
-         * @description Return whether initial unauthenticated project creation is permitted.
-         *
-         *     Project names are not listed: they would be visible to anyone before signing in.
+         * @description ``setup_required`` while no administrator exists; ``bootstrap_allowed`` while no project.
          */
         get: operations["auth_bootstrap_info_api_v1_auth_bootstrap_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/setup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Create Initial Account
+         * @description Create the first administrator, with the password the user typed, and sign them in.
+         *
+         *     Only possible once: while the installation has no account and no project.
+         */
+        post: operations["create_initial_account_api_v1_auth_setup_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -442,7 +462,12 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** Put Project Studios */
+        /**
+         * Put Project Studios
+         * @description Cost Control shares (Admin and Executive Producer). A listed studio that is not linked yet
+         *     is linked; a linked studio left out keeps its link with a 0% share. Unlinking is done only
+         *     from inside the project (DELETE /projects/{p}/studios/{id}), never as a side effect here.
+         */
         put: operations["put_project_studios_api_v1_directory_projects__project_uuid__studios_put"];
         post?: never;
         delete?: never;
@@ -540,26 +565,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/directory/studios/import": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Import Studios
-         * @description Create studios from the internal companies already defined inside projects.
-         */
-        post: operations["import_studios_api_v1_directory_studios_import_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/directory/accounts": {
         parameters: {
             query?: never;
@@ -578,6 +583,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/directory/accounts/{account_id}/welcome": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Send Welcome
+         * @description Send the welcome email again (for example after fixing the address).
+         */
+        post: operations["send_welcome_api_v1_directory_accounts__account_id__welcome_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/directory/accounts/{account_id}": {
         parameters: {
             query?: never;
@@ -588,7 +613,11 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        delete?: never;
+        /**
+         * Delete Account
+         * @description Admin only. Work in the projects (tasks, versions, comments) keeps the username.
+         */
+        delete: operations["delete_account_api_v1_directory_accounts__account_id__delete"];
         options?: never;
         head?: never;
         /** Patch Account */
@@ -698,8 +727,7 @@ export interface paths {
         };
         /** Get Global Settings */
         get: operations["get_global_settings_api_v1_directory_settings_get"];
-        /** Put Global Settings */
-        put: operations["put_global_settings_api_v1_directory_settings_put"];
+        put?: never;
         post?: never;
         delete?: never;
         options?: never;
@@ -741,6 +769,83 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/directory/settings/mail": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Put Mail Rules */
+        put: operations["put_mail_rules_api_v1_directory_settings_mail_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/directory/me/language": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Language */
+        get: operations["get_language_api_v1_directory_me_language_get"];
+        /** Put Language */
+        put: operations["put_language_api_v1_directory_me_language_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/directory/roles": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Roles Global
+         * @description Every role a person can hold. Each project sets what a role may do there.
+         */
+        get: operations["list_roles_global_api_v1_directory_roles_get"];
+        put?: never;
+        /** Create Custom Role */
+        post: operations["create_custom_role_api_v1_directory_roles_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/directory/roles/{name}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete Custom Role
+         * @description Built-in roles stay. A custom role is deleted only when nobody holds it.
+         */
+        delete: operations["delete_custom_role_api_v1_directory_roles__name__delete"];
+        options?: never;
+        head?: never;
+        /** Rename Custom Role */
+        patch: operations["rename_custom_role_api_v1_directory_roles__name__patch"];
+        trace?: never;
+    };
     "/api/v1/directory/capabilities": {
         parameters: {
             query?: never;
@@ -752,27 +857,6 @@ export interface paths {
         get: operations["get_capabilities_api_v1_directory_capabilities_get"];
         /** Put Capability */
         put: operations["put_capability_api_v1_directory_capabilities_put"];
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/directory/defaults/departments": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Get Default Departments
-         * @description Departments copied into new projects.
-         */
-        get: operations["get_default_departments_api_v1_directory_defaults_departments_get"];
-        /** Put Default Departments */
-        put: operations["put_default_departments_api_v1_directory_defaults_departments_put"];
         post?: never;
         delete?: never;
         options?: never;
@@ -935,7 +1019,7 @@ export interface paths {
         head?: never;
         /**
          * Move Source Date
-         * @description Financing Gantt: only dates change, and only with enough power.
+         * @description Financing Gantt: only dates change, and only with schedule.drag.
          */
         patch: operations["move_source_date_api_v1_cost__project_uuid___studio_id__sources__source_id__dates__date_id__patch"];
         trace?: never;
@@ -1028,6 +1112,80 @@ export interface paths {
         head?: never;
         /** Move Item */
         patch: operations["move_item_api_v1_cost__project_uuid___studio_id__items__item_id__move_patch"];
+        trace?: never;
+    };
+    "/api/v1/cost/{project_uuid}/{studio_id}/items/{item_id}/entities": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Bind Entity
+         * @description Bind an entity to a cost and, optionally, change the cost's price.
+         */
+        post: operations["bind_entity_api_v1_cost__project_uuid___studio_id__items__item_id__entities_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/cost/{project_uuid}/{studio_id}/items/{item_id}/entities/{entity_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Unbind Entity */
+        delete: operations["unbind_entity_api_v1_cost__project_uuid___studio_id__items__item_id__entities__entity_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/cost/entity/{project_uuid}/{entity_id}/costs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Entity Costs
+         * @description Per studio the caller may budget in this project: the costs bound to the entity.
+         */
+        get: operations["entity_costs_api_v1_cost_entity__project_uuid___entity_id__costs_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/cost/{project_uuid}/{studio_id}/projection": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Put Projection */
+        put: operations["put_projection_api_v1_cost__project_uuid___studio_id__projection_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/v1/cost/{project_uuid}/{studio_id}/items/{item_id}/attachments": {
@@ -1345,6 +1503,26 @@ export interface paths {
         get: operations["link_comments_api_v1_share_links__link_id__comments_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/share/comments/{comment_id}/imported": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Mark Imported
+         * @description Remember that a guest comment was copied into its task's comments (by the link owner).
+         */
+        post: operations["mark_imported_api_v1_share_comments__comment_id__imported_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1753,25 +1931,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/projects/{project_uuid}/companies": {
+    "/api/v1/projects/{project_uuid}/studios": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        /** List Companies */
-        get: operations["list_companies_api_v1_projects__project_uuid__companies_get"];
+        /** List Studios */
+        get: operations["list_studios_api_v1_projects__project_uuid__studios_get"];
         put?: never;
-        /** Create Company */
-        post: operations["create_company_api_v1_projects__project_uuid__companies_post"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/api/v1/projects/{project_uuid}/companies/{company_id}": {
+    "/api/v1/projects/{project_uuid}/studios/{studio_id}": {
         parameters: {
             query?: never;
             header?: never;
@@ -1779,39 +1956,23 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        put?: never;
-        post?: never;
-        /** Delete Company */
-        delete: operations["delete_company_api_v1_projects__project_uuid__companies__company_id__delete"];
-        options?: never;
-        head?: never;
-        /** Update Company */
-        patch: operations["update_company_api_v1_projects__project_uuid__companies__company_id__patch"];
-        trace?: never;
-    };
-    "/api/v1/projects/{project_uuid}/companies/{company_id}/logo": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Get Company Logo */
-        get: operations["get_company_logo_api_v1_projects__project_uuid__companies__company_id__logo_get"];
-        put?: never;
         /**
-         * Upload Company Logo
-         * @description Upload a logo/avatar for a studio, client or group (any image, stored as a PNG).
+         * Link Studio
+         * @description Link an existing global studio to this project (creating one is global only).
          */
-        post: operations["upload_company_logo_api_v1_projects__project_uuid__companies__company_id__logo_post"];
-        /** Delete Company Logo */
-        delete: operations["delete_company_logo_api_v1_projects__project_uuid__companies__company_id__logo_delete"];
+        put: operations["link_studio_api_v1_projects__project_uuid__studios__studio_id__put"];
+        post?: never;
+        /**
+         * Unlink Studio
+         * @description Unlink a studio: the project forgets its departments, members, comments and shares.
+         */
+        delete: operations["unlink_studio_api_v1_projects__project_uuid__studios__studio_id__delete"];
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/api/v1/projects/{project_uuid}/companies/{company_id}/departments": {
+    "/api/v1/projects/{project_uuid}/studios/{studio_id}/departments": {
         parameters: {
             query?: never;
             header?: never;
@@ -1819,8 +1980,8 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** Put Company Departments */
-        put: operations["put_company_departments_api_v1_projects__project_uuid__companies__company_id__departments_put"];
+        /** Put Studio Departments */
+        put: operations["put_studio_departments_api_v1_projects__project_uuid__studios__studio_id__departments_put"];
         post?: never;
         delete?: never;
         options?: never;
@@ -1835,33 +1996,19 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List Roles */
+        /**
+         * List Roles
+         * @description This project's permission matrix: built-in roles first, then the custom ones.
+         *
+         *     Roles are created, renamed and deleted globally (/directory/roles, Admin only).
+         */
         get: operations["list_roles_api_v1_projects__project_uuid__roles_get"];
         put?: never;
-        /** Create Role */
-        post: operations["create_role_api_v1_projects__project_uuid__roles_post"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
-        trace?: never;
-    };
-    "/api/v1/projects/{project_uuid}/roles/{role_id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post?: never;
-        /** Delete Role */
-        delete: operations["delete_role_api_v1_projects__project_uuid__roles__role_id__delete"];
-        options?: never;
-        head?: never;
-        /** Update Role */
-        patch: operations["update_role_api_v1_projects__project_uuid__roles__role_id__patch"];
         trace?: never;
     };
     "/api/v1/projects/{project_uuid}/roles/{role_id}/permissions": {
@@ -2523,6 +2670,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{project_uuid}/tasks/{task_id}/transition-impact": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Transition Impact Endpoint
+         * @description Which dependent tasks a move would affect, to warn before moving a task back.
+         */
+        get: operations["transition_impact_endpoint_api_v1_projects__project_uuid__tasks__task_id__transition_impact_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{project_uuid}/tasks/{task_id}/dependencies": {
         parameters: {
             query?: never;
@@ -3137,25 +3304,25 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/projects/{project_uuid}/companies/{company_id}/comments": {
+    "/api/v1/projects/{project_uuid}/studios/{studio_id}/comments": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        /** List Company Comments */
-        get: operations["list_company_comments_api_v1_projects__project_uuid__companies__company_id__comments_get"];
+        /** List Studio Comments */
+        get: operations["list_studio_comments_api_v1_projects__project_uuid__studios__studio_id__comments_get"];
         put?: never;
-        /** Add Company Comment */
-        post: operations["add_company_comment_api_v1_projects__project_uuid__companies__company_id__comments_post"];
+        /** Add Studio Comment */
+        post: operations["add_studio_comment_api_v1_projects__project_uuid__studios__studio_id__comments_post"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/api/v1/projects/{project_uuid}/companies/{company_id}/comments/{comment_id}": {
+    "/api/v1/projects/{project_uuid}/studios/{studio_id}/comments/{comment_id}": {
         parameters: {
             query?: never;
             header?: never;
@@ -3165,27 +3332,27 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        /** Delete Company Comment */
-        delete: operations["delete_company_comment_api_v1_projects__project_uuid__companies__company_id__comments__comment_id__delete"];
+        /** Delete Studio Comment */
+        delete: operations["delete_studio_comment_api_v1_projects__project_uuid__studios__studio_id__comments__comment_id__delete"];
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/api/v1/projects/{project_uuid}/companies/{company_id}/members": {
+    "/api/v1/projects/{project_uuid}/studios/{studio_id}/members": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        /** Get Company Members */
-        get: operations["get_company_members_api_v1_projects__project_uuid__companies__company_id__members_get"];
+        /** Get Studio Members */
+        get: operations["get_studio_members_api_v1_projects__project_uuid__studios__studio_id__members_get"];
         /**
-         * Put Company Members
-         * @description Replace the *linked* people of a studio/group (primary company is set on the user).
+         * Put Studio Members
+         * @description Replace the *linked* people of a studio/group (primary studio is set on the user).
          */
-        put: operations["put_company_members_api_v1_projects__project_uuid__companies__company_id__members_put"];
+        put: operations["put_studio_members_api_v1_projects__project_uuid__studios__studio_id__members_put"];
         post?: never;
         delete?: never;
         options?: never;
@@ -3193,15 +3360,15 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/projects/{project_uuid}/users/{user_id}/companies": {
+    "/api/v1/projects/{project_uuid}/users/{user_id}/studios": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        /** Get User Linked Companies */
-        get: operations["get_user_linked_companies_api_v1_projects__project_uuid__users__user_id__companies_get"];
+        /** Get User Linked Studios */
+        get: operations["get_user_linked_studios_api_v1_projects__project_uuid__users__user_id__studios_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -4114,6 +4281,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{project_uuid}/options/entities": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Entity Options */
+        get: operations["get_entity_options_api_v1_projects__project_uuid__options_entities_get"];
+        /** Put Entity Options */
+        put: operations["put_entity_options_api_v1_projects__project_uuid__options_entities_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -4148,8 +4333,6 @@ export interface components {
             password: string;
             /** Role */
             role: string;
-            /** Power */
-            power?: number | null;
             /** Studio Id */
             studio_id?: string | null;
             /**
@@ -4166,8 +4349,6 @@ export interface components {
             email?: string | null;
             /** Role */
             role?: string | null;
-            /** Power */
-            power?: number | null;
             /** Studio Id */
             studio_id?: string | null;
             /** Active */
@@ -4181,7 +4362,7 @@ export interface components {
              * Target Kind
              * @enum {string}
              */
-            target_kind: "department" | "company" | "user";
+            target_kind: "department" | "studio" | "user";
             /**
              * Target Id
              * Format: uuid
@@ -4214,7 +4395,7 @@ export interface components {
              * Target Kind
              * @enum {string}
              */
-            target_kind: "department" | "company" | "user";
+            target_kind: "department" | "studio" | "user";
             /**
              * Target Id
              * Format: uuid
@@ -4486,11 +4667,6 @@ export interface components {
              */
             account_id: string;
             /**
-             * Power
-             * @default 0
-             */
-            power: number;
-            /**
              * Is Super
              * @default false
              */
@@ -4525,8 +4701,8 @@ export interface components {
             role_name: string;
             /** Role Label */
             role_label: string;
-            /** Company Id */
-            company_id?: string | null;
+            /** Studio Id */
+            studio_id?: string | null;
             /** Avatar File */
             avatar_file?: string | null;
             /** Daily Capacity Hours */
@@ -4553,13 +4729,16 @@ export interface components {
             /** Args Template */
             args_template: string;
         };
-        /** BindingIn */
+        /**
+         * BindingIn
+         * @description "Linked to" is always an entity.
+         */
         BindingIn: {
             /**
              * Kind
-             * @enum {string}
+             * @constant
              */
-            kind: "entity" | "task" | "department" | "user";
+            kind: "entity";
             /** Id */
             id: string;
         };
@@ -4584,11 +4763,6 @@ export interface components {
             comment: string;
             /** Set Master */
             set_master?: boolean | null;
-        };
-        /** Body_upload_company_logo_api_v1_projects__project_uuid__companies__company_id__logo_post */
-        Body_upload_company_logo_api_v1_projects__project_uuid__companies__company_id__logo_post: {
-            /** File */
-            file: string;
         };
         /** Body_upload_cover_api_v1_directory_projects__project_uuid__cover_post */
         Body_upload_cover_api_v1_directory_projects__project_uuid__cover_post: {
@@ -4620,7 +4794,10 @@ export interface components {
             /** File */
             file: string;
         };
-        /** BootstrapInfoOut */
+        /**
+         * BootstrapInfoOut
+         * @description Public first-run state. Never lists projects: anyone can read it before signing in.
+         */
         BootstrapInfoOut: {
             /** Bootstrap Allowed */
             bootstrap_allowed: boolean;
@@ -4634,20 +4811,6 @@ export interface components {
         BudgetIn: {
             /** Total Budget */
             total_budget: number;
-        };
-        /** CalendarCompanyOut */
-        CalendarCompanyOut: {
-            /**
-             * Id
-             * Format: uuid
-             */
-            id: string;
-            /** Name */
-            name: string;
-            /** Kind */
-            kind: string;
-            /** Color */
-            color: string;
         };
         /** CalendarDepartmentOut */
         CalendarDepartmentOut: {
@@ -4671,8 +4834,8 @@ export interface components {
             tasks?: components["schemas"]["CalendarTaskOut"][];
             /** Departments */
             departments?: components["schemas"]["CalendarDepartmentOut"][];
-            /** Companies */
-            companies?: components["schemas"]["CalendarCompanyOut"][];
+            /** Studios */
+            studios?: components["schemas"]["CalendarStudioOut"][];
             /** Users */
             users?: components["schemas"]["CalendarUserOut"][];
             /** Schedules */
@@ -4702,6 +4865,20 @@ export interface components {
             exceptions?: {
                 [key: string]: number[][];
             };
+        };
+        /** CalendarStudioOut */
+        CalendarStudioOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+            /** Kind */
+            kind: string;
+            /** Color */
+            color: string;
         };
         /** CalendarTaskOut */
         CalendarTaskOut: {
@@ -4754,8 +4931,8 @@ export interface components {
             role_name: string;
             /** Role Label */
             role_label: string;
-            /** Company Id */
-            company_id?: string | null;
+            /** Studio Id */
+            studio_id?: string | null;
             /** Department Ids */
             department_ids?: string[];
         };
@@ -5152,130 +5329,8 @@ export interface components {
             time_sec?: number | null;
             /** Page */
             page?: number | null;
-        };
-        /** CompanyCommentIn */
-        CompanyCommentIn: {
-            /** Body */
-            body: string;
-        };
-        /** CompanyCommentOut */
-        CompanyCommentOut: {
-            /**
-             * Id
-             * Format: uuid
-             */
-            id: string;
-            /**
-             * Company Id
-             * Format: uuid
-             */
-            company_id: string;
-            /** Author Id */
-            author_id?: string | null;
-            /** Author Name */
-            author_name?: string | null;
-            /** Body */
-            body: string;
-            /**
-             * Created At
-             * Format: date-time
-             */
-            created_at: string;
-        };
-        /** CompanyCreateRequest */
-        CompanyCreateRequest: {
-            /** Name */
-            name: string;
-            /** Short Code */
-            short_code: string;
-            /**
-             * Kind
-             * @default internal
-             * @enum {string}
-             */
-            kind: "internal" | "external" | "client" | "group";
-            /**
-             * Color
-             * @default --series-1
-             */
-            color: string;
-            /**
-             * Notes
-             * @default
-             */
-            notes: string;
-            /** Department Ids */
-            department_ids?: string[];
-        };
-        /** CompanyDepartmentsPutRequest */
-        CompanyDepartmentsPutRequest: {
-            /** Department Ids */
-            department_ids?: string[];
-        };
-        /** CompanyMembersOut */
-        CompanyMembersOut: {
-            /**
-             * Company Id
-             * Format: uuid
-             */
-            company_id: string;
-            /** Primary User Ids */
-            primary_user_ids?: string[];
-            /** Linked User Ids */
-            linked_user_ids?: string[];
-        };
-        /** CompanyMembersPut */
-        CompanyMembersPut: {
-            /** User Ids */
-            user_ids?: string[];
-        };
-        /** CompanyOut */
-        CompanyOut: {
-            /**
-             * Id
-             * Format: uuid
-             */
-            id: string;
-            /** Name */
-            name: string;
-            /** Short Code */
-            short_code: string;
-            /**
-             * Kind
-             * @enum {string}
-             */
-            kind: "internal" | "external" | "client" | "group";
-            /** Color */
-            color: string;
-            /** Notes */
-            notes: string;
-            /** Department Ids */
-            department_ids?: string[];
-            /** Logo File */
-            logo_file?: string | null;
-            /**
-             * Created At
-             * Format: date-time
-             */
-            created_at: string;
-            /**
-             * Updated At
-             * Format: date-time
-             */
-            updated_at: string;
-        };
-        /** CompanyUpdateRequest */
-        CompanyUpdateRequest: {
-            /** Name */
-            name?: string | null;
-            /** Short Code */
-            short_code?: string | null;
-            /** Kind */
-            kind?: ("internal" | "external" | "client" | "group") | null;
-            /** Color */
-            color?: string | null;
-            /** Notes */
-            notes?: string | null;
+            /** Drawing */
+            drawing?: components["schemas"]["StrokeIn"][] | null;
         };
         /** ConfoCellChangeIn */
         ConfoCellChangeIn: {
@@ -5515,6 +5570,13 @@ export interface components {
                 [key: string]: unknown;
             };
         };
+        /** CustomRoleIn */
+        CustomRoleIn: {
+            /** Label */
+            label: string;
+            /** Name */
+            name?: string | null;
+        };
         /** DateIn */
         DateIn: {
             /** Id */
@@ -5617,8 +5679,6 @@ export interface components {
             default_priority: "normal" | "high" | "stopper";
             /** Default Bid Hours */
             default_bid_hours?: number | null;
-            /** Default Complexity */
-            default_complexity?: number | null;
         };
         /** DefaultTaskOut */
         DefaultTaskOut: {
@@ -5661,8 +5721,6 @@ export interface components {
             default_priority: "normal" | "high" | "stopper";
             /** Default Bid Hours */
             default_bid_hours?: number | null;
-            /** Default Complexity */
-            default_complexity?: number | null;
         };
         /** DefaultTaskUpdate */
         DefaultTaskUpdate: {
@@ -5680,8 +5738,6 @@ export interface components {
             default_priority?: ("normal" | "high" | "stopper") | null;
             /** Default Bid Hours */
             default_bid_hours?: number | null;
-            /** Default Complexity */
-            default_complexity?: number | null;
         };
         /** DepartmentCreate */
         DepartmentCreate: {
@@ -5914,7 +5970,10 @@ export interface components {
              */
             overwrite_conflicts: boolean;
         };
-        /** EnterIn */
+        /**
+         * EnterIn
+         * @description A guest must give a name before seeing or commenting: it signs comments and drawings.
+         */
         EnterIn: {
             /** Password */
             password: string;
@@ -5941,6 +6000,15 @@ export interface components {
              * @default []
              */
             rules: components["schemas"]["AccessRule"][];
+        };
+        /** EntityBindIn */
+        EntityBindIn: {
+            /** Entity Id */
+            entity_id: string;
+            /** Rev */
+            rev?: number | null;
+            /** Price */
+            price?: number | null;
         };
         /** EntityCreateRequest */
         EntityCreateRequest: {
@@ -6149,6 +6217,18 @@ export interface components {
             used_in_indirect?: components["schemas"]["IndirectEntityLinkOut"][];
             /** Link Types */
             link_types?: string[];
+        };
+        /**
+         * EntityOptions
+         * @description Entity types offered in New entity, and the departments each type starts with.
+         */
+        EntityOptions: {
+            /** Types */
+            types?: string[];
+            /** Presets */
+            presets?: {
+                [key: string]: string[];
+            };
         };
         /** EntityOut */
         EntityOut: {
@@ -6446,11 +6526,6 @@ export interface components {
              */
             remember: boolean;
         };
-        /** GlobalSettingsIn */
-        GlobalSettingsIn: {
-            /** Power Drag Dates */
-            power_drag_dates: number;
-        };
         /** HTTPValidationError */
         HTTPValidationError: {
             /** Detail */
@@ -6501,6 +6576,15 @@ export interface components {
             depth: number;
             /** Via Entity Names */
             via_entity_names?: string[];
+        };
+        /** InitialSetupRequest */
+        InitialSetupRequest: {
+            /** Username */
+            username: string;
+            /** Password */
+            password: string;
+            /** Display Name */
+            display_name?: string | null;
         };
         /**
          * InspectionDocument
@@ -6565,6 +6649,14 @@ export interface components {
              * @default true
              */
             exists_on_disk: boolean;
+        };
+        /** LanguageIn */
+        LanguageIn: {
+            /**
+             * Language
+             * @enum {string}
+             */
+            language: "en" | "es" | "ca" | "fr" | "de";
         };
         /** LaunchRequest */
         LaunchRequest: {
@@ -6680,6 +6772,39 @@ export interface components {
             /** Values */
             values: number[];
         };
+        /** MailRulesIn */
+        MailRulesIn: {
+            /**
+             * Welcome
+             * @default true
+             */
+            welcome: boolean;
+            /**
+             * Welcome Subject
+             * @default Welcome to ORGANUM
+             */
+            welcome_subject: string;
+            /**
+             * Welcome Message
+             * @default
+             */
+            welcome_message: string;
+            /**
+             * Notifications
+             * @default false
+             */
+            notifications: boolean;
+            /**
+             * Types
+             * @default []
+             */
+            types: string[];
+            /**
+             * Footer
+             * @default
+             */
+            footer: string;
+        };
         /** MemberIn */
         MemberIn: {
             /** Role Override */
@@ -6689,7 +6814,7 @@ export interface components {
              * @default {}
              */
             extra_permissions: {
-                [key: string]: "deny";
+                [key: string]: "deny" | "allow";
             };
         };
         /** MilestoneIn */
@@ -6712,7 +6837,7 @@ export interface components {
              * @default none
              * @enum {string}
              */
-            target_kind: "none" | "department" | "user" | "entity" | "task" | "company";
+            target_kind: "none" | "department" | "user" | "entity" | "task" | "studio";
             /** Target Id */
             target_id?: string | null;
             /**
@@ -6755,7 +6880,7 @@ export interface components {
              * Target Kind
              * @enum {string}
              */
-            target_kind: "none" | "department" | "user" | "entity" | "task" | "company";
+            target_kind: "none" | "department" | "user" | "entity" | "task" | "studio";
             /** Target Id */
             target_id?: string | null;
             /**
@@ -6786,7 +6911,7 @@ export interface components {
             /** Kind */
             kind?: ("deliver" | "milestone") | null;
             /** Target Kind */
-            target_kind?: ("none" | "department" | "user" | "entity" | "task" | "company") | null;
+            target_kind?: ("none" | "department" | "user" | "entity" | "task" | "studio") | null;
             /** Target Id */
             target_id?: string | null;
             /** Note */
@@ -7017,6 +7142,12 @@ export interface components {
              * @default true
              */
             styled_exports: boolean;
+            /**
+             * Gantt Color
+             * @default white
+             * @enum {string}
+             */
+            gantt_color: "white" | "rose" | "peach" | "butter" | "mint" | "sage" | "sky" | "periwinkle" | "lavender" | "sand";
         };
         /** ProjectSettingsPatchRequest */
         ProjectSettingsPatchRequest: {
@@ -7040,6 +7171,18 @@ export interface components {
             link_dependency_depth?: number | null;
             /** Styled Exports */
             styled_exports?: boolean | null;
+            /** Gantt Color */
+            gantt_color?: ("white" | "rose" | "peach" | "butter" | "mint" | "sage" | "sky" | "periwinkle" | "lavender" | "sand") | null;
+        };
+        /**
+         * ProjectionIn
+         * @description Expected spending per month; a month left out has no expectation.
+         */
+        ProjectionIn: {
+            /** Months */
+            months: {
+                [key: string]: number;
+            };
         };
         /** PublishScenefilesRequest */
         PublishScenefilesRequest: {
@@ -7114,7 +7257,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "department" | "entity";
+            kind: "task" | "department" | "entity";
             /** Target Id */
             target_id: string;
             /**
@@ -7187,18 +7330,6 @@ export interface components {
              */
             on_behalf: boolean;
         };
-        /** RoleCreateRequest */
-        RoleCreateRequest: {
-            /** Name */
-            name: string;
-            /** Label */
-            label: string;
-            /**
-             * Rank
-             * @default 30
-             */
-            rank: number;
-        };
         /** RoleOut */
         RoleOut: {
             /**
@@ -7210,8 +7341,6 @@ export interface components {
             name: string;
             /** Label */
             label: string;
-            /** Rank */
-            rank: number;
             /** Is System */
             is_system: boolean;
             /** Permissions */
@@ -7227,15 +7356,8 @@ export interface components {
         RolePermissionsPutRequest: {
             /** Permissions */
             permissions: {
-                [key: string]: "all" | "company" | "mine" | "shared" | "none";
+                [key: string]: "all" | "studio" | "mine" | "shared" | "none";
             };
-        };
-        /** RoleUpdateRequest */
-        RoleUpdateRequest: {
-            /** Label */
-            label?: string | null;
-            /** Rank */
-            rank?: number | null;
         };
         /** RuleApplyOut */
         RuleApplyOut: {
@@ -7629,6 +7751,12 @@ export interface components {
         SmtpTest: {
             /** To */
             to: string;
+            /**
+             * Kind
+             * @default test
+             * @enum {string}
+             */
+            kind: "test" | "welcome";
         };
         /** SourceIn */
         SourceIn: {
@@ -7683,15 +7811,135 @@ export interface components {
              */
             dates: components["schemas"]["DateIn"][];
         };
+        /**
+         * StrokeIn
+         * @description One stroke drawn on an item; same shape as the viewer's 2D annotation strokes.
+         */
+        StrokeIn: {
+            /** Id */
+            id: string;
+            /**
+             * Tool
+             * @default free
+             * @enum {string}
+             */
+            tool: "free" | "closed" | "rect" | "ellipse";
+            /** Color */
+            color: string;
+            /** Size */
+            size: number;
+            /**
+             * Unit
+             * @default image
+             * @constant
+             */
+            unit: "image";
+            /** Points */
+            points: [
+                number,
+                number
+            ][];
+        };
+        /** StudioCommentIn */
+        StudioCommentIn: {
+            /** Body */
+            body: string;
+        };
+        /** StudioCommentOut */
+        StudioCommentOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Studio Id
+             * Format: uuid
+             */
+            studio_id: string;
+            /** Author Id */
+            author_id?: string | null;
+            /** Author Name */
+            author_name?: string | null;
+            /** Body */
+            body: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+        };
+        /** StudioDepartmentsPutRequest */
+        StudioDepartmentsPutRequest: {
+            /** Department Ids */
+            department_ids?: string[];
+        };
         /** StudioIn */
         StudioIn: {
             /** Name */
             name: string;
             /**
+             * Kind
+             * @default internal
+             * @enum {string}
+             */
+            kind: "internal" | "external" | "client" | "group";
+            /**
              * Color
              * @default --series-1
              */
             color: string;
+        };
+        /** StudioMembersOut */
+        StudioMembersOut: {
+            /**
+             * Studio Id
+             * Format: uuid
+             */
+            studio_id: string;
+            /** Primary User Ids */
+            primary_user_ids?: string[];
+            /** Linked User Ids */
+            linked_user_ids?: string[];
+        };
+        /** StudioMembersPut */
+        StudioMembersPut: {
+            /** User Ids */
+            user_ids?: string[];
+        };
+        /**
+         * StudioOut
+         * @description A studio linked to this project (the global studio plus the project's departments).
+         */
+        StudioOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "internal" | "external" | "client" | "group";
+            /** Color */
+            color: string;
+            /** Department Ids */
+            department_ids?: string[];
+            /**
+             * Has Logo
+             * @default false
+             */
+            has_logo: boolean;
+            /** Logo Version */
+            logo_version?: string | null;
+            /**
+             * Share Pct
+             * @default 0
+             */
+            share_pct: number;
         };
         /** StudioShare */
         StudioShare: {
@@ -7955,8 +8203,6 @@ export interface components {
             needs_client_review?: boolean | null;
             /** Bid Hours */
             bid_hours?: number | null;
-            /** Complexity Rating */
-            complexity_rating?: number | null;
             /** Ideal Start Date */
             ideal_start_date?: string | null;
             /** Ideal Finish Date */
@@ -8117,8 +8363,8 @@ export interface components {
              * @default false
              */
             needs_client_review: boolean;
-            /** Complexity Rating */
-            complexity_rating?: number | null;
+            /** Color */
+            color?: ("white" | "rose" | "peach" | "butter" | "mint" | "sage" | "sky" | "periwinkle" | "lavender" | "sand") | null;
             /** Ideal Start Date */
             ideal_start_date?: string | null;
             /** Actual Start Date */
@@ -8166,8 +8412,8 @@ export interface components {
             my_capacities?: string[];
             /** Tags */
             tags?: string[];
-            /** Shared Company Ids */
-            shared_company_ids?: string[];
+            /** Shared Studio Ids */
+            shared_studio_ids?: string[];
             /**
              * Updated At
              * Format: date-time
@@ -8411,8 +8657,8 @@ export interface components {
              * @default false
              */
             needs_client_review: boolean;
-            /** Complexity Rating */
-            complexity_rating?: number | null;
+            /** Color */
+            color?: ("white" | "rose" | "peach" | "butter" | "mint" | "sage" | "sky" | "periwinkle" | "lavender" | "sand") | null;
             /** Ideal Start Date */
             ideal_start_date?: string | null;
             /** Actual Start Date */
@@ -8460,8 +8706,8 @@ export interface components {
             my_capacities?: string[];
             /** Tags */
             tags?: string[];
-            /** Shared Company Ids */
-            shared_company_ids?: string[];
+            /** Shared Studio Ids */
+            shared_studio_ids?: string[];
             /**
              * Updated At
              * Format: date-time
@@ -8536,8 +8782,8 @@ export interface components {
             assignments?: components["schemas"]["TaskAssignmentOut"][];
             /** My Capacities */
             my_capacities?: string[];
-            /** Shared Company Ids */
-            shared_company_ids?: string[];
+            /** Shared Studio Ids */
+            shared_studio_ids?: string[];
             product?: components["schemas"]["ProductOut"] | null;
         };
         /** TaskPatchRequest */
@@ -8560,10 +8806,10 @@ export interface components {
             needs_sup_review?: boolean | null;
             /** Needs Client Review */
             needs_client_review?: boolean | null;
-            /** Complexity Rating */
-            complexity_rating?: number | null;
             /** Bid Hours */
             bid_hours?: number | null;
+            /** Color */
+            color?: ("white" | "rose" | "peach" | "butter" | "mint" | "sage" | "sky" | "periwinkle" | "lavender" | "sand") | null;
             /** Ideal Start Date */
             ideal_start_date?: string | null;
             /** Ideal Finish Date */
@@ -8619,8 +8865,8 @@ export interface components {
         };
         /** TaskSharesPutRequest */
         TaskSharesPutRequest: {
-            /** Company Ids */
-            company_ids?: string[];
+            /** Studio Ids */
+            studio_ids?: string[];
             /** Version Ids */
             version_ids?: string[] | null;
             /** Comment */
@@ -8685,6 +8931,23 @@ export interface components {
              */
             created_at: string;
         };
+        /**
+         * TransitionImpactOut
+         * @description A task that depends on the one being moved and would lose its met dependency.
+         */
+        TransitionImpactOut: {
+            /** Task Id */
+            task_id?: string | null;
+            /** Task Code */
+            task_code: string;
+            /** Status */
+            status: string;
+            /**
+             * Effect
+             * @enum {string}
+             */
+            effect: "blocked" | "conflict";
+        };
         /** TransitionOptionOut */
         TransitionOptionOut: {
             /** To */
@@ -8736,8 +8999,8 @@ export interface components {
              * Format: uuid
              */
             role_id: string;
-            /** Company Id */
-            company_id?: string | null;
+            /** Studio Id */
+            studio_id?: string | null;
             /**
              * Daily Capacity Hours
              * @default 8
@@ -8783,10 +9046,10 @@ export interface components {
             role_name: string;
             /** Role Label */
             role_label: string;
-            /** Company Id */
-            company_id?: string | null;
-            /** Company Name */
-            company_name?: string | null;
+            /** Studio Id */
+            studio_id?: string | null;
+            /** Studio Name */
+            studio_name?: string | null;
             /** Avatar File */
             avatar_file?: string | null;
             /**
@@ -8844,8 +9107,8 @@ export interface components {
             email?: string | null;
             /** Role Id */
             role_id?: string | null;
-            /** Company Id */
-            company_id?: string | null;
+            /** Studio Id */
+            studio_id?: string | null;
             /** Daily Capacity Hours */
             daily_capacity_hours?: number | null;
             /** Timezone */
@@ -8868,8 +9131,8 @@ export interface components {
         };
         /** VersionSharesPutRequest */
         VersionSharesPutRequest: {
-            /** Company Ids */
-            company_ids?: string[];
+            /** Studio Ids */
+            studio_ids?: string[];
         };
         /** VersionStarIn */
         VersionStarIn: {
@@ -9040,6 +9303,11 @@ export interface components {
             /** Task Id */
             task_id?: string | null;
             /**
+             * Entities
+             * @default []
+             */
+            entities: string[];
+            /**
              * Eventualities
              * @default []
              */
@@ -9155,6 +9423,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["BootstrapInfoOut"];
+                };
+            };
+        };
+    };
+    create_initial_account_api_v1_auth_setup_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InitialSetupRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuthMeOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -10173,26 +10474,6 @@ export interface operations {
             };
         };
     };
-    import_studios_api_v1_directory_studios_import_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-        };
-    };
     list_accounts_api_v1_directory_accounts_get: {
         parameters: {
             query?: never;
@@ -10234,6 +10515,64 @@ export interface operations {
                 content: {
                     "application/json": unknown;
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    send_welcome_api_v1_directory_accounts__account_id__welcome_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                account_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_account_api_v1_directory_accounts__account_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                account_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {
@@ -10567,39 +10906,6 @@ export interface operations {
             };
         };
     };
-    put_global_settings_api_v1_directory_settings_put: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["GlobalSettingsIn"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
     put_smtp_api_v1_directory_settings_smtp_put: {
         parameters: {
             query?: never;
@@ -10664,6 +10970,211 @@ export interface operations {
             };
         };
     };
+    put_mail_rules_api_v1_directory_settings_mail_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MailRulesIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_language_api_v1_directory_me_language_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+        };
+    };
+    put_language_api_v1_directory_me_language_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LanguageIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_roles_global_api_v1_directory_roles_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown[];
+                };
+            };
+        };
+    };
+    create_custom_role_api_v1_directory_roles_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CustomRoleIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_custom_role_api_v1_directory_roles__name__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    rename_custom_role_api_v1_directory_roles__name__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CustomRoleIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_capabilities_api_v1_directory_capabilities_get: {
         parameters: {
             query?: never;
@@ -10704,59 +11215,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    get_default_departments_api_v1_directory_defaults_departments_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": string[];
-                };
-            };
-        };
-    };
-    put_default_departments_api_v1_directory_defaults_departments_put: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": string[];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": string[];
                 };
             };
             /** @description Validation Error */
@@ -11081,7 +11539,7 @@ export interface operations {
     list_items_api_v1_cost__project_uuid___studio_id__items_get: {
         parameters: {
             query?: {
-                all_companies?: boolean;
+                all_studios?: boolean;
             };
             header?: never;
             path: {
@@ -11311,6 +11769,141 @@ export interface operations {
                 content: {
                     "application/json": unknown;
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    bind_entity_api_v1_cost__project_uuid___studio_id__items__item_id__entities_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_uuid: string;
+                studio_id: string;
+                item_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EntityBindIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    unbind_entity_api_v1_cost__project_uuid___studio_id__items__item_id__entities__entity_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_uuid: string;
+                studio_id: string;
+                item_id: string;
+                entity_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    entity_costs_api_v1_cost_entity__project_uuid___entity_id__costs_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_uuid: string;
+                entity_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown[];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    put_projection_api_v1_cost__project_uuid___studio_id__projection_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_uuid: string;
+                studio_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProjectionIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {
@@ -12003,6 +12596,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown[];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    mark_imported_api_v1_share_comments__comment_id__imported_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                comment_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
                 };
             };
             /** @description Validation Error */
@@ -12908,7 +13532,7 @@ export interface operations {
             };
         };
     };
-    list_companies_api_v1_projects__project_uuid__companies_get: {
+    list_studios_api_v1_projects__project_uuid__studios_get: {
         parameters: {
             query?: never;
             header?: never;
@@ -12925,7 +13549,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["CompanyOut"][];
+                    "application/json": components["schemas"]["StudioOut"][];
                 };
             };
             /** @description Validation Error */
@@ -12939,28 +13563,25 @@ export interface operations {
             };
         };
     };
-    create_company_api_v1_projects__project_uuid__companies_post: {
+    link_studio_api_v1_projects__project_uuid__studios__studio_id__put: {
         parameters: {
             query?: never;
             header?: never;
             path: {
+                studio_id: string;
                 project_uuid: string;
             };
             cookie?: never;
         };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["CompanyCreateRequest"];
-            };
-        };
+        requestBody?: never;
         responses: {
             /** @description Successful Response */
-            201: {
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["CompanyOut"];
+                    "application/json": components["schemas"]["StudioOut"][];
                 };
             };
             /** @description Validation Error */
@@ -12974,12 +13595,12 @@ export interface operations {
             };
         };
     };
-    delete_company_api_v1_projects__project_uuid__companies__company_id__delete: {
+    unlink_studio_api_v1_projects__project_uuid__studios__studio_id__delete: {
         parameters: {
             query?: never;
             header?: never;
             path: {
-                company_id: string;
+                studio_id: string;
                 project_uuid: string;
             };
             cookie?: never;
@@ -13004,19 +13625,19 @@ export interface operations {
             };
         };
     };
-    update_company_api_v1_projects__project_uuid__companies__company_id__patch: {
+    put_studio_departments_api_v1_projects__project_uuid__studios__studio_id__departments_put: {
         parameters: {
             query?: never;
             header?: never;
             path: {
-                company_id: string;
+                studio_id: string;
                 project_uuid: string;
             };
             cookie?: never;
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["CompanyUpdateRequest"];
+                "application/json": components["schemas"]["StudioDepartmentsPutRequest"];
             };
         };
         responses: {
@@ -13026,143 +13647,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["CompanyOut"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    get_company_logo_api_v1_projects__project_uuid__companies__company_id__logo_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                company_id: string;
-                project_uuid: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    upload_company_logo_api_v1_projects__project_uuid__companies__company_id__logo_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                company_id: string;
-                project_uuid: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "multipart/form-data": components["schemas"]["Body_upload_company_logo_api_v1_projects__project_uuid__companies__company_id__logo_post"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["CompanyOut"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    delete_company_logo_api_v1_projects__project_uuid__companies__company_id__logo_delete: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                company_id: string;
-                project_uuid: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["CompanyOut"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    put_company_departments_api_v1_projects__project_uuid__companies__company_id__departments_put: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                company_id: string;
-                project_uuid: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["CompanyDepartmentsPutRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["CompanyOut"];
+                    "application/json": components["schemas"]["StudioOut"];
                 };
             };
             /** @description Validation Error */
@@ -13194,107 +13679,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RoleOut"][];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    create_role_api_v1_projects__project_uuid__roles_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                project_uuid: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["RoleCreateRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["RoleOut"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    delete_role_api_v1_projects__project_uuid__roles__role_id__delete: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                role_id: string;
-                project_uuid: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    update_role_api_v1_projects__project_uuid__roles__role_id__patch: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                role_id: string;
-                project_uuid: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["RoleUpdateRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["RoleOut"];
                 };
             };
             /** @description Validation Error */
@@ -14684,7 +15068,7 @@ export interface operations {
                 entity_id?: string | null;
                 entity_path_prefix?: string | null;
                 tag?: string | null;
-                company_id?: string | null;
+                studio_id?: string | null;
                 user_id?: string | null;
                 role_name?: string | null;
                 my_capacity?: ("artist" | "lead" | "supervisor") | null;
@@ -14838,7 +15222,7 @@ export interface operations {
                 date_from?: string | null;
                 date_to?: string | null;
                 department_id?: string | null;
-                company_id?: string | null;
+                studio_id?: string | null;
             };
             header?: never;
             path: {
@@ -15051,6 +15435,40 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TaskDetailOut"] | components["schemas"]["ClientTaskDetailOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    transition_impact_endpoint_api_v1_projects__project_uuid__tasks__task_id__transition_impact_get: {
+        parameters: {
+            query: {
+                to: string;
+            };
+            header?: never;
+            path: {
+                task_id: string;
+                project_uuid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TransitionImpactOut"][];
                 };
             };
             /** @description Validation Error */
@@ -16582,12 +17000,12 @@ export interface operations {
             };
         };
     };
-    list_company_comments_api_v1_projects__project_uuid__companies__company_id__comments_get: {
+    list_studio_comments_api_v1_projects__project_uuid__studios__studio_id__comments_get: {
         parameters: {
             query?: never;
             header?: never;
             path: {
-                company_id: string;
+                studio_id: string;
                 project_uuid: string;
             };
             cookie?: never;
@@ -16600,7 +17018,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["CompanyCommentOut"][];
+                    "application/json": components["schemas"]["StudioCommentOut"][];
                 };
             };
             /** @description Validation Error */
@@ -16614,19 +17032,19 @@ export interface operations {
             };
         };
     };
-    add_company_comment_api_v1_projects__project_uuid__companies__company_id__comments_post: {
+    add_studio_comment_api_v1_projects__project_uuid__studios__studio_id__comments_post: {
         parameters: {
             query?: never;
             header?: never;
             path: {
-                company_id: string;
+                studio_id: string;
                 project_uuid: string;
             };
             cookie?: never;
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["CompanyCommentIn"];
+                "application/json": components["schemas"]["StudioCommentIn"];
             };
         };
         responses: {
@@ -16636,7 +17054,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["CompanyCommentOut"];
+                    "application/json": components["schemas"]["StudioCommentOut"];
                 };
             };
             /** @description Validation Error */
@@ -16650,12 +17068,12 @@ export interface operations {
             };
         };
     };
-    delete_company_comment_api_v1_projects__project_uuid__companies__company_id__comments__comment_id__delete: {
+    delete_studio_comment_api_v1_projects__project_uuid__studios__studio_id__comments__comment_id__delete: {
         parameters: {
             query?: never;
             header?: never;
             path: {
-                company_id: string;
+                studio_id: string;
                 comment_id: string;
                 project_uuid: string;
             };
@@ -16681,12 +17099,12 @@ export interface operations {
             };
         };
     };
-    get_company_members_api_v1_projects__project_uuid__companies__company_id__members_get: {
+    get_studio_members_api_v1_projects__project_uuid__studios__studio_id__members_get: {
         parameters: {
             query?: never;
             header?: never;
             path: {
-                company_id: string;
+                studio_id: string;
                 project_uuid: string;
             };
             cookie?: never;
@@ -16699,7 +17117,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["CompanyMembersOut"];
+                    "application/json": components["schemas"]["StudioMembersOut"];
                 };
             };
             /** @description Validation Error */
@@ -16713,19 +17131,19 @@ export interface operations {
             };
         };
     };
-    put_company_members_api_v1_projects__project_uuid__companies__company_id__members_put: {
+    put_studio_members_api_v1_projects__project_uuid__studios__studio_id__members_put: {
         parameters: {
             query?: never;
             header?: never;
             path: {
-                company_id: string;
+                studio_id: string;
                 project_uuid: string;
             };
             cookie?: never;
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["CompanyMembersPut"];
+                "application/json": components["schemas"]["StudioMembersPut"];
             };
         };
         responses: {
@@ -16735,7 +17153,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["CompanyMembersOut"];
+                    "application/json": components["schemas"]["StudioMembersOut"];
                 };
             };
             /** @description Validation Error */
@@ -16749,7 +17167,7 @@ export interface operations {
             };
         };
     };
-    get_user_linked_companies_api_v1_projects__project_uuid__users__user_id__companies_get: {
+    get_user_linked_studios_api_v1_projects__project_uuid__users__user_id__studios_get: {
         parameters: {
             query?: never;
             header?: never;
@@ -18728,6 +19146,72 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AnnotationOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_entity_options_api_v1_projects__project_uuid__options_entities_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_uuid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EntityOptions"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    put_entity_options_api_v1_projects__project_uuid__options_entities_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_uuid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EntityOptions"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EntityOptions"];
                 };
             };
             /** @description Validation Error */

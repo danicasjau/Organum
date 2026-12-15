@@ -30,15 +30,14 @@ from app.services.identity_service import (
     capabilities_for,
     ensure_local_user,
     get_member,
-    get_setting,
     is_super,
     member_capabilities,
 )
 from app.services.launcher_service import is_loopback_client
-from app.services.permission_floors import apply_floors, load_floors
 from app.services.permissions import (
     WRITE_PERMISSION_KEYS,
     AuthContext,
+    apply_overrides,
     load_user_permissions_bundle,
 )
 from app.services.resolver import EDIT, HIDDEN
@@ -151,18 +150,17 @@ async def build_auth_context(
         meta = (
             await db.execute(select(ProjectMeta).where(ProjectMeta.uuid == project_uuid))
         ).scalar_one_or_none()
-        role, perms, caps, comp_depts, user_depts, my_caps = await load_user_permissions_bundle(
+        role, perms, caps, studio_depts, user_depts, my_caps = await load_user_permissions_bundle(
             db, user
         )
-        if not is_super(account.role):
-            apply_floors(
-                perms,
-                caps,
-                power=account.power,
-                floors=await load_floors(app_db, project_uuid),
-                overrides=dict(member.extra_permissions or {}) if member else {},
-            )
         capabilities = await member_capabilities(app_db, account, member)
+        # The person's own overrides in this project beat the role, for Admins too.
+        denied = apply_overrides(
+            perms,
+            caps,
+            capabilities,
+            dict(member.extra_permissions or {}) if member else {},
+        )
         levels, hidden_folders = await load_entity_levels(
             db, app_db, project_uuid, account, role.name, capabilities
         )
@@ -174,14 +172,14 @@ async def build_auth_context(
             session=sess,
             permissions=perms,
             capacity_permissions=caps,
-            user_company_dept_ids=comp_depts,
+            user_studio_dept_ids=studio_depts,
             user_dept_ids=user_depts,
             my_task_capacities=my_caps,
             account=account,
             capabilities=capabilities,
             entity_levels=levels,
             hidden_folders=hidden_folders,
-            drag_power_min=int(await get_setting(app_db, "power.drag_dates") or 0),
+            denied=denied,
         )
 
 

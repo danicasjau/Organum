@@ -207,13 +207,13 @@ test('gantt: draft edits, collision push, selection, milestones, versions', asyn
   const draftBar = gantt.locator('[data-ui="draft-bar-gantt"]');
   await expect(draftBar).toContainText('No draft changes');
 
-  // Selection: A solid yellow, chain B and C linked (dashed); D untouched; status colours kept.
+  // Selection: A solid yellow, chain B and C linked (dashed); D untouched; project colour kept.
   await bar(a).click();
   await expect(bar(a)).toHaveAttribute('data-selected', 'true');
   await expect(bar(b)).toHaveAttribute('data-linked', 'true');
   await expect(bar(c)).toHaveAttribute('data-linked', 'true');
   await expect(bar(d)).not.toHaveAttribute('data-linked', 'true');
-  for (const id of ids) await expect(bar(id)).toHaveClass(/org-gantt__bar--rdy/);
+  for (const id of ids) await expect(bar(id)).toHaveAttribute('data-pastel', 'white');
   await expect(gantt.locator('.is-dimmed')).toHaveCount(0);
   await page.screenshot({ path: path.join(SCREENSHOTS_DIR, 'cr04-gantt-selection-dark.png') });
   await page.keyboard.press('Escape');

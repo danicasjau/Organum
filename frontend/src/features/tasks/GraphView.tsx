@@ -17,7 +17,6 @@ import {
   SearchField,
   Select,
   Spinner,
-  StatusChip,
   Text,
   useToast,
 } from '../../components/ui';
@@ -38,6 +37,7 @@ import { useTasksStore, type GraphMode, type GraphScope } from './tasksStore';
 import './GraphView.css';
 import { DepartmentTag } from '../departments/DepartmentTag';
 import { TaskUnreadDot } from '../reviews/TaskUnreadDot';
+import { StatusMenu } from './statusChange';
 
 const NODE_W = 160;
 const NODE_H = 54;
@@ -963,7 +963,7 @@ function TaskGraphCard({
       <div className="org-graph__node-hdr">
         <DepartmentTag name={node.department_name} className="org-graph__dept-tag" />
         <TaskUnreadDot taskId={node.id} />
-        <StatusChip status={node.status} compact />
+        <StatusMenu task={node} />
       </div>
       <div className="org-graph__node-body">
         <span className="org-graph__node-title">{node.task_code}</span>

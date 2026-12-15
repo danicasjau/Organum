@@ -28,6 +28,7 @@ from tests.conftest import (
     attach_csrf_hook,
     create_first_admin,
     login_client,
+    post_studio,
     strong_password,
 )
 
@@ -114,8 +115,9 @@ async def test_rules_engine_ordering_manual_protection_links_and_triggers(tmp_pa
     try:
         # Create producer & two artists
         comp = (
-            await admin.post(
-                f"/api/v1/projects/{proj_uuid}/companies",
+            await post_studio(
+                admin,
+                f"/api/v1/projects/{proj_uuid}/studios",
                 json={"name": "Main", "short_code": "MAIN", "kind": "internal"},
             )
         ).json()
@@ -127,7 +129,7 @@ async def test_rules_engine_ordering_manual_protection_links_and_triggers(tmp_pa
                     "full_name": "Producer One",
                     "password": USER_PW,
                     "role_id": roles["producer"],
-                    "company_id": comp["id"],
+                    "studio_id": comp["id"],
                     "must_change_password": False,
                 },
             )
@@ -141,7 +143,7 @@ async def test_rules_engine_ordering_manual_protection_links_and_triggers(tmp_pa
                     "full_name": "Light A",
                     "password": USER_PW,
                     "role_id": roles["artist"],
-                    "company_id": comp["id"],
+                    "studio_id": comp["id"],
                     "must_change_password": False,
                 },
             )
@@ -154,7 +156,7 @@ async def test_rules_engine_ordering_manual_protection_links_and_triggers(tmp_pa
                     "full_name": "Light B",
                     "password": USER_PW,
                     "role_id": roles["artist"],
-                    "company_id": comp["id"],
+                    "studio_id": comp["id"],
                     "must_change_password": False,
                 },
             )

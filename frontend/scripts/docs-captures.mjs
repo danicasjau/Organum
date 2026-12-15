@@ -104,7 +104,7 @@ const CAPTURES = {
     await page.goto(`${BASE}/settings?section=accounts`);
     await page.locator('.org-xlist__row', { hasText: 'Artist' }).first().click();
   },
-  'settings-companies': at('/settings?section=companies'),
+  'settings-studios': at('/settings?section=linked_studios'),
   'settings-departments': at('/settings?section=departments'),
   'settings-general': at('/settings?section=general'),
   'settings-gui': at('/settings?section=appearance'),

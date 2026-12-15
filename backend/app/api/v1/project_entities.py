@@ -240,7 +240,7 @@ def _task_out(
         acted_as=acted_as,
         assignments=(assignments_by_task or {}).get(t.id, []),
         my_capacities=(my_caps_by_task or {}).get(t.id, []),
-        shared_company_ids=(shares_by_task or {}).get(t.id, []),
+        shared_studio_ids=(shares_by_task or {}).get(t.id, []),
         product=_product_out(t, user_names=user_names),
     )
 
@@ -366,7 +366,7 @@ async def _load_task_metadata_maps(
     shares_by_task: dict[UUID, list[UUID]] = {}
     share_rows = (await db.execute(select(TaskShare))).scalars().all()
     for ts in share_rows:
-        shares_by_task.setdefault(ts.task_id, []).append(ts.company_id)
+        shares_by_task.setdefault(ts.task_id, []).append(ts.studio_id)
 
     return assignments_by_task, auth.my_task_capacities, shares_by_task, user_names
 
@@ -422,7 +422,7 @@ async def list_entities(
     # Dedicated client-only allowlist serializer (§15)
     if auth.role.name == "client":
         vis_tasks = await visible_task_ids(db, auth, "task.view")
-        shared_vers = await client_shared_version_ids(db, auth.user.company_id)
+        shared_vers = await client_shared_version_ids(db, auth.user.studio_id)
         q_low = q.strip().lower()
         client_entities: list[ClientEntityOut] = []
         for ent in entities:
@@ -782,7 +782,7 @@ async def get_entity_thumbnail_image(
 ) -> Response:
     ent = await _load_entity_full(db, entity_id)
     if auth.role.name == "client":
-        shared_vers = await client_shared_version_ids(db, auth.user.company_id)
+        shared_vers = await client_shared_version_ids(db, auth.user.studio_id)
         file_id = _client_resolve_thumb(ent, shared_vers)
     else:
         file_id = resolve_entity_thumbnail_file_id(ent)

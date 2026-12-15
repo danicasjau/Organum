@@ -22,6 +22,12 @@ const proxy = { '/api': toApi, '/healthz': toApi };
 
 export default defineConfig({
   plugins: [react()],
-  server: { port: 5173, proxy },
+  server: {
+    port: 5173,
+    proxy,
+    // Test data and reports are written by the browser tests: watching them keeps Windows
+    // handles open, so a folder the tests move or delete stays locked ("delete pending").
+    watch: { ignored: ['**/.e2e-root/**', '**/test-results/**', '**/playwright-report/**'] },
+  },
   preview: { port: 4173, proxy },
 });

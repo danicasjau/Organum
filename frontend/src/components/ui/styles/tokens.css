@@ -498,6 +498,36 @@
     --shadow-modal: var(--elev-4);
   }
 
+  /* ---- Gantt pastels (theme-independent): a project/task colour and its stronger shade ---- */
+  :root {
+    --pastel-white: #ffffff;
+    --pastel-white-strong: #c4c4c4;
+    --pastel-rose: #f6c6cf;
+    --pastel-rose-strong: #e2869a;
+    --pastel-peach: #f9d5b8;
+    --pastel-peach-strong: #ea9a5e;
+    --pastel-butter: #f6ebb0;
+    --pastel-butter-strong: #dcc24a;
+    --pastel-mint: #c4ecd6;
+    --pastel-mint-strong: #62c08e;
+    --pastel-sage: #d4e2c4;
+    --pastel-sage-strong: #8cab6f;
+    --pastel-sky: #c4e2f5;
+    --pastel-sky-strong: #62a9da;
+    --pastel-periwinkle: #cdd3f5;
+    --pastel-periwinkle-strong: #7c8ade;
+    --pastel-lavender: #dccdf2;
+    --pastel-lavender-strong: #a07fd8;
+    --pastel-sand: #e8dcc8;
+    --pastel-sand-strong: #b89c72;
+    --pastel-ink: #262626;
+    --gantt-done-bg: #e3e3e3;
+    --gantt-done-fg: #8c8c8c;
+    --gantt-removed-bg: #e6e6e6;
+    --gantt-removed-stripe: #8a8a8a;
+    --gantt-alert-w: 2px;
+  }
+
   /* ---- 4. Geometry, type, motion (theme-independent) -------------------- */
   :root {
     /* Spacing (4px grid). Legacy steps keep their names. */

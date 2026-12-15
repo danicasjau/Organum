@@ -74,7 +74,7 @@
           "auth"
         ],
         "summary": "Auth Bootstrap Info",
-        "description": "Return whether initial unauthenticated project creation is permitted.\n\nProject names are not listed: they would be visible to anyone before signing in.",
+        "description": "``setup_required`` while no administrator exists; ``bootstrap_allowed`` while no project.",
         "operationId": "auth_bootstrap_info_api_v1_auth_bootstrap_get",
         "responses": {
           "200": {
@@ -96,7 +96,7 @@
           "auth"
         ],
         "summary": "Create Initial Account",
-        "description": "Create the first administrator only while the installation has no projects or accounts.",
+        "description": "Create the first administrator, with the password the user typed, and sign them in.\n\nOnly possible once: while the installation has no account and no project.",
         "operationId": "create_initial_account_api_v1_auth_setup_post",
         "requestBody": {
           "content": {
@@ -109,8 +109,15 @@
           "required": true
         },
         "responses": {
-          "204": {
-            "description": "Successful Response"
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthMeOut"
+                }
+              }
+            }
           },
           "422": {
             "description": "Validation Error",
@@ -1010,6 +1017,7 @@
           "directory"
         ],
         "summary": "Put Project Studios",
+        "description": "Cost Control shares (Admin and Executive Producer). A listed studio that is not linked yet\nis linked; a linked studio left out keeps its link with a 0% share. Unlinking is done only\nfrom inside the project (DELETE /projects/{p}/studios/{id}), never as a side effect here.",
         "operationId": "put_project_studios_api_v1_directory_projects__project_uuid__studios_put",
         "parameters": [
           {
@@ -1436,28 +1444,6 @@
         }
       }
     },
-    "/api/v1/directory/studios/import": {
-      "post": {
-        "tags": [
-          "directory"
-        ],
-        "summary": "Import Studios",
-        "description": "Create studios from the internal companies already defined inside projects.",
-        "operationId": "import_studios_api_v1_directory_studios_import_post",
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "title": "Response Import Studios Api V1 Directory Studios Import Post"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/api/v1/directory/accounts": {
       "get": {
         "tags": [
@@ -1520,7 +1506,79 @@
         }
       }
     },
+    "/api/v1/directory/accounts/{account_id}/welcome": {
+      "post": {
+        "tags": [
+          "directory"
+        ],
+        "summary": "Send Welcome",
+        "description": "Send the welcome email again (for example after fixing the address).",
+        "operationId": "send_welcome_api_v1_directory_accounts__account_id__welcome_post",
+        "parameters": [
+          {
+            "name": "account_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Account Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/directory/accounts/{account_id}": {
+      "delete": {
+        "tags": [
+          "directory"
+        ],
+        "summary": "Delete Account",
+        "description": "Admin only. Work in the projects (tasks, versions, comments) keeps the username.",
+        "operationId": "delete_account_api_v1_directory_accounts__account_id__delete",
+        "parameters": [
+          {
+            "name": "account_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Account Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
       "patch": {
         "tags": [
           "directory"
@@ -1993,45 +2051,6 @@
             }
           }
         }
-      },
-      "put": {
-        "tags": [
-          "directory"
-        ],
-        "summary": "Put Global Settings",
-        "operationId": "put_global_settings_api_v1_directory_settings_put",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/GlobalSettingsIn"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "title": "Response Put Global Settings Api V1 Directory Settings Put"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
       }
     },
     "/api/v1/directory/settings/smtp": {
@@ -2109,6 +2128,263 @@
         }
       }
     },
+    "/api/v1/directory/settings/mail": {
+      "put": {
+        "tags": [
+          "directory"
+        ],
+        "summary": "Put Mail Rules",
+        "operationId": "put_mail_rules_api_v1_directory_settings_mail_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MailRulesIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Put Mail Rules Api V1 Directory Settings Mail Put"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/directory/me/language": {
+      "get": {
+        "tags": [
+          "directory"
+        ],
+        "summary": "Get Language",
+        "operationId": "get_language_api_v1_directory_me_language_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Get Language Api V1 Directory Me Language Get"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "directory"
+        ],
+        "summary": "Put Language",
+        "operationId": "put_language_api_v1_directory_me_language_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LanguageIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Put Language Api V1 Directory Me Language Put"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/directory/roles": {
+      "get": {
+        "tags": [
+          "directory"
+        ],
+        "summary": "List Roles Global",
+        "description": "Every role a person can hold. Each project sets what a role may do there.",
+        "operationId": "list_roles_global_api_v1_directory_roles_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {},
+                  "type": "array",
+                  "title": "Response List Roles Global Api V1 Directory Roles Get"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "directory"
+        ],
+        "summary": "Create Custom Role",
+        "operationId": "create_custom_role_api_v1_directory_roles_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CustomRoleIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Create Custom Role Api V1 Directory Roles Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/directory/roles/{name}": {
+      "patch": {
+        "tags": [
+          "directory"
+        ],
+        "summary": "Rename Custom Role",
+        "operationId": "rename_custom_role_api_v1_directory_roles__name__patch",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Name"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CustomRoleIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Rename Custom Role Api V1 Directory Roles  Name  Patch"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "directory"
+        ],
+        "summary": "Delete Custom Role",
+        "description": "Built-in roles stay. A custom role is deleted only when nobody holds it.",
+        "operationId": "delete_custom_role_api_v1_directory_roles__name__delete",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Name"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Delete Custom Role Api V1 Directory Roles  Name  Delete"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/directory/capabilities": {
       "get": {
         "tags": [
@@ -2152,79 +2428,6 @@
               "application/json": {
                 "schema": {
                   "title": "Response Put Capability Api V1 Directory Capabilities Put"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/directory/defaults/departments": {
-      "get": {
-        "tags": [
-          "directory"
-        ],
-        "summary": "Get Default Departments",
-        "description": "Departments copied into new projects.",
-        "operationId": "get_default_departments_api_v1_directory_defaults_departments_get",
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "items": {
-                    "type": "string"
-                  },
-                  "type": "array",
-                  "title": "Response Get Default Departments Api V1 Directory Defaults Departments Get"
-                }
-              }
-            }
-          }
-        }
-      },
-      "put": {
-        "tags": [
-          "directory"
-        ],
-        "summary": "Put Default Departments",
-        "operationId": "put_default_departments_api_v1_directory_defaults_departments_put",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "items": {
-                  "type": "string"
-                },
-                "type": "array",
-                "title": "Body"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "items": {
-                    "type": "string"
-                  },
-                  "type": "array",
-                  "title": "Response Put Default Departments Api V1 Directory Defaults Departments Put"
                 }
               }
             }
@@ -2697,7 +2900,7 @@
           "cost"
         ],
         "summary": "Move Source Date",
-        "description": "Financing Gantt: only dates change, and only with enough power.",
+        "description": "Financing Gantt: only dates change, and only with schedule.drag.",
         "operationId": "move_source_date_api_v1_cost__project_uuid___studio_id__sources__source_id__dates__date_id__patch",
         "parameters": [
           {
@@ -2795,13 +2998,13 @@
             }
           },
           {
-            "name": "all_companies",
+            "name": "all_studios",
             "in": "query",
             "required": false,
             "schema": {
               "type": "boolean",
               "default": false,
-              "title": "All Companies"
+              "title": "All Studios"
             }
           }
         ],
@@ -3188,6 +3391,252 @@
                 }
               }
             }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/cost/{project_uuid}/{studio_id}/items/{item_id}/entities": {
+      "post": {
+        "tags": [
+          "cost"
+        ],
+        "summary": "Bind Entity",
+        "description": "Bind an entity to a cost and, optionally, change the cost's price.",
+        "operationId": "bind_entity_api_v1_cost__project_uuid___studio_id__items__item_id__entities_post",
+        "parameters": [
+          {
+            "name": "project_uuid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Project Uuid"
+            }
+          },
+          {
+            "name": "studio_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Studio Id"
+            }
+          },
+          {
+            "name": "item_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Item Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EntityBindIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Bind Entity Api V1 Cost  Project Uuid   Studio Id  Items  Item Id  Entities Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/cost/{project_uuid}/{studio_id}/items/{item_id}/entities/{entity_id}": {
+      "delete": {
+        "tags": [
+          "cost"
+        ],
+        "summary": "Unbind Entity",
+        "operationId": "unbind_entity_api_v1_cost__project_uuid___studio_id__items__item_id__entities__entity_id__delete",
+        "parameters": [
+          {
+            "name": "project_uuid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Project Uuid"
+            }
+          },
+          {
+            "name": "studio_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Studio Id"
+            }
+          },
+          {
+            "name": "item_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Item Id"
+            }
+          },
+          {
+            "name": "entity_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Entity Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/cost/entity/{project_uuid}/{entity_id}/costs": {
+      "get": {
+        "tags": [
+          "cost"
+        ],
+        "summary": "Entity Costs",
+        "description": "Per studio the caller may budget in this project: the costs bound to the entity.",
+        "operationId": "entity_costs_api_v1_cost_entity__project_uuid___entity_id__costs_get",
+        "parameters": [
+          {
+            "name": "project_uuid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Project Uuid"
+            }
+          },
+          {
+            "name": "entity_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Entity Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {},
+                  "title": "Response Entity Costs Api V1 Cost Entity  Project Uuid   Entity Id  Costs Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/cost/{project_uuid}/{studio_id}/projection": {
+      "put": {
+        "tags": [
+          "cost"
+        ],
+        "summary": "Put Projection",
+        "operationId": "put_projection_api_v1_cost__project_uuid___studio_id__projection_put",
+        "parameters": [
+          {
+            "name": "project_uuid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Project Uuid"
+            }
+          },
+          {
+            "name": "studio_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Studio Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProjectionIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
           },
           "422": {
             "description": "Validation Error",
@@ -4441,6 +4890,50 @@
         }
       }
     },
+    "/api/v1/share/comments/{comment_id}/imported": {
+      "post": {
+        "tags": [
+          "share"
+        ],
+        "summary": "Mark Imported",
+        "description": "Remember that a guest comment was copied into its task's comments (by the link owner).",
+        "operationId": "mark_imported_api_v1_share_comments__comment_id__imported_post",
+        "parameters": [
+          {
+            "name": "comment_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Comment Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Mark Imported Api V1 Share Comments  Comment Id  Imported Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/share/files/{project_uuid}/{file_id}/guest-comments": {
       "get": {
         "tags": [
@@ -5378,7 +5871,7 @@
       "get": {
         "tags": [
           "users",
-          "companies"
+          "studios"
         ],
         "summary": "List Users",
         "operationId": "list_users_api_v1_projects__project_uuid__users_get",
@@ -5423,7 +5916,7 @@
       "post": {
         "tags": [
           "users",
-          "companies"
+          "studios"
         ],
         "summary": "Create User",
         "operationId": "create_user_api_v1_projects__project_uuid__users_post",
@@ -5476,7 +5969,7 @@
       "get": {
         "tags": [
           "users",
-          "companies"
+          "studios"
         ],
         "summary": "Get User",
         "operationId": "get_user_api_v1_projects__project_uuid__users__user_id__get",
@@ -5527,7 +6020,7 @@
       "patch": {
         "tags": [
           "users",
-          "companies"
+          "studios"
         ],
         "summary": "Update User",
         "operationId": "update_user_api_v1_projects__project_uuid__users__user_id__patch",
@@ -5590,7 +6083,7 @@
       "post": {
         "tags": [
           "users",
-          "companies"
+          "studios"
         ],
         "summary": "Reset User Password",
         "operationId": "reset_user_password_api_v1_projects__project_uuid__users__user_id__reset_password_post",
@@ -5653,7 +6146,7 @@
       "put": {
         "tags": [
           "users",
-          "companies"
+          "studios"
         ],
         "summary": "Set User Departments",
         "operationId": "set_user_departments_api_v1_projects__project_uuid__users__user_id__departments_put",
@@ -5716,7 +6209,7 @@
       "post": {
         "tags": [
           "users",
-          "companies"
+          "studios"
         ],
         "summary": "Upload User Avatar",
         "operationId": "upload_user_avatar_api_v1_projects__project_uuid__users__user_id__avatar_post",
@@ -5777,7 +6270,7 @@
       "get": {
         "tags": [
           "users",
-          "companies"
+          "studios"
         ],
         "summary": "Get User Avatar",
         "operationId": "get_user_avatar_api_v1_projects__project_uuid__users__user_id__avatar_get",
@@ -5824,14 +6317,14 @@
         }
       }
     },
-    "/api/v1/projects/{project_uuid}/companies": {
+    "/api/v1/projects/{project_uuid}/studios": {
       "get": {
         "tags": [
           "users",
-          "companies"
+          "studios"
         ],
-        "summary": "List Companies",
-        "operationId": "list_companies_api_v1_projects__project_uuid__companies_get",
+        "summary": "List Studios",
+        "operationId": "list_studios_api_v1_projects__project_uuid__studios_get",
         "parameters": [
           {
             "name": "project_uuid",
@@ -5851,60 +6344,9 @@
                 "schema": {
                   "type": "array",
                   "items": {
-                    "$ref": "#/components/schemas/CompanyOut"
+                    "$ref": "#/components/schemas/StudioOut"
                   },
-                  "title": "Response List Companies Api V1 Projects  Project Uuid  Companies Get"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      },
-      "post": {
-        "tags": [
-          "users",
-          "companies"
-        ],
-        "summary": "Create Company",
-        "operationId": "create_company_api_v1_projects__project_uuid__companies_post",
-        "parameters": [
-          {
-            "name": "project_uuid",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "title": "Project Uuid"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/CompanyCreateRequest"
-              }
-            }
-          }
-        },
-        "responses": {
-          "201": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/CompanyOut"
+                  "title": "Response List Studios Api V1 Projects  Project Uuid  Studios Get"
                 }
               }
             }
@@ -5922,23 +6364,24 @@
         }
       }
     },
-    "/api/v1/projects/{project_uuid}/companies/{company_id}": {
-      "patch": {
+    "/api/v1/projects/{project_uuid}/studios/{studio_id}": {
+      "put": {
         "tags": [
           "users",
-          "companies"
+          "studios"
         ],
-        "summary": "Update Company",
-        "operationId": "update_company_api_v1_projects__project_uuid__companies__company_id__patch",
+        "summary": "Link Studio",
+        "description": "Link an existing global studio to this project (creating one is global only).",
+        "operationId": "link_studio_api_v1_projects__project_uuid__studios__studio_id__put",
         "parameters": [
           {
-            "name": "company_id",
+            "name": "studio_id",
             "in": "path",
             "required": true,
             "schema": {
               "type": "string",
               "format": "uuid",
-              "title": "Company Id"
+              "title": "Studio Id"
             }
           },
           {
@@ -5951,23 +6394,17 @@
             }
           }
         ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/CompanyUpdateRequest"
-              }
-            }
-          }
-        },
         "responses": {
           "200": {
             "description": "Successful Response",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/CompanyOut"
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/StudioOut"
+                  },
+                  "title": "Response Link Studio Api V1 Projects  Project Uuid  Studios  Studio Id  Put"
                 }
               }
             }
@@ -5987,19 +6424,20 @@
       "delete": {
         "tags": [
           "users",
-          "companies"
+          "studios"
         ],
-        "summary": "Delete Company",
-        "operationId": "delete_company_api_v1_projects__project_uuid__companies__company_id__delete",
+        "summary": "Unlink Studio",
+        "description": "Unlink a studio: the project forgets its departments, members, comments and shares.",
+        "operationId": "unlink_studio_api_v1_projects__project_uuid__studios__studio_id__delete",
         "parameters": [
           {
-            "name": "company_id",
+            "name": "studio_id",
             "in": "path",
             "required": true,
             "schema": {
               "type": "string",
               "format": "uuid",
-              "title": "Company Id"
+              "title": "Studio Id"
             }
           },
           {
@@ -6029,187 +6467,23 @@
         }
       }
     },
-    "/api/v1/projects/{project_uuid}/companies/{company_id}/logo": {
-      "post": {
-        "tags": [
-          "users",
-          "companies"
-        ],
-        "summary": "Upload Company Logo",
-        "description": "Upload a logo/avatar for a studio, client or group (any image, stored as a PNG).",
-        "operationId": "upload_company_logo_api_v1_projects__project_uuid__companies__company_id__logo_post",
-        "parameters": [
-          {
-            "name": "company_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid",
-              "title": "Company Id"
-            }
-          },
-          {
-            "name": "project_uuid",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "title": "Project Uuid"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "multipart/form-data": {
-              "schema": {
-                "$ref": "#/components/schemas/Body_upload_company_logo_api_v1_projects__project_uuid__companies__company_id__logo_post"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/CompanyOut"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      },
-      "get": {
-        "tags": [
-          "users",
-          "companies"
-        ],
-        "summary": "Get Company Logo",
-        "operationId": "get_company_logo_api_v1_projects__project_uuid__companies__company_id__logo_get",
-        "parameters": [
-          {
-            "name": "company_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid",
-              "title": "Company Id"
-            }
-          },
-          {
-            "name": "project_uuid",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "title": "Project Uuid"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      },
-      "delete": {
-        "tags": [
-          "users",
-          "companies"
-        ],
-        "summary": "Delete Company Logo",
-        "operationId": "delete_company_logo_api_v1_projects__project_uuid__companies__company_id__logo_delete",
-        "parameters": [
-          {
-            "name": "company_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid",
-              "title": "Company Id"
-            }
-          },
-          {
-            "name": "project_uuid",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "title": "Project Uuid"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/CompanyOut"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/projects/{project_uuid}/companies/{company_id}/departments": {
+    "/api/v1/projects/{project_uuid}/studios/{studio_id}/departments": {
       "put": {
         "tags": [
           "users",
-          "companies"
+          "studios"
         ],
-        "summary": "Put Company Departments",
-        "operationId": "put_company_departments_api_v1_projects__project_uuid__companies__company_id__departments_put",
+        "summary": "Put Studio Departments",
+        "operationId": "put_studio_departments_api_v1_projects__project_uuid__studios__studio_id__departments_put",
         "parameters": [
           {
-            "name": "company_id",
+            "name": "studio_id",
             "in": "path",
             "required": true,
             "schema": {
               "type": "string",
               "format": "uuid",
-              "title": "Company Id"
+              "title": "Studio Id"
             }
           },
           {
@@ -6227,7 +6501,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/CompanyDepartmentsPutRequest"
+                "$ref": "#/components/schemas/StudioDepartmentsPutRequest"
               }
             }
           }
@@ -6238,7 +6512,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/CompanyOut"
+                  "$ref": "#/components/schemas/StudioOut"
                 }
               }
             }
@@ -6262,6 +6536,7 @@
           "admin"
         ],
         "summary": "List Roles",
+        "description": "This project's permission matrix: built-in roles first, then the custom ones.\n\nRoles are created, renamed and deleted globally (/directory/roles, Admin only).",
         "operationId": "list_roles_api_v1_projects__project_uuid__roles_get",
         "parameters": [
           {
@@ -6288,161 +6563,6 @@
                 }
               }
             }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      },
-      "post": {
-        "tags": [
-          "admin"
-        ],
-        "summary": "Create Role",
-        "operationId": "create_role_api_v1_projects__project_uuid__roles_post",
-        "parameters": [
-          {
-            "name": "project_uuid",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "title": "Project Uuid"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/RoleCreateRequest"
-              }
-            }
-          }
-        },
-        "responses": {
-          "201": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/RoleOut"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/projects/{project_uuid}/roles/{role_id}": {
-      "patch": {
-        "tags": [
-          "admin"
-        ],
-        "summary": "Update Role",
-        "operationId": "update_role_api_v1_projects__project_uuid__roles__role_id__patch",
-        "parameters": [
-          {
-            "name": "role_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid",
-              "title": "Role Id"
-            }
-          },
-          {
-            "name": "project_uuid",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "title": "Project Uuid"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/RoleUpdateRequest"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/RoleOut"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      },
-      "delete": {
-        "tags": [
-          "admin"
-        ],
-        "summary": "Delete Role",
-        "operationId": "delete_role_api_v1_projects__project_uuid__roles__role_id__delete",
-        "parameters": [
-          {
-            "name": "role_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid",
-              "title": "Role Id"
-            }
-          },
-          {
-            "name": "project_uuid",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "title": "Project Uuid"
-            }
-          }
-        ],
-        "responses": {
-          "204": {
-            "description": "Successful Response"
           },
           "422": {
             "description": "Validation Error",
@@ -8950,7 +9070,7 @@
             }
           },
           {
-            "name": "company_id",
+            "name": "studio_id",
             "in": "query",
             "required": false,
             "schema": {
@@ -8963,7 +9083,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Company Id"
+              "title": "Studio Id"
             }
           },
           {
@@ -9456,7 +9576,7 @@
             }
           },
           {
-            "name": "company_id",
+            "name": "studio_id",
             "in": "query",
             "required": false,
             "schema": {
@@ -9469,7 +9589,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Company Id"
+              "title": "Studio Id"
             }
           }
         ],
@@ -9805,6 +9925,72 @@
                     }
                   ],
                   "title": "Response Transition Task Endpoint Api V1 Projects  Project Uuid  Tasks  Task Id  Transition Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{project_uuid}/tasks/{task_id}/transition-impact": {
+      "get": {
+        "tags": [
+          "tasks"
+        ],
+        "summary": "Transition Impact Endpoint",
+        "description": "Which dependent tasks a move would affect, to warn before moving a task back.",
+        "operationId": "transition_impact_endpoint_api_v1_projects__project_uuid__tasks__task_id__transition_impact_get",
+        "parameters": [
+          {
+            "name": "task_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Task Id"
+            }
+          },
+          {
+            "name": "project_uuid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Project Uuid"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "To"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/TransitionImpactOut"
+                  },
+                  "title": "Response Transition Impact Endpoint Api V1 Projects  Project Uuid  Tasks  Task Id  Transition Impact Get"
                 }
               }
             }
@@ -12336,22 +12522,22 @@
         }
       }
     },
-    "/api/v1/projects/{project_uuid}/companies/{company_id}/comments": {
+    "/api/v1/projects/{project_uuid}/studios/{studio_id}/comments": {
       "get": {
         "tags": [
           "people"
         ],
-        "summary": "List Company Comments",
-        "operationId": "list_company_comments_api_v1_projects__project_uuid__companies__company_id__comments_get",
+        "summary": "List Studio Comments",
+        "operationId": "list_studio_comments_api_v1_projects__project_uuid__studios__studio_id__comments_get",
         "parameters": [
           {
-            "name": "company_id",
+            "name": "studio_id",
             "in": "path",
             "required": true,
             "schema": {
               "type": "string",
               "format": "uuid",
-              "title": "Company Id"
+              "title": "Studio Id"
             }
           },
           {
@@ -12372,9 +12558,9 @@
                 "schema": {
                   "type": "array",
                   "items": {
-                    "$ref": "#/components/schemas/CompanyCommentOut"
+                    "$ref": "#/components/schemas/StudioCommentOut"
                   },
-                  "title": "Response List Company Comments Api V1 Projects  Project Uuid  Companies  Company Id  Comments Get"
+                  "title": "Response List Studio Comments Api V1 Projects  Project Uuid  Studios  Studio Id  Comments Get"
                 }
               }
             }
@@ -12395,17 +12581,17 @@
         "tags": [
           "people"
         ],
-        "summary": "Add Company Comment",
-        "operationId": "add_company_comment_api_v1_projects__project_uuid__companies__company_id__comments_post",
+        "summary": "Add Studio Comment",
+        "operationId": "add_studio_comment_api_v1_projects__project_uuid__studios__studio_id__comments_post",
         "parameters": [
           {
-            "name": "company_id",
+            "name": "studio_id",
             "in": "path",
             "required": true,
             "schema": {
               "type": "string",
               "format": "uuid",
-              "title": "Company Id"
+              "title": "Studio Id"
             }
           },
           {
@@ -12423,7 +12609,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/CompanyCommentIn"
+                "$ref": "#/components/schemas/StudioCommentIn"
               }
             }
           }
@@ -12434,7 +12620,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/CompanyCommentOut"
+                  "$ref": "#/components/schemas/StudioCommentOut"
                 }
               }
             }
@@ -12452,22 +12638,22 @@
         }
       }
     },
-    "/api/v1/projects/{project_uuid}/companies/{company_id}/comments/{comment_id}": {
+    "/api/v1/projects/{project_uuid}/studios/{studio_id}/comments/{comment_id}": {
       "delete": {
         "tags": [
           "people"
         ],
-        "summary": "Delete Company Comment",
-        "operationId": "delete_company_comment_api_v1_projects__project_uuid__companies__company_id__comments__comment_id__delete",
+        "summary": "Delete Studio Comment",
+        "operationId": "delete_studio_comment_api_v1_projects__project_uuid__studios__studio_id__comments__comment_id__delete",
         "parameters": [
           {
-            "name": "company_id",
+            "name": "studio_id",
             "in": "path",
             "required": true,
             "schema": {
               "type": "string",
               "format": "uuid",
-              "title": "Company Id"
+              "title": "Studio Id"
             }
           },
           {
@@ -12507,22 +12693,22 @@
         }
       }
     },
-    "/api/v1/projects/{project_uuid}/companies/{company_id}/members": {
+    "/api/v1/projects/{project_uuid}/studios/{studio_id}/members": {
       "get": {
         "tags": [
           "people"
         ],
-        "summary": "Get Company Members",
-        "operationId": "get_company_members_api_v1_projects__project_uuid__companies__company_id__members_get",
+        "summary": "Get Studio Members",
+        "operationId": "get_studio_members_api_v1_projects__project_uuid__studios__studio_id__members_get",
         "parameters": [
           {
-            "name": "company_id",
+            "name": "studio_id",
             "in": "path",
             "required": true,
             "schema": {
               "type": "string",
               "format": "uuid",
-              "title": "Company Id"
+              "title": "Studio Id"
             }
           },
           {
@@ -12541,7 +12727,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/CompanyMembersOut"
+                  "$ref": "#/components/schemas/StudioMembersOut"
                 }
               }
             }
@@ -12562,18 +12748,18 @@
         "tags": [
           "people"
         ],
-        "summary": "Put Company Members",
-        "description": "Replace the *linked* people of a studio/group (primary company is set on the user).",
-        "operationId": "put_company_members_api_v1_projects__project_uuid__companies__company_id__members_put",
+        "summary": "Put Studio Members",
+        "description": "Replace the *linked* people of a studio/group (primary studio is set on the user).",
+        "operationId": "put_studio_members_api_v1_projects__project_uuid__studios__studio_id__members_put",
         "parameters": [
           {
-            "name": "company_id",
+            "name": "studio_id",
             "in": "path",
             "required": true,
             "schema": {
               "type": "string",
               "format": "uuid",
-              "title": "Company Id"
+              "title": "Studio Id"
             }
           },
           {
@@ -12591,7 +12777,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/CompanyMembersPut"
+                "$ref": "#/components/schemas/StudioMembersPut"
               }
             }
           }
@@ -12602,7 +12788,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/CompanyMembersOut"
+                  "$ref": "#/components/schemas/StudioMembersOut"
                 }
               }
             }
@@ -12620,13 +12806,13 @@
         }
       }
     },
-    "/api/v1/projects/{project_uuid}/users/{user_id}/companies": {
+    "/api/v1/projects/{project_uuid}/users/{user_id}/studios": {
       "get": {
         "tags": [
           "people"
         ],
-        "summary": "Get User Linked Companies",
-        "operationId": "get_user_linked_companies_api_v1_projects__project_uuid__users__user_id__companies_get",
+        "summary": "Get User Linked Studios",
+        "operationId": "get_user_linked_studios_api_v1_projects__project_uuid__users__user_id__studios_get",
         "parameters": [
           {
             "name": "user_id",
@@ -12659,7 +12845,7 @@
                     "type": "string",
                     "format": "uuid"
                   },
-                  "title": "Response Get User Linked Companies Api V1 Projects  Project Uuid  Users  User Id  Companies Get"
+                  "title": "Response Get User Linked Studios Api V1 Projects  Project Uuid  Users  User Id  Studios Get"
                 }
               }
             }
@@ -15957,6 +16143,98 @@
           }
         }
       }
+    },
+    "/api/v1/projects/{project_uuid}/options/entities": {
+      "get": {
+        "tags": [
+          "project-options"
+        ],
+        "summary": "Get Entity Options",
+        "operationId": "get_entity_options_api_v1_projects__project_uuid__options_entities_get",
+        "parameters": [
+          {
+            "name": "project_uuid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Project Uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EntityOptions"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "project-options"
+        ],
+        "summary": "Put Entity Options",
+        "operationId": "put_entity_options_api_v1_projects__project_uuid__options_entities_put",
+        "parameters": [
+          {
+            "name": "project_uuid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Project Uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EntityOptions"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EntityOptions"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -16027,19 +16305,6 @@
             "type": "string",
             "title": "Role"
           },
-          "power": {
-            "anyOf": [
-              {
-                "type": "integer",
-                "maximum": 100.0,
-                "minimum": 0.0
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Power"
-          },
           "studio_id": {
             "anyOf": [
               {
@@ -16104,19 +16369,6 @@
             ],
             "title": "Role"
           },
-          "power": {
-            "anyOf": [
-              {
-                "type": "integer",
-                "maximum": 100.0,
-                "minimum": 0.0
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Power"
-          },
           "studio_id": {
             "anyOf": [
               {
@@ -16161,7 +16413,7 @@
             "type": "string",
             "enum": [
               "department",
-              "company",
+              "studio",
               "user"
             ],
             "title": "Target Kind"
@@ -16208,7 +16460,7 @@
             "type": "string",
             "enum": [
               "department",
-              "company",
+              "studio",
               "user"
             ],
             "title": "Target Kind"
@@ -16896,11 +17148,6 @@
             "title": "Account Id",
             "default": ""
           },
-          "power": {
-            "type": "integer",
-            "title": "Power",
-            "default": 0
-          },
           "is_super": {
             "type": "boolean",
             "title": "Is Super",
@@ -16975,7 +17222,7 @@
             "type": "string",
             "title": "Role Label"
           },
-          "company_id": {
+          "studio_id": {
             "anyOf": [
               {
                 "type": "string",
@@ -16985,7 +17232,7 @@
                 "type": "null"
               }
             ],
-            "title": "Company Id"
+            "title": "Studio Id"
           },
           "avatar_file": {
             "anyOf": [
@@ -17077,12 +17324,7 @@
         "properties": {
           "kind": {
             "type": "string",
-            "enum": [
-              "entity",
-              "task",
-              "department",
-              "user"
-            ],
+            "const": "entity",
             "title": "Kind"
           },
           "id": {
@@ -17096,7 +17338,8 @@
           "kind",
           "id"
         ],
-        "title": "BindingIn"
+        "title": "BindingIn",
+        "description": "\"Linked to\" is always an entity."
       },
       "Body_add_attachment_api_v1_cost__project_uuid___studio_id__items__item_id__attachments_post": {
         "properties": {
@@ -17158,20 +17401,6 @@
           "files"
         ],
         "title": "Body_publish_upload_endpoint_api_v1_projects__project_uuid__tasks__task_id__publish_upload_post"
-      },
-      "Body_upload_company_logo_api_v1_projects__project_uuid__companies__company_id__logo_post": {
-        "properties": {
-          "file": {
-            "type": "string",
-            "contentMediaType": "application/octet-stream",
-            "title": "File"
-          }
-        },
-        "type": "object",
-        "required": [
-          "file"
-        ],
-        "title": "Body_upload_company_logo_api_v1_projects__project_uuid__companies__company_id__logo_post"
       },
       "Body_upload_cover_api_v1_directory_projects__project_uuid__cover_post": {
         "properties": {
@@ -17261,27 +17490,14 @@
             "type": "boolean",
             "title": "Setup Required",
             "default": false
-          },
-          "projects": {
-            "items": {
-              "$ref": "#/components/schemas/LoginProjectOption"
-            },
-            "type": "array",
-            "title": "Projects"
-          },
-          "stale_projects": {
-            "items": {
-              "$ref": "#/components/schemas/StaleProjectOut"
-            },
-            "type": "array",
-            "title": "Stale Projects"
           }
         },
         "type": "object",
         "required": [
           "bootstrap_allowed"
         ],
-        "title": "BootstrapInfoOut"
+        "title": "BootstrapInfoOut",
+        "description": "Public first-run state. Never lists projects: anyone can read it before signing in."
       },
       "BudgetIn": {
         "properties": {
@@ -17297,35 +17513,6 @@
           "total_budget"
         ],
         "title": "BudgetIn"
-      },
-      "CalendarCompanyOut": {
-        "properties": {
-          "id": {
-            "type": "string",
-            "format": "uuid",
-            "title": "Id"
-          },
-          "name": {
-            "type": "string",
-            "title": "Name"
-          },
-          "kind": {
-            "type": "string",
-            "title": "Kind"
-          },
-          "color": {
-            "type": "string",
-            "title": "Color"
-          }
-        },
-        "type": "object",
-        "required": [
-          "id",
-          "name",
-          "kind",
-          "color"
-        ],
-        "title": "CalendarCompanyOut"
       },
       "CalendarDepartmentOut": {
         "properties": {
@@ -17379,12 +17566,12 @@
             "type": "array",
             "title": "Departments"
           },
-          "companies": {
+          "studios": {
             "items": {
-              "$ref": "#/components/schemas/CalendarCompanyOut"
+              "$ref": "#/components/schemas/CalendarStudioOut"
             },
             "type": "array",
-            "title": "Companies"
+            "title": "Studios"
           },
           "users": {
             "items": {
@@ -17458,6 +17645,35 @@
         "type": "object",
         "title": "CalendarScheduleOut",
         "description": "Weekly intervals per ISO weekday (\"1\"..\"7\") and dated exceptions, in minutes."
+      },
+      "CalendarStudioOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "kind": {
+            "type": "string",
+            "title": "Kind"
+          },
+          "color": {
+            "type": "string",
+            "title": "Color"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "kind",
+          "color"
+        ],
+        "title": "CalendarStudioOut"
       },
       "CalendarTaskOut": {
         "properties": {
@@ -17579,7 +17795,7 @@
             "type": "string",
             "title": "Role Label"
           },
-          "company_id": {
+          "studio_id": {
             "anyOf": [
               {
                 "type": "string",
@@ -17589,7 +17805,7 @@
                 "type": "null"
               }
             ],
-            "title": "Company Id"
+            "title": "Studio Id"
           },
           "department_ids": {
             "items": {
@@ -18612,6 +18828,21 @@
               }
             ],
             "title": "Page"
+          },
+          "drawing": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/StrokeIn"
+                },
+                "type": "array",
+                "maxItems": 200
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Drawing"
           }
         },
         "type": "object",
@@ -18619,323 +18850,6 @@
           "body"
         ],
         "title": "CommentIn"
-      },
-      "CompanyCommentIn": {
-        "properties": {
-          "body": {
-            "type": "string",
-            "maxLength": 4000,
-            "minLength": 1,
-            "title": "Body"
-          }
-        },
-        "type": "object",
-        "required": [
-          "body"
-        ],
-        "title": "CompanyCommentIn"
-      },
-      "CompanyCommentOut": {
-        "properties": {
-          "id": {
-            "type": "string",
-            "format": "uuid",
-            "title": "Id"
-          },
-          "company_id": {
-            "type": "string",
-            "format": "uuid",
-            "title": "Company Id"
-          },
-          "author_id": {
-            "anyOf": [
-              {
-                "type": "string",
-                "format": "uuid"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Author Id"
-          },
-          "author_name": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Author Name"
-          },
-          "body": {
-            "type": "string",
-            "title": "Body"
-          },
-          "created_at": {
-            "type": "string",
-            "format": "date-time",
-            "title": "Created At"
-          }
-        },
-        "type": "object",
-        "required": [
-          "id",
-          "company_id",
-          "body",
-          "created_at"
-        ],
-        "title": "CompanyCommentOut"
-      },
-      "CompanyCreateRequest": {
-        "properties": {
-          "name": {
-            "type": "string",
-            "title": "Name"
-          },
-          "short_code": {
-            "type": "string",
-            "title": "Short Code"
-          },
-          "kind": {
-            "type": "string",
-            "enum": [
-              "internal",
-              "external",
-              "client",
-              "group"
-            ],
-            "title": "Kind",
-            "default": "internal"
-          },
-          "color": {
-            "type": "string",
-            "title": "Color",
-            "default": "--series-1"
-          },
-          "notes": {
-            "type": "string",
-            "title": "Notes",
-            "default": ""
-          },
-          "department_ids": {
-            "items": {
-              "type": "string",
-              "format": "uuid"
-            },
-            "type": "array",
-            "title": "Department Ids"
-          }
-        },
-        "type": "object",
-        "required": [
-          "name",
-          "short_code"
-        ],
-        "title": "CompanyCreateRequest"
-      },
-      "CompanyDepartmentsPutRequest": {
-        "properties": {
-          "department_ids": {
-            "items": {
-              "type": "string",
-              "format": "uuid"
-            },
-            "type": "array",
-            "title": "Department Ids"
-          }
-        },
-        "type": "object",
-        "title": "CompanyDepartmentsPutRequest"
-      },
-      "CompanyMembersOut": {
-        "properties": {
-          "company_id": {
-            "type": "string",
-            "format": "uuid",
-            "title": "Company Id"
-          },
-          "primary_user_ids": {
-            "items": {
-              "type": "string",
-              "format": "uuid"
-            },
-            "type": "array",
-            "title": "Primary User Ids"
-          },
-          "linked_user_ids": {
-            "items": {
-              "type": "string",
-              "format": "uuid"
-            },
-            "type": "array",
-            "title": "Linked User Ids"
-          }
-        },
-        "type": "object",
-        "required": [
-          "company_id"
-        ],
-        "title": "CompanyMembersOut"
-      },
-      "CompanyMembersPut": {
-        "properties": {
-          "user_ids": {
-            "items": {
-              "type": "string",
-              "format": "uuid"
-            },
-            "type": "array",
-            "title": "User Ids"
-          }
-        },
-        "type": "object",
-        "title": "CompanyMembersPut"
-      },
-      "CompanyOut": {
-        "properties": {
-          "id": {
-            "type": "string",
-            "format": "uuid",
-            "title": "Id"
-          },
-          "name": {
-            "type": "string",
-            "title": "Name"
-          },
-          "short_code": {
-            "type": "string",
-            "title": "Short Code"
-          },
-          "kind": {
-            "type": "string",
-            "enum": [
-              "internal",
-              "external",
-              "client",
-              "group"
-            ],
-            "title": "Kind"
-          },
-          "color": {
-            "type": "string",
-            "title": "Color"
-          },
-          "notes": {
-            "type": "string",
-            "title": "Notes"
-          },
-          "department_ids": {
-            "items": {
-              "type": "string",
-              "format": "uuid"
-            },
-            "type": "array",
-            "title": "Department Ids"
-          },
-          "logo_file": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Logo File"
-          },
-          "created_at": {
-            "type": "string",
-            "format": "date-time",
-            "title": "Created At"
-          },
-          "updated_at": {
-            "type": "string",
-            "format": "date-time",
-            "title": "Updated At"
-          }
-        },
-        "type": "object",
-        "required": [
-          "id",
-          "name",
-          "short_code",
-          "kind",
-          "color",
-          "notes",
-          "created_at",
-          "updated_at"
-        ],
-        "title": "CompanyOut"
-      },
-      "CompanyUpdateRequest": {
-        "properties": {
-          "name": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Name"
-          },
-          "short_code": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Short Code"
-          },
-          "kind": {
-            "anyOf": [
-              {
-                "type": "string",
-                "enum": [
-                  "internal",
-                  "external",
-                  "client",
-                  "group"
-                ]
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Kind"
-          },
-          "color": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Color"
-          },
-          "notes": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Notes"
-          }
-        },
-        "type": "object",
-        "title": "CompanyUpdateRequest"
       },
       "ConfoCellChangeIn": {
         "properties": {
@@ -19592,6 +19506,33 @@
         ],
         "title": "ConfoRowOut"
       },
+      "CustomRoleIn": {
+        "properties": {
+          "label": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Label"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          }
+        },
+        "type": "object",
+        "required": [
+          "label"
+        ],
+        "title": "CustomRoleIn"
+      },
       "DateIn": {
         "properties": {
           "id": {
@@ -19833,19 +19774,6 @@
               }
             ],
             "title": "Default Bid Hours"
-          },
-          "default_complexity": {
-            "anyOf": [
-              {
-                "type": "integer",
-                "maximum": 5.0,
-                "minimum": 1.0
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Default Complexity"
           }
         },
         "type": "object",
@@ -19913,17 +19841,6 @@
               }
             ],
             "title": "Default Bid Hours"
-          },
-          "default_complexity": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Default Complexity"
           }
         },
         "type": "object",
@@ -20019,19 +19936,6 @@
               }
             ],
             "title": "Default Bid Hours"
-          },
-          "default_complexity": {
-            "anyOf": [
-              {
-                "type": "integer",
-                "maximum": 5.0,
-                "minimum": 1.0
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Default Complexity"
           }
         },
         "type": "object",
@@ -20613,6 +20517,7 @@
             "type": "string",
             "maxLength": 128,
             "minLength": 1,
+            "pattern": "\\S",
             "title": "Name"
           },
           "email": {
@@ -20627,7 +20532,8 @@
           "name",
           "email"
         ],
-        "title": "EnterIn"
+        "title": "EnterIn",
+        "description": "A guest must give a name before seeing or commenting: it signs comments and drawings."
       },
       "EntityAccessIn": {
         "properties": {
@@ -20656,6 +20562,45 @@
         },
         "type": "object",
         "title": "EntityAccessIn"
+      },
+      "EntityBindIn": {
+        "properties": {
+          "entity_id": {
+            "type": "string",
+            "maxLength": 36,
+            "minLength": 1,
+            "title": "Entity Id"
+          },
+          "rev": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rev"
+          },
+          "price": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 1000000000000.0,
+                "minimum": -1000000000000.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Price"
+          }
+        },
+        "type": "object",
+        "required": [
+          "entity_id"
+        ],
+        "title": "EntityBindIn"
       },
       "EntityCreateRequest": {
         "properties": {
@@ -21138,6 +21083,31 @@
           "entity_id"
         ],
         "title": "EntityLinksResponse"
+      },
+      "EntityOptions": {
+        "properties": {
+          "types": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 200,
+            "title": "Types"
+          },
+          "presets": {
+            "additionalProperties": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "type": "object",
+            "title": "Presets"
+          }
+        },
+        "type": "object",
+        "title": "EntityOptions",
+        "description": "Entity types offered in New entity, and the departments each type starts with."
       },
       "EntityOut": {
         "properties": {
@@ -21944,21 +21914,6 @@
         ],
         "title": "GlobalLoginRequest"
       },
-      "GlobalSettingsIn": {
-        "properties": {
-          "power_drag_dates": {
-            "type": "integer",
-            "maximum": 100.0,
-            "minimum": 0.0,
-            "title": "Power Drag Dates"
-          }
-        },
-        "type": "object",
-        "required": [
-          "power_drag_dates"
-        ],
-        "title": "GlobalSettingsIn"
-      },
       "HTTPValidationError": {
         "properties": {
           "detail": {
@@ -22239,6 +22194,26 @@
         ],
         "title": "KnownProjectOut"
       },
+      "LanguageIn": {
+        "properties": {
+          "language": {
+            "type": "string",
+            "enum": [
+              "en",
+              "es",
+              "ca",
+              "fr",
+              "de"
+            ],
+            "title": "Language"
+          }
+        },
+        "type": "object",
+        "required": [
+          "language"
+        ],
+        "title": "LanguageIn"
+      },
       "LaunchRequest": {
         "properties": {
           "rel_path": {
@@ -22455,24 +22430,6 @@
         ],
         "title": "LinkIn"
       },
-      "LoginProjectOption": {
-        "properties": {
-          "uuid": {
-            "type": "string",
-            "title": "Uuid"
-          },
-          "name": {
-            "type": "string",
-            "title": "Name"
-          }
-        },
-        "type": "object",
-        "required": [
-          "uuid",
-          "name"
-        ],
-        "title": "LoginProjectOption"
-      },
       "LoginRequest": {
         "properties": {
           "project_uuid": {
@@ -22542,6 +22499,49 @@
         ],
         "title": "LutResponse"
       },
+      "MailRulesIn": {
+        "properties": {
+          "welcome": {
+            "type": "boolean",
+            "title": "Welcome",
+            "default": true
+          },
+          "welcome_subject": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Welcome Subject",
+            "default": "Welcome to ORGANUM"
+          },
+          "welcome_message": {
+            "type": "string",
+            "maxLength": 5000,
+            "title": "Welcome Message",
+            "default": ""
+          },
+          "notifications": {
+            "type": "boolean",
+            "title": "Notifications",
+            "default": false
+          },
+          "types": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Types",
+            "default": []
+          },
+          "footer": {
+            "type": "string",
+            "maxLength": 500,
+            "title": "Footer",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "title": "MailRulesIn"
+      },
       "MemberIn": {
         "properties": {
           "role_override": {
@@ -22558,7 +22558,10 @@
           "extra_permissions": {
             "additionalProperties": {
               "type": "string",
-              "const": "deny"
+              "enum": [
+                "deny",
+                "allow"
+              ]
             },
             "type": "object",
             "title": "Extra Permissions",
@@ -22598,7 +22601,7 @@
               "user",
               "entity",
               "task",
-              "company"
+              "studio"
             ],
             "title": "Target Kind",
             "default": "none"
@@ -22674,7 +22677,7 @@
               "user",
               "entity",
               "task",
-              "company"
+              "studio"
             ],
             "title": "Target Kind"
           },
@@ -22780,7 +22783,7 @@
                   "user",
                   "entity",
                   "task",
-                  "company"
+                  "studio"
                 ]
               },
               {
@@ -23483,6 +23486,23 @@
             "type": "boolean",
             "title": "Styled Exports",
             "default": true
+          },
+          "gantt_color": {
+            "type": "string",
+            "enum": [
+              "white",
+              "rose",
+              "peach",
+              "butter",
+              "mint",
+              "sage",
+              "sky",
+              "periwinkle",
+              "lavender",
+              "sand"
+            ],
+            "title": "Gantt Color",
+            "default": "white"
           }
         },
         "type": "object",
@@ -23624,10 +23644,54 @@
               }
             ],
             "title": "Styled Exports"
+          },
+          "gantt_color": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "white",
+                  "rose",
+                  "peach",
+                  "butter",
+                  "mint",
+                  "sage",
+                  "sky",
+                  "periwinkle",
+                  "lavender",
+                  "sand"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gantt Color"
           }
         },
         "type": "object",
         "title": "ProjectSettingsPatchRequest"
+      },
+      "ProjectionIn": {
+        "properties": {
+          "months": {
+            "patternProperties": {
+              "^\\d{4}-(0[1-9]|1[0-2])$": {
+                "type": "number",
+                "maximum": 1000000000000.0,
+                "minimum": -1000000000000.0
+              }
+            },
+            "type": "object",
+            "title": "Months"
+          }
+        },
+        "type": "object",
+        "required": [
+          "months"
+        ],
+        "title": "ProjectionIn",
+        "description": "Expected spending per month; a month left out has no expectation."
       },
       "PublishScenefilesRequest": {
         "properties": {
@@ -23814,6 +23878,7 @@
           "kind": {
             "type": "string",
             "enum": [
+              "task",
               "department",
               "entity"
             ],
@@ -24010,29 +24075,6 @@
         ],
         "title": "ReviewQueueItemOut"
       },
-      "RoleCreateRequest": {
-        "properties": {
-          "name": {
-            "type": "string",
-            "title": "Name"
-          },
-          "label": {
-            "type": "string",
-            "title": "Label"
-          },
-          "rank": {
-            "type": "integer",
-            "title": "Rank",
-            "default": 30
-          }
-        },
-        "type": "object",
-        "required": [
-          "name",
-          "label"
-        ],
-        "title": "RoleCreateRequest"
-      },
       "RoleOut": {
         "properties": {
           "id": {
@@ -24047,10 +24089,6 @@
           "label": {
             "type": "string",
             "title": "Label"
-          },
-          "rank": {
-            "type": "integer",
-            "title": "Rank"
           },
           "is_system": {
             "type": "boolean",
@@ -24083,7 +24121,6 @@
           "id",
           "name",
           "label",
-          "rank",
           "is_system"
         ],
         "title": "RoleOut"
@@ -24095,7 +24132,7 @@
               "type": "string",
               "enum": [
                 "all",
-                "company",
+                "studio",
                 "mine",
                 "shared",
                 "none"
@@ -24110,34 +24147,6 @@
           "permissions"
         ],
         "title": "RolePermissionsPutRequest"
-      },
-      "RoleUpdateRequest": {
-        "properties": {
-          "label": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Label"
-          },
-          "rank": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Rank"
-          }
-        },
-        "type": "object",
-        "title": "RoleUpdateRequest"
       },
       "RuleApplyOut": {
         "properties": {
@@ -25086,6 +25095,15 @@
           "to": {
             "type": "string",
             "title": "To"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "test",
+              "welcome"
+            ],
+            "title": "Kind",
+            "default": "test"
           }
         },
         "type": "object",
@@ -25185,29 +25203,154 @@
         ],
         "title": "SourceIn"
       },
-      "StaleProjectOut": {
+      "StrokeIn": {
         "properties": {
-          "uuid": {
+          "id": {
             "type": "string",
-            "title": "Uuid"
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Id"
           },
-          "name": {
+          "tool": {
             "type": "string",
-            "title": "Name"
+            "enum": [
+              "free",
+              "closed",
+              "rect",
+              "ellipse"
+            ],
+            "title": "Tool",
+            "default": "free"
           },
-          "path": {
+          "color": {
             "type": "string",
-            "title": "Path"
+            "pattern": "^#[0-9a-fA-F]{6}$",
+            "title": "Color"
+          },
+          "size": {
+            "type": "number",
+            "maximum": 400.0,
+            "minimum": 0.5,
+            "title": "Size"
+          },
+          "unit": {
+            "type": "string",
+            "const": "image",
+            "title": "Unit",
+            "default": "image"
+          },
+          "points": {
+            "items": {
+              "prefixItems": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                }
+              ],
+              "type": "array",
+              "maxItems": 2,
+              "minItems": 2
+            },
+            "type": "array",
+            "maxItems": 4000,
+            "minItems": 1,
+            "title": "Points"
           }
         },
         "type": "object",
         "required": [
-          "uuid",
-          "name",
-          "path"
+          "id",
+          "color",
+          "size",
+          "points"
         ],
-        "title": "StaleProjectOut",
-        "description": "A known project whose folder is missing or no longer holds a project."
+        "title": "StrokeIn",
+        "description": "One stroke drawn on an item; same shape as the viewer's 2D annotation strokes."
+      },
+      "StudioCommentIn": {
+        "properties": {
+          "body": {
+            "type": "string",
+            "maxLength": 4000,
+            "minLength": 1,
+            "title": "Body"
+          }
+        },
+        "type": "object",
+        "required": [
+          "body"
+        ],
+        "title": "StudioCommentIn"
+      },
+      "StudioCommentOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "studio_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Studio Id"
+          },
+          "author_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Author Id"
+          },
+          "author_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Author Name"
+          },
+          "body": {
+            "type": "string",
+            "title": "Body"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "studio_id",
+          "body",
+          "created_at"
+        ],
+        "title": "StudioCommentOut"
+      },
+      "StudioDepartmentsPutRequest": {
+        "properties": {
+          "department_ids": {
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "type": "array",
+            "title": "Department Ids"
+          }
+        },
+        "type": "object",
+        "title": "StudioDepartmentsPutRequest"
       },
       "StudioIn": {
         "properties": {
@@ -25216,6 +25359,17 @@
             "maxLength": 128,
             "minLength": 1,
             "title": "Name"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "internal",
+              "external",
+              "client",
+              "group"
+            ],
+            "title": "Kind",
+            "default": "internal"
           },
           "color": {
             "type": "string",
@@ -25229,6 +25383,115 @@
           "name"
         ],
         "title": "StudioIn"
+      },
+      "StudioMembersOut": {
+        "properties": {
+          "studio_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Studio Id"
+          },
+          "primary_user_ids": {
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "type": "array",
+            "title": "Primary User Ids"
+          },
+          "linked_user_ids": {
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "type": "array",
+            "title": "Linked User Ids"
+          }
+        },
+        "type": "object",
+        "required": [
+          "studio_id"
+        ],
+        "title": "StudioMembersOut"
+      },
+      "StudioMembersPut": {
+        "properties": {
+          "user_ids": {
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "type": "array",
+            "title": "User Ids"
+          }
+        },
+        "type": "object",
+        "title": "StudioMembersPut"
+      },
+      "StudioOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "internal",
+              "external",
+              "client",
+              "group"
+            ],
+            "title": "Kind"
+          },
+          "color": {
+            "type": "string",
+            "title": "Color"
+          },
+          "department_ids": {
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "type": "array",
+            "title": "Department Ids"
+          },
+          "has_logo": {
+            "type": "boolean",
+            "title": "Has Logo",
+            "default": false
+          },
+          "logo_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Logo Version"
+          },
+          "share_pct": {
+            "type": "number",
+            "title": "Share Pct",
+            "default": 0.0
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "kind",
+          "color"
+        ],
+        "title": "StudioOut",
+        "description": "A studio linked to this project (the global studio plus the project's departments)."
       },
       "StudioShare": {
         "properties": {
@@ -25951,19 +26214,6 @@
             ],
             "title": "Bid Hours"
           },
-          "complexity_rating": {
-            "anyOf": [
-              {
-                "type": "integer",
-                "maximum": 5.0,
-                "minimum": 1.0
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Complexity Rating"
-          },
           "ideal_start_date": {
             "anyOf": [
               {
@@ -26223,16 +26473,28 @@
             "title": "Needs Client Review",
             "default": false
           },
-          "complexity_rating": {
+          "color": {
             "anyOf": [
               {
-                "type": "integer"
+                "type": "string",
+                "enum": [
+                  "white",
+                  "rose",
+                  "peach",
+                  "butter",
+                  "mint",
+                  "sage",
+                  "sky",
+                  "periwinkle",
+                  "lavender",
+                  "sand"
+                ]
               },
               {
                 "type": "null"
               }
             ],
-            "title": "Complexity Rating"
+            "title": "Color"
           },
           "ideal_start_date": {
             "anyOf": [
@@ -26374,13 +26636,13 @@
             "type": "array",
             "title": "Tags"
           },
-          "shared_company_ids": {
+          "shared_studio_ids": {
             "items": {
               "type": "string",
               "format": "uuid"
             },
             "type": "array",
-            "title": "Shared Company Ids"
+            "title": "Shared Studio Ids"
           },
           "updated_at": {
             "type": "string",
@@ -26925,16 +27187,28 @@
             "title": "Needs Client Review",
             "default": false
           },
-          "complexity_rating": {
+          "color": {
             "anyOf": [
               {
-                "type": "integer"
+                "type": "string",
+                "enum": [
+                  "white",
+                  "rose",
+                  "peach",
+                  "butter",
+                  "mint",
+                  "sage",
+                  "sky",
+                  "periwinkle",
+                  "lavender",
+                  "sand"
+                ]
               },
               {
                 "type": "null"
               }
             ],
-            "title": "Complexity Rating"
+            "title": "Color"
           },
           "ideal_start_date": {
             "anyOf": [
@@ -27076,13 +27350,13 @@
             "type": "array",
             "title": "Tags"
           },
-          "shared_company_ids": {
+          "shared_studio_ids": {
             "items": {
               "type": "string",
               "format": "uuid"
             },
             "type": "array",
-            "title": "Shared Company Ids"
+            "title": "Shared Studio Ids"
           },
           "updated_at": {
             "type": "string",
@@ -27273,13 +27547,13 @@
             "type": "array",
             "title": "My Capacities"
           },
-          "shared_company_ids": {
+          "shared_studio_ids": {
             "items": {
               "type": "string",
               "format": "uuid"
             },
             "type": "array",
-            "title": "Shared Company Ids"
+            "title": "Shared Studio Ids"
           },
           "product": {
             "anyOf": [
@@ -27407,19 +27681,6 @@
             ],
             "title": "Needs Client Review"
           },
-          "complexity_rating": {
-            "anyOf": [
-              {
-                "type": "integer",
-                "maximum": 5.0,
-                "minimum": 1.0
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Complexity Rating"
-          },
           "bid_hours": {
             "anyOf": [
               {
@@ -27431,6 +27692,29 @@
               }
             ],
             "title": "Bid Hours"
+          },
+          "color": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "white",
+                  "rose",
+                  "peach",
+                  "butter",
+                  "mint",
+                  "sage",
+                  "sky",
+                  "periwinkle",
+                  "lavender",
+                  "sand"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Color"
           },
           "ideal_start_date": {
             "anyOf": [
@@ -27610,13 +27894,13 @@
       },
       "TaskSharesPutRequest": {
         "properties": {
-          "company_ids": {
+          "studio_ids": {
             "items": {
               "type": "string",
               "format": "uuid"
             },
             "type": "array",
-            "title": "Company Ids"
+            "title": "Studio Ids"
           },
           "version_ids": {
             "anyOf": [
@@ -27805,6 +28089,46 @@
         ],
         "title": "TimeLogOut"
       },
+      "TransitionImpactOut": {
+        "properties": {
+          "task_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Task Id"
+          },
+          "task_code": {
+            "type": "string",
+            "title": "Task Code"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "effect": {
+            "type": "string",
+            "enum": [
+              "blocked",
+              "conflict"
+            ],
+            "title": "Effect"
+          }
+        },
+        "type": "object",
+        "required": [
+          "task_code",
+          "status",
+          "effect"
+        ],
+        "title": "TransitionImpactOut",
+        "description": "A task that depends on the one being moved and would lose its met dependency."
+      },
       "TransitionOptionOut": {
         "properties": {
           "to": {
@@ -27902,7 +28226,7 @@
             "format": "uuid",
             "title": "Role Id"
           },
-          "company_id": {
+          "studio_id": {
             "anyOf": [
               {
                 "type": "string",
@@ -27912,7 +28236,7 @@
                 "type": "null"
               }
             ],
-            "title": "Company Id"
+            "title": "Studio Id"
           },
           "daily_capacity_hours": {
             "type": "number",
@@ -28002,7 +28326,7 @@
             "type": "string",
             "title": "Role Label"
           },
-          "company_id": {
+          "studio_id": {
             "anyOf": [
               {
                 "type": "string",
@@ -28012,9 +28336,9 @@
                 "type": "null"
               }
             ],
-            "title": "Company Id"
+            "title": "Studio Id"
           },
-          "company_name": {
+          "studio_name": {
             "anyOf": [
               {
                 "type": "string"
@@ -28023,7 +28347,7 @@
                 "type": "null"
               }
             ],
-            "title": "Company Name"
+            "title": "Studio Name"
           },
           "avatar_file": {
             "anyOf": [
@@ -28161,7 +28485,7 @@
             ],
             "title": "Role Id"
           },
-          "company_id": {
+          "studio_id": {
             "anyOf": [
               {
                 "type": "string",
@@ -28171,7 +28495,7 @@
                 "type": "null"
               }
             ],
-            "title": "Company Id"
+            "title": "Studio Id"
           },
           "daily_capacity_hours": {
             "anyOf": [
@@ -28254,13 +28578,13 @@
       },
       "VersionSharesPutRequest": {
         "properties": {
-          "company_ids": {
+          "studio_ids": {
             "items": {
               "type": "string",
               "format": "uuid"
             },
             "type": "array",
-            "title": "Company Ids"
+            "title": "Studio Ids"
           }
         },
         "type": "object",
@@ -28639,6 +28963,16 @@
               }
             ],
             "title": "Task Id"
+          },
+          "entities": {
+            "items": {
+              "type": "string",
+              "maxLength": 36,
+              "minLength": 1
+            },
+            "type": "array",
+            "title": "Entities",
+            "default": []
           },
           "eventualities": {
             "items": {

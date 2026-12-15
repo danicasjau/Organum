@@ -85,7 +85,7 @@ async def add_items(c: AsyncClient, base: str) -> list[Any]:
     return out
 
 
-async def test_access_by_role_project_and_company(cost: Any) -> None:
+async def test_access_by_role_project_and_studio(cost: Any) -> None:
     async def scopes(c: AsyncClient) -> set[tuple[str, str]]:
         r = await c.get("/api/v1/cost/scopes")
         return {(x["project_uuid"], x["studio_id"]) for x in r.json()}
@@ -104,7 +104,7 @@ async def test_access_by_role_project_and_company(cost: Any) -> None:
         assert (await cost.prod.get(f"/api/v1/cost/super/{path}")).status_code == 403
         assert (await cost.boss.get(f"/api/v1/cost/super/{path}")).status_code == 200
 
-    # A grant opens another company at its own level, and a tab can be hidden.
+    # A grant opens another studio at its own level, and a tab can be hidden.
     async with cost.app.state.app_session_factory() as db:
 
         def grant(rt: str, rid: str, effect: str) -> PermissionGrant:
@@ -118,7 +118,7 @@ async def test_access_by_role_project_and_company(cost: Any) -> None:
                 level="view",
             )
 
-        db.add(grant("cost_company", cost.s2, "allow"))
+        db.add(grant("cost_studio", cost.s2, "allow"))
         db.add(grant("cost_tab", "saves", "deny"))
         await db.commit()
     other = f"/api/v1/cost/{cost.p1}/{cost.s2}"
@@ -207,8 +207,13 @@ async def test_move_rules_power_and_stale_edits(cost: Any) -> None:
     )
     assert r.status_code == 409
 
-    # Raise the power threshold above the producer: dates lock, everything else still works.
-    await cost.boss.put("/api/v1/directory/settings", json={"power_drag_dates": 90})
+    # Refuse the producer "schedule.drag" in this project: dates lock, everything else works.
+    me = (await cost.prod.get("/api/v1/auth/me")).json()["account_id"]
+    r = await cost.boss.put(
+        f"/api/v1/directory/projects/{cost.p1}/members/{me}",
+        json={"role_override": None, "extra_permissions": {"schedule.drag": "deny"}},
+    )
+    assert r.status_code == 204, r.text
     cur = {i["id"]: i for i in (await cost.prod.get(f"{cost.base}/items")).json()}[lim["id"]]
     assert (await move(cur, "2026-01-01", "2026-05-31")).status_code == 403
     body = {k: cur[k] for k in ("rev", "name", "type", "start", "end", "amount", "tags")}

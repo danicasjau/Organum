@@ -7,8 +7,9 @@ import { UsersContent } from '../users/UsersPage';
 import { EmailSettings } from './EmailSettings';
 import { GuiSettings } from './GuiSettings';
 import { LanguageSettings } from './LanguageSettings';
-import { EntityTypesSettings, FloorsSettings } from './ProjectRulesSettings';
+import { EntityTypesSettings } from './ProjectRulesSettings';
 import { SettingsContent } from './SettingsDialog';
+import { CreditsSettings } from './CreditsSettings';
 
 /** The body of one settings section (Settings page, and the studio settings of Studios). */
 export function SettingsSectionBody({ section }: { section: string }) {
@@ -25,8 +26,6 @@ export function SettingsSectionBody({ section }: { section: string }) {
           <GuiSettings />
         </>
       );
-    case 'floors':
-      return <FloorsSettings />;
     case 'entity_types':
       return <EntityTypesSettings />;
     case 'all_projects':
@@ -35,9 +34,9 @@ export function SettingsSectionBody({ section }: { section: string }) {
       return <SettingsContent section={section} />;
     case 'email':
       return <EmailSettings />;
-    case 'default_departments':
+    case 'credits':
+      return <CreditsSettings />;
     case 'capabilities':
-    case 'calendar':
     case 'audit_all':
       return (
         <div className="org-xpage">

@@ -18,21 +18,21 @@ from app.core.security import client_ip_from_request, get_project_auth
 from app.models.project_db import Department
 from app.models.scheduling import (
     ActivationPeriod,
-    CompanyComment,
-    CompanyMember,
+    StudioComment,
+    StudioMember,
     UserWorkException,
     UserWorkHours,
 )
-from app.models.user import Company, User
+from app.models.user import LinkedStudio, User
 from app.schemas.api import (
     ActivationPeriodIn,
     ActivationPeriodOut,
     ActivationPeriodUpdate,
-    CompanyCommentIn,
-    CompanyCommentOut,
-    CompanyMembersOut,
-    CompanyMembersPut,
     ScheduleWarningOut,
+    StudioCommentIn,
+    StudioCommentOut,
+    StudioMembersOut,
+    StudioMembersPut,
     WorkDay,
     WorkException,
     WorkHoursOut,
@@ -248,7 +248,7 @@ async def list_activation_periods(
     stmt = select(ActivationPeriod).order_by(ActivationPeriod.start_date)
     col = {
         "department": ActivationPeriod.department_id,
-        "company": ActivationPeriod.company_id,
+        "studio": ActivationPeriod.studio_id,
         "user": ActivationPeriod.user_id,
     }.get(target_kind or "")
     if target_kind and col is None:
@@ -261,7 +261,7 @@ async def list_activation_periods(
 
 
 async def _assert_target_exists(db: AsyncSession, kind: str, target_id: UUID) -> None:
-    model = {"department": Department, "company": Company, "user": User}[kind]
+    model = {"department": Department, "studio": LinkedStudio, "user": User}[kind]
     if await db.get(model, target_id) is None:
         raise NotFoundError(kind, str(target_id))
 
@@ -388,33 +388,33 @@ async def list_schedule_warnings(
 # ------------------------------------------------------------------- studios: comments, members
 
 
-async def _load_company(db: AsyncSession, company_id: UUID) -> Company:
-    comp = await db.get(Company, company_id)
+async def _load_studio(db: AsyncSession, studio_id: UUID) -> LinkedStudio:
+    comp = await db.get(LinkedStudio, studio_id)
     if comp is None:
-        raise NotFoundError("company", str(company_id))
+        raise NotFoundError("studio", str(studio_id))
     return comp
 
 
-@router.get("/companies/{company_id}/comments", response_model=list[CompanyCommentOut])
-async def list_company_comments(
-    company_id: UUID,
+@router.get("/studios/{studio_id}/comments", response_model=list[StudioCommentOut])
+async def list_studio_comments(
+    studio_id: UUID,
     auth: Annotated[AuthContext, Depends(get_project_auth)],
     db: Annotated[AsyncSession, Depends(get_db)],
-) -> list[CompanyCommentOut]:
+) -> list[StudioCommentOut]:
     _assert_can_view_people(auth)
-    await _load_company(db, company_id)
+    await _load_studio(db, studio_id)
     rows = (
         await db.execute(
-            select(CompanyComment, User.full_name)
-            .outerjoin(User, User.id == CompanyComment.author_id)
-            .where(CompanyComment.company_id == company_id)
-            .order_by(CompanyComment.created_at.desc())
+            select(StudioComment, User.full_name)
+            .outerjoin(User, User.id == StudioComment.author_id)
+            .where(StudioComment.studio_id == studio_id)
+            .order_by(StudioComment.created_at.desc())
         )
     ).all()
     return [
-        CompanyCommentOut(
+        StudioCommentOut(
             id=c.id,
-            company_id=c.company_id,
+            studio_id=c.studio_id,
             author_id=c.author_id,
             author_name=name,
             body=c.body,
@@ -424,25 +424,25 @@ async def list_company_comments(
     ]
 
 
-@router.post("/companies/{company_id}/comments", response_model=CompanyCommentOut, status_code=201)
-async def add_company_comment(
-    company_id: UUID,
-    payload: CompanyCommentIn,
+@router.post("/studios/{studio_id}/comments", response_model=StudioCommentOut, status_code=201)
+async def add_studio_comment(
+    studio_id: UUID,
+    payload: StudioCommentIn,
     auth: Annotated[AuthContext, Depends(get_project_auth)],
     db: Annotated[AsyncSession, Depends(get_db)],
-) -> CompanyCommentOut:
+) -> StudioCommentOut:
     _assert_can_view_people(auth)
     _assert_writable(auth)
-    await _load_company(db, company_id)
-    c = CompanyComment(
-        id=uuid.uuid4(), company_id=company_id, author_id=auth.user.id, body=payload.body.strip()
+    await _load_studio(db, studio_id)
+    c = StudioComment(
+        id=uuid.uuid4(), studio_id=studio_id, author_id=auth.user.id, body=payload.body.strip()
     )
     db.add(c)
     await db.commit()
     await db.refresh(c)
-    return CompanyCommentOut(
+    return StudioCommentOut(
         id=c.id,
-        company_id=company_id,
+        studio_id=studio_id,
         author_id=auth.user.id,
         author_name=auth.user.full_name,
         body=c.body,
@@ -450,17 +450,17 @@ async def add_company_comment(
     )
 
 
-@router.delete("/companies/{company_id}/comments/{comment_id}", status_code=204)
-async def delete_company_comment(
-    company_id: UUID,
+@router.delete("/studios/{studio_id}/comments/{comment_id}", status_code=204)
+async def delete_studio_comment(
+    studio_id: UUID,
     comment_id: UUID,
     auth: Annotated[AuthContext, Depends(get_project_auth)],
     db: Annotated[AsyncSession, Depends(get_db)],
 ) -> Response:
     _assert_writable(auth)
-    c = await db.get(CompanyComment, comment_id)
-    if c is None or c.company_id != company_id:
-        raise NotFoundError("company_comment", str(comment_id))
+    c = await db.get(StudioComment, comment_id)
+    if c is None or c.studio_id != studio_id:
+        raise NotFoundError("studio_comment", str(comment_id))
     if c.author_id != auth.user.id and not auth.has_any_scope("user.manage"):
         raise AppError("forbidden", "Only the author or a user manager can delete", 403)
     await db.delete(c)
@@ -468,46 +468,40 @@ async def delete_company_comment(
     return Response(status_code=204)
 
 
-async def _members_out(db: AsyncSession, company_id: UUID) -> CompanyMembersOut:
-    primary = (
-        (await db.execute(select(User.id).where(User.company_id == company_id))).scalars().all()
-    )
+async def _members_out(db: AsyncSession, studio_id: UUID) -> StudioMembersOut:
+    primary = (await db.execute(select(User.id).where(User.studio_id == studio_id))).scalars().all()
     linked = (
-        (
-            await db.execute(
-                select(CompanyMember.user_id).where(CompanyMember.company_id == company_id)
-            )
-        )
+        (await db.execute(select(StudioMember.user_id).where(StudioMember.studio_id == studio_id)))
         .scalars()
         .all()
     )
-    return CompanyMembersOut(
-        company_id=company_id, primary_user_ids=list(primary), linked_user_ids=list(linked)
+    return StudioMembersOut(
+        studio_id=studio_id, primary_user_ids=list(primary), linked_user_ids=list(linked)
     )
 
 
-@router.get("/companies/{company_id}/members", response_model=CompanyMembersOut)
-async def get_company_members(
-    company_id: UUID,
+@router.get("/studios/{studio_id}/members", response_model=StudioMembersOut)
+async def get_studio_members(
+    studio_id: UUID,
     auth: Annotated[AuthContext, Depends(get_project_auth)],
     db: Annotated[AsyncSession, Depends(get_db)],
-) -> CompanyMembersOut:
+) -> StudioMembersOut:
     _assert_can_view_people(auth)
-    await _load_company(db, company_id)
-    return await _members_out(db, company_id)
+    await _load_studio(db, studio_id)
+    return await _members_out(db, studio_id)
 
 
-@router.put("/companies/{company_id}/members", response_model=CompanyMembersOut)
-async def put_company_members(
-    company_id: UUID,
-    payload: CompanyMembersPut,
+@router.put("/studios/{studio_id}/members", response_model=StudioMembersOut)
+async def put_studio_members(
+    studio_id: UUID,
+    payload: StudioMembersPut,
     request: Request,
     auth: Annotated[AuthContext, Depends(get_project_auth)],
     db: Annotated[AsyncSession, Depends(get_db)],
-) -> CompanyMembersOut:
-    """Replace the *linked* people of a studio/group (primary company is set on the user)."""
+) -> StudioMembersOut:
+    """Replace the *linked* people of a studio/group (primary studio is set on the user)."""
     _assert_can_manage_people(auth)
-    await _load_company(db, company_id)
+    await _load_studio(db, studio_id)
     wanted = set(payload.user_ids)
     if wanted:
         found = set((await db.execute(select(User.id).where(User.id.in_(wanted)))).scalars().all())
@@ -516,26 +510,26 @@ async def put_company_members(
             raise NotFoundError("user", ", ".join(sorted(str(m) for m in missing)))
     # Primary members are already members; links are only for other people.
     primary = set(
-        (await db.execute(select(User.id).where(User.company_id == company_id))).scalars().all()
+        (await db.execute(select(User.id).where(User.studio_id == studio_id))).scalars().all()
     )
-    await db.execute(delete(CompanyMember).where(CompanyMember.company_id == company_id))
+    await db.execute(delete(StudioMember).where(StudioMember.studio_id == studio_id))
     for uid in sorted(wanted - primary, key=str):
-        db.add(CompanyMember(company_id=company_id, user_id=uid))
+        db.add(StudioMember(studio_id=studio_id, user_id=uid))
     await write_audit(
         db,
         user_id=auth.user.id,
-        action="company.members.update",
-        target_type="company",
-        target_id=str(company_id),
+        action="studio.members.update",
+        target_type="studio",
+        target_id=str(studio_id),
         ip=client_ip_from_request(request),
         detail={"linked": [str(u) for u in sorted(wanted - primary, key=str)]},
     )
     await db.commit()
-    return await _members_out(db, company_id)
+    return await _members_out(db, studio_id)
 
 
-@router.get("/users/{user_id}/companies", response_model=list[UUID])
-async def get_user_linked_companies(
+@router.get("/users/{user_id}/studios", response_model=list[UUID])
+async def get_user_linked_studios(
     user_id: UUID,
     auth: Annotated[AuthContext, Depends(get_project_auth)],
     db: Annotated[AsyncSession, Depends(get_db)],
@@ -544,11 +538,11 @@ async def get_user_linked_companies(
         _assert_can_view_people(auth)
     user = await _load_user(db, user_id)
     linked = (
-        (await db.execute(select(CompanyMember.company_id).where(CompanyMember.user_id == user_id)))
+        (await db.execute(select(StudioMember.studio_id).where(StudioMember.user_id == user_id)))
         .scalars()
         .all()
     )
     ids = list(linked)
-    if user.company_id and user.company_id not in ids:
-        ids.insert(0, user.company_id)
+    if user.studio_id and user.studio_id not in ids:
+        ids.insert(0, user.studio_id)
     return ids

@@ -26,8 +26,8 @@ import {
   Popover,
   Icon,
   PriorityFlag,
+  SegmentedControl,
   toPriorityLevel,
-  StatusChip,
   Text,
   useToast,
   DatePicker,
@@ -39,10 +39,12 @@ import { useProjectStore } from '../project/projectStore';
 import { canPerformOnTask, isFullTaskItem, isOverdueDate } from './taskHelpers';
 import { dateStampForFile, downloadBlob, downloadCsv, downloadUrl } from '../../lib/download';
 import { hideMenu, useHidden } from './hiddenItemsStore';
-import { useTasksStore } from './tasksStore';
+import { useTasksStore, type GridSortBy } from './tasksStore';
+import { buildGridItems, presortTasks } from './gridOrder';
 import './TaskGridView.css';
 import { DepartmentTag } from '../departments/DepartmentTag';
 import { TaskUnreadDot } from '../reviews/TaskUnreadDot';
+import { StatusMenu } from './statusChange';
 
 type AnyTaskRow = TaskListItemOut | ClientTaskListItemOut;
 
@@ -196,6 +198,41 @@ function VirtualTableRow({
   );
 }
 
+/** Entity header line (sorted by entity): click to collapse or expand its tasks. */
+function EntityGroupRow({
+  start,
+  label,
+  count,
+  collapsed,
+  onToggle,
+}: {
+  start: number;
+  label: string;
+  count: number;
+  collapsed: boolean;
+  onToggle: () => void;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  useCssVarRef(ref, '--tg-offset', `${start}px`);
+  return (
+    <div ref={ref} role="row" className="org-tgrid__row org-tgrid__group">
+      <button
+        type="button"
+        className="org-tgrid__group-btn"
+        aria-expanded={!collapsed}
+        aria-label={`${collapsed ? 'Expand' : 'Collapse'} ${label}`}
+        onClick={onToggle}
+      >
+        <Icon name={collapsed ? 'chevron-right' : 'chevron-down'} size="sm" />
+        <span className="org-tgrid__group-name">{label}</span>
+        <span className="org-tgrid__group-count">
+          {count} task{count === 1 ? '' : 's'}
+        </span>
+      </button>
+    </div>
+  );
+}
+
 const GRID_PRIORITY_VALUES = ['normal', 'high', 'stopper'] as const;
 
 /** Priority cell editor: the coloured flag, with a flag menu to change it. */
@@ -310,6 +347,16 @@ export function TaskGridView({
   const setHiddenCols = useTasksStore((s) => s.setHiddenGridCols);
 
   const [sorting, setSorting] = useState<SortingState>([]);
+  const gridSortBy = useTasksStore((s) => s.gridSortBy);
+  const setGridSortBy = useTasksStore((s) => s.setGridSortBy);
+  const [collapsedEntities, setCollapsedEntities] = useState<ReadonlySet<string>>(new Set());
+  const toggleEntity = (key: string) =>
+    setCollapsedEntities((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
   const [colWidths, setColWidths] = useState<Record<string, number>>({});
   const [chooserOpen, setChooserOpen] = useState(false);
 
@@ -364,7 +411,7 @@ export function TaskGridView({
           header: 'Status',
           accessorKey: 'status',
           size: 100,
-          cell: (ctx) => <StatusChip status={String(ctx.getValue())} compact />,
+          cell: (ctx) => <StatusMenu task={ctx.row.original} />,
         },
         {
           id: 'ideal_finish_date',
@@ -461,7 +508,7 @@ export function TaskGridView({
         header: 'Status',
         accessorKey: 'status',
         size: 105,
-        cell: (ctx) => <StatusChip status={String(ctx.getValue())} compact />,
+        cell: (ctx) => <StatusMenu task={ctx.row.original} />,
       },
       {
         id: 'artists',
@@ -634,7 +681,6 @@ export function TaskGridView({
         cell: (ctx) => <span className="org-tgrid__mono">{String(ctx.getValue() ?? 0)}</span>,
       },
       { id: 'retake_count', header: 'Retakes', accessorKey: 'retake_count', size: 74 },
-      { id: 'complexity_rating', header: 'Complexity', accessorKey: 'complexity_rating', size: 88 },
       { id: 'version_count', header: 'Versions', accessorKey: 'version_count', size: 78 },
       { id: 'upstream_count', header: 'Upstream', accessorKey: 'upstream_count', size: 80 },
       {
@@ -664,9 +710,13 @@ export function TaskGridView({
   );
 
   const shownTasks = useMemo(
-    () => (tasks as AnyTaskRow[]).filter((t) => !hiddenGrid.hiddenRows.has(t.id)),
+    () =>
+      presortTasks(
+        (tasks as AnyTaskRow[]).filter((t) => !hiddenGrid.hiddenRows.has(t.id)),
+        gridSortBy,
+      ),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [tasks, hiddenGrid.count],
+    [tasks, hiddenGrid.count, gridSortBy],
   );
   const gridHiddenCount = hiddenGrid.count;
   const showAllGrid = hiddenGrid.showAll;
@@ -681,10 +731,23 @@ export function TaskGridView({
     getSortedRowModel: getSortedRowModel(),
   });
 
-  const rows = table.getRowModel().rows;
+  const sortedRows = table.getRowModel().rows;
+  // By entity: a header line per entity that collapses its tasks. `rows` are the task lines shown.
+  const { items, shownRows: rows } = useMemo(
+    () =>
+      buildGridItems(sortedRows, (r) => r.original, gridSortBy === 'entity', collapsedEntities),
+    [sortedRows, gridSortBy, collapsedEntities],
+  );
+  const itemIndexOfRow = useMemo(() => {
+    const out: number[] = [];
+    items.forEach((it, i) => {
+      if (it.kind === 'row') out[it.rowIndex] = i;
+    });
+    return out;
+  }, [items]);
   const scrollRef = useRef<HTMLDivElement>(null);
   const vizer = useVirtualizer({
-    count: rows.length,
+    count: items.length,
     getScrollElement: () => scrollRef.current,
     estimateSize: () => GRID_ROW_PX,
     overscan: 15,
@@ -810,7 +873,7 @@ export function TaskGridView({
     };
     setFocus(next);
     if (!e.shiftKey) setAnchor(next);
-    vizer.scrollToIndex(next.r);
+    vizer.scrollToIndex(itemIndexOfRow[next.r] ?? next.r);
     const rowTask = rows[next.r]?.original;
     if (rowTask && !e.shiftKey) onSelectTask(rowTask.id);
   };
@@ -846,7 +909,7 @@ export function TaskGridView({
           ? ('priority' as const)
           : /date|start|finish|due/.test(id)
             ? ('date' as const)
-            : /hours|bid|logged|count|complexity/.test(id)
+            : /hours|bid|logged|count/.test(id)
               ? ('number' as const)
               : ('text' as const);
     try {
@@ -879,13 +942,34 @@ export function TaskGridView({
     <div className="org-tgrid" data-ui="task-grid-view">
       <div className="org-tgrid__toolbar">
         <Text size="sm" variant="accent">
-          Showing {rows.length} of {total} tasks
+          Showing {sortedRows.length} of {total} tasks
           {gridHiddenCount > 0 ? ` · ${gridHiddenCount} hidden` : ''}
           {range
             ? ` · ${(range.r1 - range.r0 + 1) * (range.c1 - range.c0 + 1)} cell(s) selected — Ctrl+C to copy`
             : ''}
         </Text>
         <div className="org-tgrid__tools">
+          <span className="org-tgrid__sortby">
+            <Text size="sm" variant="muted">
+              Sort by
+            </Text>
+            <SegmentedControl<GridSortBy>
+              size="sm"
+              ariaLabel="Sort tasks by"
+              value={gridSortBy}
+              onChange={(v) => {
+                setGridSortBy(v);
+                // A preset replaces any column sort, so its order is what you see.
+                setSorting([]);
+              }}
+              options={[
+                { value: 'none', label: 'Default' },
+                { value: 'due', label: 'Due date' },
+                { value: 'priority', label: 'Priority' },
+                { value: 'entity', label: 'Entity' },
+              ]}
+            />
+          </span>
           {!isClient && (
             <>
               <Popover
@@ -1016,7 +1100,21 @@ export function TaskGridView({
 
         <VirtualTableBody height={vizer.getTotalSize()}>
           {vizer.getVirtualItems().map((vRow) => {
-            const row = rows[vRow.index]!;
+            const item = items[vRow.index]!;
+            if (item.kind === 'group') {
+              return (
+                <EntityGroupRow
+                  key={`group:${item.key}`}
+                  start={vRow.start}
+                  label={item.label}
+                  count={item.count}
+                  collapsed={item.collapsed}
+                  onToggle={() => toggleEntity(item.key)}
+                />
+              );
+            }
+            const row = item.row;
+            const rIdx = item.rowIndex;
             const original = row.original;
             return (
               <ContextMenu
@@ -1050,7 +1148,6 @@ export function TaskGridView({
                     {row.getVisibleCells().map((cell, cIdx) => {
                       const colId = cell.column.id;
                       const defW = Number(cell.column.columnDef.size ?? 115);
-                      const rIdx = vRow.index;
                       const inRange =
                         !!range &&
                         rIdx >= range.r0 &&

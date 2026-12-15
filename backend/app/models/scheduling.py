@@ -59,14 +59,14 @@ class UserWorkException(Base):
 
 
 class ActivationPeriod(TimestampMixin, Base):
-    """'Active on the project from start to end' for a department, studio/company or user."""
+    """'Active on the project from start to end' for a department, studio/studio or user."""
 
     __tablename__ = "activation_periods"
     __table_args__ = (
         CheckConstraint("start_date <= end_date", name="ck_activation_dates"),
         CheckConstraint(
             "(CASE WHEN department_id IS NULL THEN 0 ELSE 1 END)"
-            " + (CASE WHEN company_id IS NULL THEN 0 ELSE 1 END)"
+            " + (CASE WHEN studio_id IS NULL THEN 0 ELSE 1 END)"
             " + (CASE WHEN user_id IS NULL THEN 0 ELSE 1 END) = 1",
             name="ck_activation_single_target",
         ),
@@ -76,8 +76,8 @@ class ActivationPeriod(TimestampMixin, Base):
     department_id: Mapped[uuid.UUID | None] = mapped_column(
         Uuid, ForeignKey("departments.id", ondelete="CASCADE"), index=True, nullable=True
     )
-    company_id: Mapped[uuid.UUID | None] = mapped_column(
-        Uuid, ForeignKey("companies.id", ondelete="CASCADE"), index=True, nullable=True
+    studio_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("studios.id", ondelete="CASCADE"), index=True, nullable=True
     )
     user_id: Mapped[uuid.UUID | None] = mapped_column(
         Uuid, ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=True
@@ -93,23 +93,23 @@ class ActivationPeriod(TimestampMixin, Base):
     def target_kind(self) -> str:
         if self.department_id is not None:
             return "department"
-        if self.company_id is not None:
-            return "company"
+        if self.studio_id is not None:
+            return "studio"
         return "user"
 
     @property
     def target_id(self) -> uuid.UUID:
-        return self.department_id or self.company_id or self.user_id  # type: ignore[return-value]
+        return self.department_id or self.studio_id or self.user_id  # type: ignore[return-value]
 
 
-class CompanyComment(Base):
+class StudioComment(Base):
     """Dated note on a studio / client / group, with its author."""
 
-    __tablename__ = "company_comments"
+    __tablename__ = "studio_comments"
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
-    company_id: Mapped[uuid.UUID] = mapped_column(
-        Uuid, ForeignKey("companies.id", ondelete="CASCADE"), index=True, nullable=False
+    studio_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("studios.id", ondelete="CASCADE"), index=True, nullable=False
     )
     author_id: Mapped[uuid.UUID | None] = mapped_column(
         Uuid, ForeignKey("users.id", ondelete="SET NULL"), nullable=True
@@ -120,14 +120,14 @@ class CompanyComment(Base):
     )
 
 
-class CompanyMember(Base):
-    """Links a person to a studio or group in addition to their primary company."""
+class StudioMember(Base):
+    """Links a person to a studio or group in addition to their primary studio."""
 
-    __tablename__ = "company_members"
-    __table_args__ = (UniqueConstraint("company_id", "user_id", name="uq_company_member"),)
+    __tablename__ = "studio_members"
+    __table_args__ = (UniqueConstraint("studio_id", "user_id", name="uq_studio_member"),)
 
-    company_id: Mapped[uuid.UUID] = mapped_column(
-        Uuid, ForeignKey("companies.id", ondelete="CASCADE"), primary_key=True
+    studio_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("studios.id", ondelete="CASCADE"), primary_key=True
     )
     user_id: Mapped[uuid.UUID] = mapped_column(
         Uuid, ForeignKey("users.id", ondelete="CASCADE"), primary_key=True, index=True

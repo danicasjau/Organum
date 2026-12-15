@@ -17,13 +17,13 @@ import {
 import { useCssVarRef } from '../../components/ui/_internal/useCssVar';
 import {
   apiClient,
-  type CompanyOut,
+  type LinkedStudioOut,
   type DepartmentOut,
   type UserOut,
 } from '../../lib/api/client';
 import { deptColorHex } from '../departments/deptColors';
 import { ActivationPeriodsEditor } from './ActivationPeriodsEditor';
-import { CompanyLogo } from './CompanyLogo';
+import { StudioLogo } from './StudioLogo';
 import './people.css';
 
 type DeptPatch = { short_code?: string; color?: string; is_active?: boolean };
@@ -34,17 +34,17 @@ function ColorBar({ color }: { color: string }) {
   return <span ref={ref} className="org-dp__bar" aria-hidden="true" />;
 }
 
-function useToggleCompanyDept(projectUuid: string | null) {
+function useToggleStudioDept(projectUuid: string | null) {
   const queryClient = useQueryClient();
   const toast = useToast();
-  return async (c: CompanyOut, deptId: string) => {
+  return async (c: LinkedStudioOut, deptId: string) => {
     const has = (c.department_ids ?? []).includes(deptId);
     const ids = has
       ? (c.department_ids ?? []).filter((x) => x !== deptId)
       : [...(c.department_ids ?? []), deptId];
     try {
-      await apiClient.setCompanyDepartments(c.id, ids, projectUuid);
-      await queryClient.invalidateQueries({ queryKey: ['companies', projectUuid] });
+      await apiClient.setStudioDepartments(c.id, ids, projectUuid);
+      await queryClient.invalidateQueries({ queryKey: ['linked-studios', projectUuid] });
       toast.push('success', `${c.name}: ${has ? 'unlinked from' : 'linked to'} department`);
     } catch (err) {
       toast.push('danger', err instanceof Error ? err.message : 'Update failed');
@@ -52,29 +52,29 @@ function useToggleCompanyDept(projectUuid: string | null) {
   };
 }
 
-/** People, companies and activation periods of one department. */
+/** People, studios and activation periods of one department. */
 export function DepartmentDetail({
   department,
   users,
-  companies,
+  studios,
   projectUuid,
-  canManageCompanies,
+  canManageStudios,
   canEditActivation,
 }: {
   department: DepartmentOut;
   users: ReadonlyArray<UserOut>;
-  companies: ReadonlyArray<CompanyOut>;
+  studios: ReadonlyArray<LinkedStudioOut>;
   projectUuid: string | null;
-  canManageCompanies: boolean;
+  canManageStudios: boolean;
   canEditActivation: boolean;
 }) {
-  const toggleCompanyDept = useToggleCompanyDept(projectUuid);
+  const toggleStudioDept = useToggleStudioDept(projectUuid);
   const people = users.filter((u) => (u.department_ids ?? []).includes(department.id));
-  const linkedCompanies = companies.filter((c) => (c.department_ids ?? []).includes(department.id));
-  const byCompany = new Map<string, UserOut[]>();
+  const linkedStudios = studios.filter((c) => (c.department_ids ?? []).includes(department.id));
+  const byStudio = new Map<string, UserOut[]>();
   for (const u of people) {
-    const k = u.company_name ?? 'No company';
-    byCompany.set(k, [...(byCompany.get(k) ?? []), u]);
+    const k = u.studio_name ?? 'No studio';
+    byStudio.set(k, [...(byStudio.get(k) ?? []), u]);
   }
   return (
     <>
@@ -85,7 +85,7 @@ export function DepartmentDetail({
           </Text>
         ) : (
           <div className="org-dp__people">
-            {[...byCompany.entries()].map(([co, list]) => (
+            {[...byStudio.entries()].map(([co, list]) => (
               <div key={co} className="org-dp__pgroup">
                 <Text size="sm" variant="muted">
                   {co} ({list.length})
@@ -113,10 +113,10 @@ export function DepartmentDetail({
         )}
       </Panel>
 
-      <Panel title={`Companies (${linkedCompanies.length})`}>
-        <div className="org-dp__companies">
-          {companies.map((c) => {
-            const linked = linkedCompanies.some((x) => x.id === c.id);
+      <Panel title={`Studios (${linkedStudios.length})`}>
+        <div className="org-dp__studios">
+          {studios.map((c) => {
+            const linked = linkedStudios.some((x) => x.id === c.id);
             return (
               <button
                 key={c.id}
@@ -124,15 +124,15 @@ export function DepartmentDetail({
                 className="org-dp__co"
                 data-linked={linked ? 'true' : undefined}
                 aria-pressed={linked}
-                disabled={!canManageCompanies}
+                disabled={!canManageStudios}
                 title={
-                  canManageCompanies
+                  canManageStudios
                     ? `${linked ? 'Unlink' : 'Link'} ${c.name}`
                     : c.name
                 }
-                onClick={() => void toggleCompanyDept(c, department.id)}
+                onClick={() => void toggleStudioDept(c, department.id)}
               >
-                <CompanyLogo company={c} projectUuid={projectUuid} size="sm" />
+                <StudioLogo studio={c} size="sm" />
                 <span>{c.name}</span>
                 {linked && <Icon name="check" size="sm" />}
               </button>
@@ -154,18 +154,18 @@ export function DepartmentDetail({
 }
 
 /**
- * Departments workspace, same layout as Users and Companies: the list on the
- * left, the selected department's settings, people and linked companies on the
- * right. The "Matrix" view shows every department against every company
- * (people per intersection; click to link or unlink a company).
+ * Departments workspace, same layout as Users and Studios: the list on the
+ * left, the selected department's settings, people and linked studios on the
+ * right. The "Matrix" view shows every department against every studio
+ * (people per intersection; click to link or unlink a studio).
  */
 export function DepartmentsSection({
   departments,
   users,
-  companies,
+  studios,
   projectUuid,
   canManage,
-  canManageCompanies,
+  canManageStudios,
   canEditActivation,
   colorValue,
   onColor,
@@ -175,10 +175,10 @@ export function DepartmentsSection({
 }: {
   departments: ReadonlyArray<DepartmentOut>;
   users: ReadonlyArray<UserOut>;
-  companies: ReadonlyArray<CompanyOut>;
+  studios: ReadonlyArray<LinkedStudioOut>;
   projectUuid: string | null;
   canManage: boolean;
-  canManageCompanies: boolean;
+  canManageStudios: boolean;
   canEditActivation: boolean;
   colorValue: (d: DepartmentOut) => string;
   onColor: (d: DepartmentOut, hex: string) => void;
@@ -211,9 +211,9 @@ export function DepartmentsSection({
     }
     return m;
   }, [users]);
-  const companiesByDept = useMemo(() => {
-    const m = new Map<string, CompanyOut[]>();
-    for (const c of companies) {
+  const studiosByDept = useMemo(() => {
+    const m = new Map<string, LinkedStudioOut[]>();
+    for (const c of studios) {
       for (const id of c.department_ids ?? []) {
         const list = m.get(id) ?? [];
         list.push(c);
@@ -221,9 +221,9 @@ export function DepartmentsSection({
       }
     }
     return m;
-  }, [companies]);
+  }, [studios]);
 
-  const toggleCompanyDept = useToggleCompanyDept(projectUuid);
+  const toggleStudioDept = useToggleStudioDept(projectUuid);
 
   const create = async (e?: FormEvent) => {
     e?.preventDefault();
@@ -248,7 +248,7 @@ export function DepartmentsSection({
           onChange={setView}
           options={[
             { value: 'list', label: 'List', title: 'List and settings' },
-            { value: 'matrix', label: 'Matrix', title: 'Departments × companies' },
+            { value: 'matrix', label: 'Matrix', title: 'Departments × studios' },
           ]}
         />
       )}
@@ -314,15 +314,15 @@ export function DepartmentsSection({
         <section className="org-co__master org-dp__matrix-wrap">
           {header}
           <div className="org-dp__matrix-scroll">
-            <table className="org-dp__matrix" aria-label="Departments by company">
+            <table className="org-dp__matrix" aria-label="Departments by studio">
               <thead>
                 <tr>
                   <th scope="col">Department</th>
-                  {companies.map((c) => (
+                  {studios.map((c) => (
                     <th key={c.id} scope="col" title={c.name}>
                       <span className="org-dp__mcol">
-                        <CompanyLogo company={c} projectUuid={projectUuid} size="sm" />
-                        <span>{c.short_code}</span>
+                        <StudioLogo studio={c} size="sm" />
+                        <span>{c.name}</span>
                       </span>
                     </th>
                   ))}
@@ -347,24 +347,24 @@ export function DepartmentsSection({
                           <span>{d.name}</span>
                         </button>
                       </th>
-                      {companies.map((c) => {
+                      {studios.map((c) => {
                         const linked = (c.department_ids ?? []).includes(d.id);
-                        const n = people.filter((u) => u.company_id === c.id).length;
+                        const n = people.filter((u) => u.studio_id === c.id).length;
                         return (
                           <td key={c.id}>
                             <button
                               type="button"
                               className="org-dp__cell"
                               data-linked={linked ? 'true' : undefined}
-                              disabled={!canManageCompanies}
+                              disabled={!canManageStudios}
                               aria-pressed={linked}
                               aria-label={`${c.name} × ${d.name}: ${linked ? 'linked' : 'not linked'}, ${n} people`}
                               title={
-                                canManageCompanies
+                                canManageStudios
                                   ? `${linked ? 'Unlink' : 'Link'} ${c.name} ${linked ? 'from' : 'to'} ${d.name}`
                                   : undefined
                               }
-                              onClick={() => void toggleCompanyDept(c, d.id)}
+                              onClick={() => void toggleStudioDept(c, d.id)}
                             >
                               {linked ? <Icon name="check" size="sm" /> : null}
                               {n > 0 && <span className="org-dp__cell-n">{n}</span>}
@@ -380,7 +380,7 @@ export function DepartmentsSection({
             </table>
           </div>
           <Text size="sm" variant="muted">
-            ✓ = the company covers the department · number = people of that company in it.
+            ✓ = the studio covers the department · number = people of that studio in it.
           </Text>
         </section>
         {createDialog}
@@ -417,8 +417,8 @@ export function DepartmentsSection({
                 <span className="org-dp__stat" title="People">
                   <Icon name="users" size="sm" /> {peopleByDept.get(d.id)?.length ?? 0}
                 </span>
-                <span className="org-dp__stat" title="Companies">
-                  <Icon name="building" size="sm" /> {companiesByDept.get(d.id)?.length ?? 0}
+                <span className="org-dp__stat" title="Studios">
+                  <Icon name="building" size="sm" /> {studiosByDept.get(d.id)?.length ?? 0}
                 </span>
               </button>
             );
@@ -487,9 +487,9 @@ export function DepartmentsSection({
             <DepartmentDetail
               department={selected}
               users={users}
-              companies={companies}
+              studios={studios}
               projectUuid={projectUuid}
-              canManageCompanies={canManageCompanies}
+              canManageStudios={canManageStudios}
               canEditActivation={canEditActivation}
             />
           </div>

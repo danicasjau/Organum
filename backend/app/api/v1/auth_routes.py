@@ -109,7 +109,7 @@ async def _me(
                 "role_id": str(account.id),
                 "role_name": account.role,
                 "role_label": account.role,
-                "company_id": None,
+                "studio_id": None,
                 "avatar_file": None,
                 "daily_capacity_hours": 8.0,
                 "timezone": "UTC",
@@ -125,7 +125,6 @@ async def _me(
             "capabilities": sorted(await ids.capabilities_for(app_db, account.role)),
         }
     payload["account_id"] = str(account.id)
-    payload["power"] = account.power
     payload["is_super"] = ids.is_super(account.role)
     payload["studio_id"] = str(account.studio_id) if account.studio_id else None
     return AuthMeOut.model_validate(payload)
@@ -404,7 +403,6 @@ async def create_initial_account(
         password_hash=hash_password(payload.password),
         display_name=display_name,
         role="admin",
-        power=100,
         active=True,
         must_change_password=False,
         has_initial_password=False,

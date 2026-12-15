@@ -15,9 +15,9 @@ from app.models.identity import Account, AccountSession
 from app.models.project_db import FileEntry, Product, ProductVersion, Task
 from app.models.user import (
     CapacityPermission,
-    CompanyDepartment,
     Role,
     RolePermission,
+    StudioDepartment,
     TaskAssignment,
     TaskShare,
     User,
@@ -25,7 +25,7 @@ from app.models.user import (
     VersionShare,
 )
 from app.services.identity_service import is_super
-from app.services.resolver import COMMENT, EDIT
+from app.services.resolver import CAPABILITIES, COMMENT, EDIT
 
 ALL_PERMISSION_KEYS: tuple[str, ...] = (
     "task.view",
@@ -104,23 +104,55 @@ WRITE_PERMISSION_KEYS: frozenset[str] = frozenset(
     }
 )
 
-DATE_PERMISSIONS: frozenset[str] = frozenset({"task.edit_schedule", "milestone.edit"})
-
-VALID_SCOPES: tuple[str, ...] = ("all", "company", "mine", "shared", "none")
+VALID_SCOPES: tuple[str, ...] = ("all", "studio", "mine", "shared", "none")
 VALID_CAPACITIES: tuple[str, ...] = ("artist", "lead", "supervisor")
 
-DEFAULT_ROLES: list[tuple[str, str, int, bool]] = [
-    ("admin", "Administrator", 100, True),
-    ("executive_producer", "Executive Producer", 95, True),
-    ("producer", "Production", 80, True),
-    ("director", "Director", 75, True),
-    ("supervisor", "Supervisor", 60, True),
-    ("lead", "Lead", 50, True),
-    ("writer", "Guionista", 40, True),
-    ("artist", "Artist", 40, True),
-    ("external", "External", 20, True),
-    ("client", "Client", 10, True),
+DEFAULT_ROLES: list[tuple[str, str]] = [
+    ("admin", "Administrator"),
+    ("executive_producer", "Executive Producer"),
+    ("producer", "Production"),
+    ("director", "Director"),
+    ("supervisor", "Supervisor"),
+    ("lead", "Lead"),
+    ("writer", "Guionista"),
+    ("artist", "Artist"),
+    ("external", "External"),
+    ("client", "Client"),
 ]
+
+# Keys a person can be given or refused one by one in a project (ProjectMember.extra_permissions):
+# every project permission and every global capability.
+OVERRIDE_KEYS: frozenset[str] = frozenset(ALL_PERMISSION_KEYS) | frozenset(CAPABILITIES)
+# The last Admin can never lose these: someone must always be able to manage people and roles.
+LAST_ADMIN_KEYS: frozenset[str] = frozenset({"role.manage", "user.manage"})
+
+
+def apply_overrides(
+    permissions: dict[str, str],
+    capacity_permissions: dict[str, set[str]],
+    capabilities: set[str],
+    overrides: dict[str, str],
+) -> set[str]:
+    """Apply one person's overrides in place; they always beat the role. Returns the denied keys.
+
+    "allow" gives the permission on everything ("all") and the capability; "deny" removes both,
+    including what a task capacity would grant.
+    """
+    denied: set[str] = set()
+    for key, choice in overrides.items():
+        if choice == "allow":
+            if key in permissions:
+                permissions[key] = "all"
+            if key in CAPABILITIES:
+                capabilities.add(key)
+        elif choice == "deny":
+            denied.add(key)
+            if key in permissions:
+                permissions[key] = "none"
+            for granted in capacity_permissions.values():
+                granted.discard(key)
+            capabilities.discard(key)
+    return denied
 
 
 def _build_default_role_matrix() -> dict[str, dict[str, str]]:
@@ -185,13 +217,13 @@ def _build_default_role_matrix() -> dict[str, dict[str, str]]:
 
     external_perms = {k: "none" for k in ALL_PERMISSION_KEYS}
     for k in ("task.view", "task.comment", "media.view", "product.view"):
-        external_perms[k] = "company"
+        external_perms[k] = "studio"
 
     client_perms = {k: "none" for k in ALL_PERMISSION_KEYS}
     for k in ("task.view", "task.comment", "media.view", "product.view", "task.approve.client"):
         client_perms[k] = "shared"
 
-    # Leads and above create and modify entities (each project also sets a minimum power).
+    # Leads and above create and modify entities.
     for perms in (supervisor_perms, lead_perms):
         perms["entity.create"] = "all"
         perms["entity.modify"] = "all"
@@ -259,23 +291,24 @@ class AuthContext:
     session: AccountSession
     permissions: dict[str, str]
     capacity_permissions: dict[str, set[str]]
-    user_company_dept_ids: set[UUID]
+    user_studio_dept_ids: set[UUID]
     user_dept_ids: set[UUID]
     my_task_capacities: dict[UUID, list[str]]
     account: Account
     capabilities: set[str] = field(default_factory=set)
     # Only entities with explicit rules appear here (resolver level per entity).
-    drag_power_min: int = 0
     entity_levels: dict[UUID, int] = field(default_factory=dict)
     hidden_folders: set[str] = field(default_factory=set)
+    # Keys this person was refused one by one in this project; they bind Admins too.
+    denied: set[str] = field(default_factory=set)
 
     @property
     def is_super(self) -> bool:
-        """Admin and Executive Producer bypass every scope check."""
+        """Admin and Executive Producer bypass every scope check (but not their own denies)."""
         return is_super(self.account.role)
 
     def has_any_scope(self, perm: str) -> bool:
-        if perm in DATE_PERMISSIONS and self.account.power < self.drag_power_min:
+        if perm in self.denied:
             return False
         if self.role.name == "admin":
             return True
@@ -330,15 +363,14 @@ async def seed_project_auth(
 ) -> None:
     """Idempotently seed system roles, default permissions and capacities."""
     existing_roles = {r.name: r for r in (await db.execute(select(Role))).scalars().all()}
-    for name, label, rank, is_sys in DEFAULT_ROLES:
+    for name, label in DEFAULT_ROLES:
         role = existing_roles.get(name)
         if role is None:
             role = Role(
                 id=role_uuid_for_name(name),
                 name=name,
                 label=label,
-                rank=rank,
-                is_system=is_sys,
+                is_system=True,
             )
             db.add(role)
             existing_roles[name] = role
@@ -423,13 +455,13 @@ async def load_user_permissions_bundle(
     for cp in cap_rows:
         caps.setdefault(cp.assignment_role, set()).add(cp.permission_key)
 
-    comp_depts: set[UUID] = set()
-    if user.company_id is not None:
-        comp_depts = set(
+    studio_depts: set[UUID] = set()
+    if user.studio_id is not None:
+        studio_depts = set(
             (
                 await db.execute(
-                    select(CompanyDepartment.department_id).where(
-                        CompanyDepartment.company_id == user.company_id
+                    select(StudioDepartment.department_id).where(
+                        StudioDepartment.studio_id == user.studio_id
                     )
                 )
             )
@@ -458,7 +490,7 @@ async def load_user_permissions_bundle(
     for tid, arole in assign_rows:
         my_caps.setdefault(tid, []).append(str(arole))
 
-    return role, perms, caps, comp_depts, user_depts, my_caps
+    return role, perms, caps, studio_depts, user_depts, my_caps
 
 
 async def _task_in_scope(
@@ -473,10 +505,10 @@ async def _task_in_scope(
         return False
     if scope == "mine":
         return task.id in auth.my_task_capacities
-    if scope == "company":
-        if task.department_id in auth.user_company_dept_ids:
+    if scope == "studio":
+        if task.department_id in auth.user_studio_dept_ids:
             return True
-        if auth.user.company_id is None:
+        if auth.user.studio_id is None:
             return False
         match = (
             await db.execute(
@@ -484,19 +516,19 @@ async def _task_in_scope(
                 .join(User, User.id == TaskAssignment.user_id)
                 .where(
                     TaskAssignment.task_id == task.id,
-                    User.company_id == auth.user.company_id,
+                    User.studio_id == auth.user.studio_id,
                 )
             )
         ).first()
         return match is not None
     if scope == "shared":
-        if auth.user.company_id is None:
+        if auth.user.studio_id is None:
             return False
         t_share = (
             await db.execute(
                 select(TaskShare.task_id).where(
                     TaskShare.task_id == task.id,
-                    TaskShare.company_id == auth.user.company_id,
+                    TaskShare.studio_id == auth.user.studio_id,
                 )
             )
         ).first()
@@ -509,7 +541,7 @@ async def _task_in_scope(
                 .join(Product, Product.id == ProductVersion.product_id)
                 .where(
                     Product.task_id == task.id,
-                    VersionShare.company_id == auth.user.company_id,
+                    VersionShare.studio_id == auth.user.studio_id,
                 )
             )
         ).first()
@@ -526,15 +558,13 @@ async def can(
     """Central two-layer permission resolver (§3.2). Returns (allowed, via)."""
     if auth.project_status == "archived" and perm in WRITE_PERMISSION_KEYS and not auth.is_super:
         return False, None
+    if perm in auth.denied:
+        return False, None
     if auth.role.name == "admin":
         return True, "role:admin"
     if auth.is_super and auth.permissions.get(perm, "none") != "none":
         return True, f"role:{auth.role.name}"
     if task is not None and not entity_level_allows(auth, task.entity_id, perm):
-        return False, None
-
-    # Moving dates also needs the power threshold from global Settings.
-    if perm in DATE_PERMISSIONS and auth.account.power < auth.drag_power_min:
         return False, None
 
     scope = auth.permissions.get(perm, "none")
@@ -575,6 +605,8 @@ async def visible_task_ids(
     perm: str = "task.view",
 ) -> set[UUID] | None:
     """Return None when unrestricted ('all'), or set of permitted task IDs for SQL scoping."""
+    if perm in auth.denied:
+        return set()
     if auth.is_super:
         return None
     scope = auth.permissions.get(perm, "none")
@@ -584,12 +616,12 @@ async def visible_task_ids(
     ids: set[UUID] = set(auth.my_task_capacities.keys()) if scope != "shared" else set()
     # Clients only see shared tasks/versions
     if scope == "shared":
-        if auth.user.company_id is None:
+        if auth.user.studio_id is None:
             return set()
         t_rows = (
             (
                 await db.execute(
-                    select(TaskShare.task_id).where(TaskShare.company_id == auth.user.company_id)
+                    select(TaskShare.task_id).where(TaskShare.studio_id == auth.user.studio_id)
                 )
             )
             .scalars()
@@ -601,7 +633,7 @@ async def visible_task_ids(
                     select(Product.task_id)
                     .join(ProductVersion, ProductVersion.product_id == Product.id)
                     .join(VersionShare, VersionShare.version_id == ProductVersion.id)
-                    .where(VersionShare.company_id == auth.user.company_id)
+                    .where(VersionShare.studio_id == auth.user.studio_id)
                 )
             )
             .scalars()
@@ -611,31 +643,31 @@ async def visible_task_ids(
         ids.update(v_rows)
         return ids
 
-    if scope == "company":
-        if auth.user_company_dept_ids:
+    if scope == "studio":
+        if auth.user_studio_dept_ids:
             dept_tasks = (
                 (
                     await db.execute(
-                        select(Task.id).where(Task.department_id.in_(auth.user_company_dept_ids))
+                        select(Task.id).where(Task.department_id.in_(auth.user_studio_dept_ids))
                     )
                 )
                 .scalars()
                 .all()
             )
             ids.update(dept_tasks)
-        if auth.user.company_id is not None:
-            comp_assign_tasks = (
+        if auth.user.studio_id is not None:
+            studio_assign_tasks = (
                 (
                     await db.execute(
                         select(TaskAssignment.task_id)
                         .join(User, User.id == TaskAssignment.user_id)
-                        .where(User.company_id == auth.user.company_id)
+                        .where(User.studio_id == auth.user.studio_id)
                     )
                 )
                 .scalars()
                 .all()
             )
-            ids.update(comp_assign_tasks)
+            ids.update(studio_assign_tasks)
     elif scope == "mine":
         ids.update(auth.my_task_capacities.keys())
 
@@ -646,13 +678,13 @@ async def visible_task_ids(
     return ids
 
 
-async def client_shared_version_ids(db: AsyncSession, company_id: UUID | None) -> set[UUID]:
-    if company_id is None:
+async def client_shared_version_ids(db: AsyncSession, studio_id: UUID | None) -> set[UUID]:
+    if studio_id is None:
         return set()
     rows = (
         (
             await db.execute(
-                select(VersionShare.version_id).where(VersionShare.company_id == company_id)
+                select(VersionShare.version_id).where(VersionShare.studio_id == studio_id)
             )
         )
         .scalars()
@@ -680,13 +712,13 @@ async def can_access_file(
     entry, task, version_id = row
 
     if auth.role.name == "client":
-        if auth.user.company_id is None:
+        if auth.user.studio_id is None:
             raise NotFoundError("file", str(file_id))
         shared = (
             await db.execute(
                 select(VersionShare.version_id).where(
                     VersionShare.version_id == version_id,
-                    VersionShare.company_id == auth.user.company_id,
+                    VersionShare.studio_id == auth.user.studio_id,
                 )
             )
         ).first()
@@ -715,7 +747,7 @@ def serialize_auth_payload(
             "role_id": str(auth.role.id),
             "role_name": auth.role.name,
             "role_label": auth.role.label,
-            "company_id": str(auth.user.company_id) if auth.user.company_id else None,
+            "studio_id": str(auth.user.studio_id) if auth.user.studio_id else None,
             "avatar_file": auth.user.avatar_file,
             "daily_capacity_hours": auth.user.daily_capacity_hours,
             "timezone": auth.user.timezone,

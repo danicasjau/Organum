@@ -5,11 +5,12 @@ from __future__ import annotations
 import hashlib
 import secrets
 from collections import defaultdict
+from collections.abc import Mapping
 from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.settings import Settings
@@ -19,7 +20,7 @@ from app.models.identity import (
     AccountSession,
     AppAudit,
     AppSetting,
-    DefaultListItem,
+    CustomRole,
     PermissionGrant,
     ProjectInfo,
     ProjectMember,
@@ -30,23 +31,15 @@ from app.services.resolver import (
     CAPABILITIES,
     DEFAULT_CAPABILITIES,
     LEVELS,
-    ROLE_POWER,
     SUPER_ROLES,
+    SYSTEM_ROLE_LABELS,
+    SYSTEM_ROLES,
     Grant,
 )
 
 # Local projections never authenticate: this is not a valid argon2 hash.
 UNUSABLE_PASSWORD = "!global-account"
-DEFAULT_SETTINGS: dict[str, Any] = {"power.drag_dates": 50}
-
-
-async def default_departments(db: AsyncSession) -> list[str]:
-    rows = await db.execute(
-        select(DefaultListItem.name)
-        .where(DefaultListItem.kind == "department")
-        .order_by(DefaultListItem.sort_order)
-    )
-    return list(rows.scalars())
+DEFAULT_SETTINGS: dict[str, Any] = {}
 
 
 def is_super(role: str) -> bool:
@@ -107,16 +100,22 @@ async def capabilities_for(db: AsyncSession, role: str) -> set[str]:
 async def member_capabilities(
     db: AsyncSession, account: Account, member: ProjectMember | None
 ) -> set[str]:
-    """Role cap, then per-project removals. Project settings never add beyond the role cap."""
+    """The role's capabilities (the project role when one is set), then the person's own
+    overrides in this project, which always win: "allow" adds, "deny" removes."""
     if is_super(account.role):
-        return set(CAPABILITIES)
-    cap = await capabilities_for(db, account.role)
-    if member is None:
-        return cap
-    if member.role_override:
-        cap &= await capabilities_for(db, member.role_override)
-    denied = {k for k, v in (member.extra_permissions or {}).items() if v == "deny"}
-    return cap - denied
+        cap = set(CAPABILITIES)
+    elif member is not None and member.role_override:
+        cap = await capabilities_for(db, member.role_override)
+    else:
+        cap = await capabilities_for(db, account.role)
+    for key, choice in ((member.extra_permissions or {}) if member else {}).items():
+        if key not in CAPABILITIES:
+            continue
+        if choice == "allow":
+            cap.add(key)
+        elif choice == "deny":
+            cap.discard(key)
+    return cap
 
 
 def effective_role(account: Account, member: ProjectMember | None) -> str:
@@ -173,7 +172,6 @@ async def load_grants(db: AsyncSession, project_uuid: str) -> list[Grant]:
             r.resource_id,
             r.effect,
             LEVELS.get(r.level, 1),
-            r.author_power,
         )
         for r in rows
     ]
@@ -226,9 +224,81 @@ async def revoke_sessions(db: AsyncSession, account_id: UUID) -> None:
 
 async def _local_role(db: AsyncSession, name: str) -> Role:
     role = (await db.execute(select(Role).where(Role.name == name))).scalar_one_or_none()
+    if role is None and name not in SYSTEM_ROLES:
+        # A custom role reaches this project for the first time: it starts with no permission
+        # (absent rows mean "none"); Admins fill its column in the project's role matrix.
+        role = Role(name=name, label=name.replace("_", " ").title(), is_system=False)
+        db.add(role)
+        await db.flush()
     if role is None:
         role = (await db.execute(select(Role).where(Role.name == "artist"))).scalar_one()
     return role
+
+
+# --- roles ------------------------------------------------------------------------------------
+
+
+async def custom_roles(db: AsyncSession) -> dict[str, str]:
+    rows = await db.execute(select(CustomRole).order_by(CustomRole.label))
+    return {r.name: r.label for r in rows.scalars()}
+
+
+async def role_labels(db: AsyncSession) -> dict[str, str]:
+    """Every role a person can hold: built-in ones in their order, then custom ones."""
+    return {**SYSTEM_ROLE_LABELS, **await custom_roles(db)}
+
+
+async def is_valid_role(db: AsyncSession, name: str) -> bool:
+    return name in SYSTEM_ROLES or await db.get(CustomRole, name) is not None
+
+
+async def sync_custom_roles(app_db: AsyncSession, db: AsyncSession) -> None:
+    """Make every custom role exist in a project (no permission yet) and keep its label."""
+    wanted = await custom_roles(app_db)
+    have = {r.name: r for r in (await db.execute(select(Role))).scalars()}
+    for name, label in wanted.items():
+        role = have.get(name)
+        if role is None:
+            db.add(Role(name=name, label=label, is_system=False))
+        elif role.label != label and not role.is_system:
+            role.label = label
+    await db.flush()
+
+
+async def active_admins(db: AsyncSession) -> int:
+    return int(
+        await db.scalar(
+            select(func.count()).where(Account.role == "admin", Account.active.is_(True))
+        )
+        or 0
+    )
+
+
+async def guard_last_admin(
+    db: AsyncSession,
+    target: Account,
+    *,
+    role: str | None = None,
+    active: bool | None = None,
+    overrides: Mapping[str, str] | None = None,
+) -> None:
+    """The last active Admin keeps the Admin role, stays active and keeps managing people."""
+    if target.role != "admin" or not target.active or await active_admins(db) > 1:
+        return
+    from app.core.errors import AppError
+    from app.services.permissions import LAST_ADMIN_KEYS
+
+    if role is not None and role != "admin":
+        raise AppError("last_admin", "The last Admin cannot lose the Admin role", 400)
+    if active is False:
+        raise AppError("last_admin", "The last Admin cannot be deactivated", 400)
+    refused = {k for k, v in (overrides or {}).items() if v == "deny"} & LAST_ADMIN_KEYS
+    if refused:
+        raise AppError(
+            "last_admin",
+            f"The last Admin cannot be refused {', '.join(sorted(refused))}",
+            400,
+        )
 
 
 async def ensure_local_user(
@@ -271,12 +341,16 @@ async def account_for_local(db: AsyncSession, user: User) -> Account | None:
     ).scalar_one_or_none()
 
 
+def _role_order(role: str) -> int:
+    """Built-in order (Admin first); unknown roles last. Only used to adopt old folders."""
+    return SYSTEM_ROLES.index(role) if role in SYSTEM_ROLES else len(SYSTEM_ROLES)
+
+
 def _cap_override(account_role: str, local_role: str) -> str | None:
-    """A project role read from a folder may narrow an account, never raise it."""
+    """A project role read from an old folder may narrow an account, never raise it."""
     if local_role == account_role or is_super(account_role) or is_super(local_role):
         return None
-    below = ROLE_POWER.get(local_role, 0) <= ROLE_POWER.get(account_role, 0)
-    return local_role if below else None
+    return local_role if _role_order(local_role) >= _role_order(account_role) else None
 
 
 async def adopt_projects(app_db: AsyncSession, projects: list[tuple[str, AsyncSession]]) -> None:
@@ -308,7 +382,7 @@ async def adopt_projects(app_db: AsyncSession, projects: list[tuple[str, AsyncSe
             _, best, _r = max(
                 usable, key=lambda e: (e[1].last_login_at or epoch).replace(tzinfo=UTC)
             )
-            role = max((e[2] for e in usable), key=lambda r: ROLE_POWER.get(r, 30))
+            role = min((e[2] for e in usable), key=_role_order)
             if is_super(role):
                 everywhere = len(entries) == len(projects)
                 # A folder opened later can never introduce a new global administrator.
@@ -320,7 +394,6 @@ async def adopt_projects(app_db: AsyncSession, projects: list[tuple[str, AsyncSe
                 display_name=best.full_name,
                 email=best.email,
                 role=role,
-                power=ROLE_POWER.get(role, 30),
                 active=best.is_active,
                 must_change_password=best.must_change_password,
                 has_initial_password=best.has_initial_password,

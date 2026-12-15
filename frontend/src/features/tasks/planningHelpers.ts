@@ -1,5 +1,5 @@
 import type {
-  CompanyOut,
+  LinkedStudioOut,
   EntityGraphEdgeOut,
   EntityGraphNodeOut,
   TaskGraphEdgeOut,
@@ -156,9 +156,9 @@ export function buildGanttRows(params: {
   groupBy: GanttGroupBy;
   collapsedGroups: ReadonlySet<string>;
   users?: ReadonlyArray<UserOut>;
-  companies?: ReadonlyArray<CompanyOut>;
+  studios?: ReadonlyArray<LinkedStudioOut>;
 }): { rows: GanttRow[]; firstRowKeyByTaskId: Map<string, string> } {
-  const { tasks, groupBy, collapsedGroups, users = [], companies = [] } = params;
+  const { tasks, groupBy, collapsedGroups, users = [], studios = [] } = params;
   const firstRowKeyByTaskId = new Map<string, string>();
 
   if (groupBy === 'none') {
@@ -172,7 +172,7 @@ export function buildGanttRows(params: {
   }
 
   const usersById = new Map(users.map((u) => [u.id, u]));
-  const companiesById = new Map(companies.map((c) => [c.id, c]));
+  const studiosById = new Map(studios.map((c) => [c.id, c]));
 
   interface Bucket {
     groupKey: string;
@@ -204,9 +204,9 @@ export function buildGanttRows(params: {
       if (!u.is_active) continue;
       ensureBucket(`user:${u.id}`, u.full_name || u.username, `@${u.username}`, u.id, 0);
     }
-  } else if (groupBy === 'company') {
-    for (const c of companies) {
-      ensureBucket(`company:${c.id}`, c.name, c.kind === 'external' ? 'external' : c.kind, c.id, 0);
+  } else if (groupBy === 'studio') {
+    for (const c of studios) {
+      ensureBucket(`studio:${c.id}`, c.name, c.kind === 'external' ? 'external' : c.kind, c.id, 0);
     }
   }
 
@@ -248,24 +248,24 @@ export function buildGanttRows(params: {
           ).tasks.push(task);
         }
       }
-    } else if (groupBy === 'company') {
-      const companyIds = new Set<string>();
+    } else if (groupBy === 'studio') {
+      const studioIds = new Set<string>();
       for (const a of assignments) {
         const u = usersById.get(a.user_id);
-        if (u?.company_id) companyIds.add(u.company_id);
+        if (u?.studio_id) studioIds.add(u.studio_id);
       }
-      for (const cid of task.shared_company_ids ?? []) {
-        companyIds.add(cid);
+      for (const cid of task.shared_studio_ids ?? []) {
+        studioIds.add(cid);
       }
-      if (companyIds.size === 0) {
-        ensureBucket('company:__internal__', 'In-house / Unscoped', undefined, null, 1).tasks.push(
+      if (studioIds.size === 0) {
+        ensureBucket('studio:__internal__', 'In-house / Unscoped', undefined, null, 1).tasks.push(
           task,
         );
       } else {
-        for (const cid of companyIds) {
-          const c = companiesById.get(cid);
+        for (const cid of studioIds) {
+          const c = studiosById.get(cid);
           ensureBucket(
-            `company:${cid}`,
+            `studio:${cid}`,
             c?.name ?? cid.slice(0, 8),
             c?.kind === 'external' ? 'external' : undefined,
             cid,
@@ -293,7 +293,7 @@ export function buildGanttRows(params: {
   }
 
   const orderedBuckets = Array.from(buckets.values()).filter(
-    (b) => b.tasks.length > 0 || groupBy === 'user' || groupBy === 'company',
+    (b) => b.tasks.length > 0 || groupBy === 'user' || groupBy === 'studio',
   );
   orderedBuckets.sort((a, b) => {
     if (a.orderHint !== b.orderHint) return a.orderHint - b.orderHint;
@@ -769,4 +769,39 @@ export function computeIndirectEntityEdges(
   }
 
   return result;
+}
+
+export type DaySpan = { from: string; to: string };
+
+/** Days a bar gained and lost against a baseline version (Gantt change marks). */
+export interface BarChange {
+  /** Dates of the version compared against (the master, or the version picked in Versions). */
+  before: { start: string; finish: string };
+  /** Days the bar has now that it did not have before. */
+  added: DaySpan[];
+  /** Days it had before and no longer has. */
+  removed: DaySpan[];
+}
+
+/** How the shown dates differ from a baseline version (null when they do not). */
+export function barChange(
+  baseline: { start: string | null; finish: string | null } | undefined,
+  start: string | null | undefined,
+  finish: string | null | undefined,
+): BarChange | null {
+  const bs = baseline?.start ?? null;
+  const bf = baseline?.finish ?? baseline?.start ?? null;
+  if (!bs || !bf || !start || !finish || (bs === start && bf === finish)) return null;
+  const before = { start: bs, finish: bf };
+  if (finish < bs || start > bf) {
+    // No day in common: the whole bar is new and the whole old one is gone.
+    return { before, added: [{ from: start, to: finish }], removed: [{ from: bs, to: bf }] };
+  }
+  const added: DaySpan[] = [];
+  const removed: DaySpan[] = [];
+  if (start < bs) added.push({ from: start, to: addDays(bs, -1) });
+  if (finish > bf) added.push({ from: addDays(bf, 1), to: finish });
+  if (bs < start) removed.push({ from: bs, to: addDays(start, -1) });
+  if (bf > finish) removed.push({ from: addDays(finish, 1), to: bf });
+  return { before, added, removed };
 }

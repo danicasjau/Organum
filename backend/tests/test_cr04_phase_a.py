@@ -38,7 +38,11 @@ async def test_roles_expose_seeded_defaults_and_differences(
     assert after["default_permissions"]["views.gantt"] == "none"
 
     # Custom roles have no seeded defaults.
-    custom = (
-        await admin_client.post(f"{base}/roles", json={"name": "coord_x", "label": "Coord X"})
-    ).json()
+    made = await admin_client.post(
+        "/api/v1/directory/roles", json={"name": "coord_x", "label": "Coord X"}
+    )
+    assert made.status_code == 201, made.text
+    custom = next(
+        r for r in (await admin_client.get(f"{base}/roles")).json() if r["name"] == "coord_x"
+    )
     assert custom["default_permissions"] is None

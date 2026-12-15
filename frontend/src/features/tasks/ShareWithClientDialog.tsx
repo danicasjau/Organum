@@ -11,7 +11,7 @@ import {
 } from '../../components/ui';
 import {
   apiClient,
-  type CompanyOut,
+  type LinkedStudioOut,
   type ProductVersionOut,
 } from '../../lib/api/client';
 import { useProjectStore } from '../project/projectStore';
@@ -22,9 +22,9 @@ export interface ShareWithClientDialogProps {
   onOpenChange: (open: boolean) => void;
   taskId: string;
   taskCode: string;
-  companies: ReadonlyArray<CompanyOut>;
+  studios: ReadonlyArray<LinkedStudioOut>;
   versions: ReadonlyArray<ProductVersionOut>;
-  initialCompanyIds: ReadonlyArray<string>;
+  initialStudioIds: ReadonlyArray<string>;
   onShared?: () => void;
 }
 
@@ -33,16 +33,16 @@ export function ShareWithClientDialog({
   onOpenChange,
   taskId,
   taskCode,
-  companies,
+  studios,
   versions,
-  initialCompanyIds,
+  initialStudioIds,
   onShared,
 }: ShareWithClientDialogProps) {
   const toast = useToast();
   const activeProjectUuid = useProjectStore((s) => s.activeProjectUuid);
-  const clientCompanies = companies.filter((c) => c.kind === 'external');
+  const clientStudios = studios.filter((c) => c.kind === 'external');
 
-  const [selectedCompanies, setSelectedCompanies] = useState<string[]>([]);
+  const [selectedStudios, setSelectedStudios] = useState<string[]>([]);
   const [selectedVersions, setSelectedVersions] = useState<string[]>([]);
   const [comment, setComment] = useState('');
   const [err, setErr] = useState<string | null>(null);
@@ -50,11 +50,11 @@ export function ShareWithClientDialog({
 
   useEffect(() => {
     if (open) {
-      setSelectedCompanies(
-        initialCompanyIds.length > 0
-          ? [...initialCompanyIds]
-          : clientCompanies[0]
-            ? [clientCompanies[0].id]
+      setSelectedStudios(
+        initialStudioIds.length > 0
+          ? [...initialStudioIds]
+          : clientStudios[0]
+            ? [clientStudios[0].id]
             : [],
       );
       setSelectedVersions(versions[0] ? [versions[0].id] : []);
@@ -64,8 +64,8 @@ export function ShareWithClientDialog({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, taskId]);
 
-  const toggleCompany = (id: string) => {
-    setSelectedCompanies((prev) =>
+  const toggleStudio = (id: string) => {
+    setSelectedStudios((prev) =>
       prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id],
     );
   };
@@ -83,7 +83,7 @@ export function ShareWithClientDialog({
       await apiClient.putTaskShares(
         taskId,
         {
-          company_ids: selectedCompanies,
+          studio_ids: selectedStudios,
           version_ids: selectedVersions,
           comment: comment.trim() || null,
         },
@@ -119,20 +119,20 @@ export function ShareWithClientDialog({
         {err && <Banner severity="danger">{err}</Banner>}
         <Stack gap="1">
           <Text size="sm" variant="accent">
-            External / Client Companies
+            External / Client Studios
           </Text>
-          {clientCompanies.length === 0 ? (
+          {clientStudios.length === 0 ? (
             <Text size="sm" variant="muted">
-              No external companies configured in Users &gt; Companies.
+              No external studios configured in Users &gt; Studios.
             </Text>
           ) : (
             <div className="org-sharedlg__list">
-              {clientCompanies.map((c) => (
+              {clientStudios.map((c) => (
                 <Checkbox
                   key={c.id}
-                  label={`${c.name} (${c.short_code})`}
-                  checked={selectedCompanies.includes(c.id)}
-                  onChange={() => toggleCompany(c.id)}
+                  label={`${c.name} (${c.kind})`}
+                  checked={selectedStudios.includes(c.id)}
+                  onChange={() => toggleStudio(c.id)}
                 />
               ))}
             </div>
