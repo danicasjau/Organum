@@ -25,7 +25,7 @@ test.describe('Phase 2 /viewer Vertical Slice', () => {
     });
 
     await loginAs(page, 'qa_admin', PASSWORD, { targetPath: '/viewer' });
-    await expect(page.locator('[data-ui="brand-wordmark"]')).toBeVisible();
+    await expect(page.locator('.org-topbar .org-projectlink')).toBeVisible();
     await selectTask(page, 'beauty');
     const prodTree = page.getByRole('tree', { name: 'Task product versions' });
     await expect(prodTree.getByRole('treeitem', { name: /beauty\.png/ }).first()).toBeVisible();

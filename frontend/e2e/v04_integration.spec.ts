@@ -61,8 +61,10 @@ async function setup(page: Page) {
 
 test('aggregate views start from the main panel', async ({ page }) => {
   await login(page, 'qa_admin');
-  await page.getByRole('navigation', { name: 'Main panels' }).getByRole('button', { name: 'Tasks' }).click();
-  await page.getByRole('menuitem', { name: 'Tasks of all active projects' }).click();
+  await page
+    .getByRole('navigation', { name: 'Main panels' })
+    .getByRole('button', { name: 'Tasks of all active projects' })
+    .click();
   await expect(page.getByText(/^[1-9]\d* tasks$/)).toBeVisible();
   await page.screenshot({ path: '../docs/screenshots/v04-tasks-all-dark.png' });
   await page.getByRole('link', { name: 'ENTITIES' }).click();

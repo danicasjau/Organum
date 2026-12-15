@@ -1,7 +1,7 @@
 import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { Badge, Banner, Spinner, Text, ViewSwitcher, useToast } from '../../components/ui';
+import { Badge, Banner, SideNav, Spinner, Text, useToast } from '../../components/ui';
 import { errorText, money, v04, type CostScope } from '../../lib/api/v04';
 import { useT } from '../../lib/i18n';
 import { useAuthStore } from '../auth/authStore';
@@ -73,7 +73,10 @@ function Overview({ scopes, byStudio }: { scopes: ReadonlyArray<CostScope>; bySt
   const paid = costs.reduce((n, i) => n + (i.paid ? cents(i.projected) : 0), 0) / 100;
   const granted = sources.reduce((n, s) => n + cents(s.granted), 0) / 100;
   // One bar per studio (or per project inside one studio).
-  const groups = new Map<string, { label: string; budget: number; granted: number; projected: number }>();
+  const groups = new Map<
+    string,
+    { label: string; budget: number; granted: number; projected: number }
+  >();
   financed.forEach((s, i) => {
     const key = byStudio ? s.studio_id : s.project_uuid;
     const g = groups.get(key) ?? {
@@ -159,7 +162,11 @@ export function CostContent({ mode = 'project' }: { mode?: 'project' | 'studios'
   const isSuper = useAuthStore((s) => s.auth?.is_super ?? false);
   const [params, setParams] = useSearchParams();
   const project = useProjectStore((s) => s.activeProjectUuid);
-  const { data: scopes = [], error, isLoading } = useQuery({
+  const {
+    data: scopes = [],
+    error,
+    isLoading,
+  } = useQuery({
     queryKey: ['cost', 'scopes'],
     queryFn: () => v04.costScopes(),
   });
@@ -176,8 +183,9 @@ export function CostContent({ mode = 'project' }: { mode?: 'project' | 'studios'
   const old = params.get('section');
   const tab = params.get('tab') ?? (old && OLD_SECTIONS[old]) ?? 'overview';
   const tabs = [...TABS, ...(several && isSuper ? [{ id: 'totals', label: 'Totals' }] : [])];
-  const unique = <T,>(rows: T[], key: (r: T) => string) =>
-    [...new Map(rows.map((r) => [key(r), r])).values()];
+  const unique = <T,>(rows: T[], key: (r: T) => string) => [
+    ...new Map(rows.map((r) => [key(r), r])).values(),
+  ];
   const studioList = unique(mine, (s) => s.studio_id);
   const projectList = unique(mine, (s) => s.project_uuid);
   const query = [
@@ -224,63 +232,65 @@ export function CostContent({ mode = 'project' }: { mode?: 'project' | 'studios'
     </section>
   );
   return (
-    <div className="org-xpage" data-ui={several ? 'cost-studios' : 'cost-project'}>
-      <div className="org-xpage__bar">
-        <MultiSelect
-          label={t('Studios')}
-          options={studioList.map((c) => ({ value: c.studio_id, label: c.studio_name }))}
-          value={studios}
-          onChange={setStudios}
-        />
-        {several && (
+    <div className="org-sidenav-shell org-cost-shell">
+      <SideNav<string>
+        ariaLabel={t('Cost tab')}
+        activeId={tab}
+        onSelect={(id) => setParams({ tab: id })}
+        groups={[{ title: t('Cost'), items: tabs.map((x) => ({ id: x.id, label: t(x.label) })) }]}
+      />
+      <div className="org-xpage" data-ui={several ? 'cost-studios' : 'cost-project'}>
+        <div className="org-xpage__bar">
           <MultiSelect
-            label={t('Projects')}
-            options={projectList.map((c) => ({ value: c.project_uuid, label: c.project_title }))}
-            value={projects}
-            onChange={setProjects}
+            label={t('Studios')}
+            options={studioList.map((c) => ({ value: c.studio_id, label: c.studio_name }))}
+            value={studios}
+            onChange={setStudios}
           />
-        )}
-        <ViewSwitcher
-          ariaLabel="Cost tab"
-          items={tabs.map((x) => ({ ...x, label: t(x.label) }))}
-          activeId={tab}
-          onChange={(id) => setParams({ tab: id })}
-        />
-        {several && isSuper && (
-          <>
-            <span className="org-xpage__grow" />
-            <ExportLinks
-              label="all projects"
-              url={(f) => v04.superExportUrl(f, query ? `?${query}` : '')}
+          {several && (
+            <MultiSelect
+              label={t('Projects')}
+              options={projectList.map((c) => ({ value: c.project_uuid, label: c.project_title }))}
+              value={projects}
+              onChange={setProjects}
             />
-          </>
+          )}
+          {several && isSuper && (
+            <>
+              <span className="org-xpage__grow" />
+              <ExportLinks
+                label="all projects"
+                url={(f) => v04.superExportUrl(f, query ? `?${query}` : '')}
+              />
+            </>
+          )}
+        </div>
+        {error && <Banner severity="danger">{errorText(error)}</Banner>}
+        {isLoading && <Spinner label="Loading costs" />}
+        {!isLoading && !error && mine.length === 0 && (
+          <Text variant="muted">
+            {several
+              ? 'No studio is available to you yet. Admin or Executive Producer assigns production studios to projects.'
+              : 'No production studio of this project is available to you. Admin or Executive Producer can add one in Studios, below the selected project.'}
+          </Text>
         )}
+        {tab === 'totals' && several && isSuper && (
+          <ExecutiveTotals query={query ? `?${query}` : ''} />
+        )}
+        {tab === 'overview' && shown.length > 0 && <Overview scopes={shown} byStudio={several} />}
+        {tab !== 'overview' &&
+          tab !== 'totals' &&
+          (several
+            ? studioList
+                .filter((c) => shown.some((s) => s.studio_id === c.studio_id))
+                .map((c) => (
+                  <section key={c.studio_id} className="org-xpage org-cost-studio">
+                    <h2 className="org-cost-studio__title">{c.studio_name}</h2>
+                    {shown.filter((s) => s.studio_id === c.studio_id).map(section)}
+                  </section>
+                ))
+            : shown.map(section))}
       </div>
-      {error && <Banner severity="danger">{errorText(error)}</Banner>}
-      {isLoading && <Spinner label="Loading costs" />}
-      {!isLoading && !error && mine.length === 0 && (
-        <Text variant="muted">
-          {several
-            ? 'No studio is available to you yet. Admin or Executive Producer assigns production studios to projects.'
-            : 'No production studio of this project is available to you. Admin or Executive Producer can add one in Studios, below the selected project.'}
-        </Text>
-      )}
-      {tab === 'totals' && several && isSuper && (
-        <ExecutiveTotals query={query ? `?${query}` : ''} />
-      )}
-      {tab === 'overview' && shown.length > 0 && <Overview scopes={shown} byStudio={several} />}
-      {tab !== 'overview' &&
-        tab !== 'totals' &&
-        (several
-          ? studioList
-              .filter((c) => shown.some((s) => s.studio_id === c.studio_id))
-              .map((c) => (
-                <section key={c.studio_id} className="org-xpage org-cost-studio">
-                  <h2 className="org-cost-studio__title">{c.studio_name}</h2>
-                  {shown.filter((s) => s.studio_id === c.studio_id).map(section)}
-                </section>
-              ))
-          : shown.map(section))}
     </div>
   );
 }

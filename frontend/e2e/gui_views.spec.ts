@@ -30,7 +30,7 @@ test('main panel: centred title, three panels, orange in dark and blue in light'
   const title = (await page.locator('.org-mainbar__title').boundingBox())!;
   expect(Math.abs(title.x + title.width / 2 - 720)).toBeLessThan(12);
   const hue = () =>
-    page.locator('.org-mainbar').evaluate((el) => {
+    page.locator('.org-mainnav').evaluate((el) => {
       const [r, , b] = getComputedStyle(el).borderBottomColor.match(/[\d.]+/g)!.map(Number);
       return r! > b! ? 'orange' : 'blue';
     });
@@ -101,6 +101,7 @@ test('combined settings: every section opens', async ({ page }) => {
     'GUI',
     'All projects',
     'Programs & system',
+    'Credits',
   ]);
   const names = await nav.locator('.org-sidenav button').allInnerTexts();
   const content = page.locator('.org-setpanel > :not(.org-setpanel__head)').first();
@@ -152,10 +153,10 @@ test('cost of the selected project shows graphs', async ({ page }) => {
   await page.screenshot({ ...shot('project-cost-dark'), fullPage: true });
 });
 
-test('executive cost: tabs, graphs, keyboard readout', async ({ page }) => {
+test('executive cost: tabs in the side column, graphs, keyboard readout', async ({ page }) => {
   await login(page, 'qa_admin');
   await mainPanels(page).filter({ hasText: 'Cost' }).click();
-  const tabs = page.getByRole('tablist', { name: 'Cost tab' }).getByRole('tab');
+  const tabs = page.getByRole('complementary', { name: 'Cost tab' }).getByRole('button');
   const names = ['Graphs', 'Budget & Financing', 'Spending', 'Cashflow', 'Saves', 'Totals'];
   await expect(tabs).toHaveText(names);
   await expect(page.locator('.org-vchart').first()).toBeVisible();
@@ -167,9 +168,10 @@ test('executive cost: tabs, graphs, keyboard readout', async ({ page }) => {
   await page.getByRole('button', { name: 'Toggle theme' }).click();
   await page.screenshot(shot('executive-cost-light'));
   await page.getByRole('button', { name: 'Toggle theme' }).click();
-  for (const name of names) {
+  for (const name of names.slice(1)) {
     await tabs.filter({ hasText: name }).click();
-    await expect(page.locator('.org-xpage').first()).toContainText(/ORGANUM Demo|Demo Studio/);
+    await expect(tabs.filter({ hasText: name })).toHaveAttribute('aria-current', 'page');
+    await expect(page.locator('.org-xpage').first()).toContainText(/ORGANUM Demo|Demo Studio|E2E Studio/);
   }
 });
 

@@ -200,8 +200,10 @@ def _retarget(old: str, new: str, old_parent: str, new_parent: str) -> None:
         ),
     )
     cols = ", ".join(
-        ["id", "name", "date", "kind", "department_id", "user_id", "entity_id", "task_id"]
-        + ["note", "status", "client_visible", "created_by", "created_at", "updated_at"]
+        [
+            *("id", "name", "date", "kind", "department_id", "user_id", "entity_id", "task_id"),
+            *("note", "status", "client_visible", "created_by", "created_at", "updated_at"),
+        ]
     )
     op.execute(f"INSERT INTO milestones ({cols}) SELECT {cols} FROM milestones_old")
     op.drop_table("milestones_old")

@@ -25,6 +25,7 @@ describe('combined settings', () => {
       expect(shown).not.toContain(id);
     }
     expect(shown).toContain('appearance');
+    expect(shown).toContain('credits');
   });
   it('cost and review links left Settings for the topbar', () => {
     expect(ids({ ...artist, isSuper: true })).not.toContain('cost');
@@ -34,7 +35,10 @@ describe('combined settings', () => {
     );
     expect(settingsSectionMovedTo('share', '')).toBe('/share');
     expect(settingsSectionMovedTo('accounts', '')).toBeNull();
-    expect(ids({ ...artist, isClient: true, capabilities: ['share.create'] })).toEqual(['appearance']);
+    expect(ids({ ...artist, isClient: true, capabilities: ['share.create'] })).toEqual([
+      'appearance',
+      'credits',
+    ]);
   });
   it('the raw database is for Admin only, even for an Executive Producer', () => {
     const ep = { ...artist, isSuper: true, permissions: { 'admin.db': 'all' } };

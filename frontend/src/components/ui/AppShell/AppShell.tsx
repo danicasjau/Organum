@@ -46,7 +46,15 @@ export interface AppShellProps {
   children: ReactNode;
 }
 
-const MANAGEMENT_PANELS = new Set(['users', 'admin', 'people', 'schedule', 'project', 'cost', 'super']);
+const MANAGEMENT_PANELS = new Set([
+  'users',
+  'admin',
+  'people',
+  'schedule',
+  'project',
+  'cost',
+  'super',
+]);
 
 function deriveZone(activePanelId: string | undefined): 'production' | 'management' | 'settings' {
   if (typeof window !== 'undefined' && window.location.pathname.startsWith('/settings')) {
@@ -88,8 +96,8 @@ export function AppShell({
       <Topbar
         left={
           <>
-            <BrandWordmark label="ORGANUM" symbolOnly={Boolean(brandExtra)} />
-            {brandExtra}
+            {/* Inside a project the project name takes the place of the wordmark. */}
+            {brandExtra ?? <BrandWordmark label="ORGANUM" />}
             {panels.length > 0 && (
               <nav className="org-panelswitch" aria-label="Workspace panels">
                 {panels.map((p) => (

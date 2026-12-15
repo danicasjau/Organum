@@ -193,10 +193,9 @@ test('pen settings close when the canvas is clicked', async ({ page }) => {
   await expect(size).toHaveCount(0);
 });
 
-test('topbar of a project: symbol only, project name on the left', async ({ page }) => {
+test('topbar of a project: no wordmark, project name on the left', async ({ page }) => {
   await login(page, 'qa_admin');
-  const mark = page.locator('.org-topbar .org-wordmark');
-  await expect(mark).toHaveText('');
+  await expect(page.locator('.org-topbar [data-ui="brand-wordmark"]')).toHaveCount(0);
   const link = (await page.locator('.org-projectlink').boundingBox())!;
   expect(link.x).toBeLessThan(60);
 });

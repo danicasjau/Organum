@@ -116,6 +116,12 @@ export const SETTINGS_PANELS: ReadonlyArray<SettingsPanel> = [
       { id: 'email', label: 'Email', visible: boss },
     ],
   },
+  {
+    id: 'credits',
+    label: 'Credits',
+    group: 'Application',
+    sections: [{ id: 'credits', label: 'Credits', visible: all }],
+  },
 ];
 
 /** Cost and Review links moved from Settings to the topbar of the project. */
@@ -145,7 +151,9 @@ const USERS_ALIASES: Readonly<Record<string, string>> = {
 export function visiblePanels(v: SettingsViewer): SettingsPanel[] {
   return SETTINGS_PANELS.map((p) => ({
     ...p,
-    sections: p.sections.filter((s) => (v.isClient ? s.id === 'appearance' : s.visible(v))),
+    sections: p.sections.filter((s) =>
+      v.isClient ? s.id === 'appearance' || s.id === 'credits' : s.visible(v),
+    ),
   })).filter((p) => p.sections.length > 0);
 }
 
