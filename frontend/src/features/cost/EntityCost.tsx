@@ -2,6 +2,8 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { Button, DatePicker, Inline, Select, Stack, Text, TextField } from '../../components/ui';
 import { money, v04, type CostItem } from '../../lib/api/v04';
+import { useAuthStore } from '../auth/authStore';
+import { canSeeCosts } from '../main/MainShell';
 import { emptyItem } from './costModel';
 import './EntityCost.css';
 import { parseAmount } from './FinancingSpending';
@@ -24,10 +26,12 @@ export function priceOf(item: CostItem): number {
  */
 export function useEntityCost(project: string | null, entityId: string | null, open: boolean) {
   const queryClient = useQueryClient();
+  // People without Cost Control never ask for it (the server would refuse).
+  const allowed = useAuthStore((s) => canSeeCosts(s.auth));
   const scopes = useQuery({
     queryKey: ['cost', 'scopes'],
     queryFn: () => v04.costScopes(),
-    enabled: open && Boolean(project),
+    enabled: open && allowed && Boolean(project),
     retry: false,
   });
   // Only studios where this person may write costs in the Budget tab.
