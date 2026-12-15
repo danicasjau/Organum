@@ -102,6 +102,32 @@ def cashflow(lines: Iterable[CostLine]) -> list[tuple[str, int, int]]:
     return out
 
 
+def spending_series(
+    budgeted: Iterable[CostLine], paid: Iterable[CostLine], projection: dict[str, int]
+) -> list[tuple[str, int, int, int | None]]:
+    """(month, budgeted, spent, projected) over every month any of them touches, no gaps.
+
+    `projected` is None for a month the team gave no expectation for.
+    """
+    plan: dict[str, int] = {}
+    for c in budgeted:
+        for m, v in monthly_breakdown(c).items():
+            plan[m] = plan.get(m, 0) + v
+    spent: dict[str, int] = {}
+    for c in paid:
+        for m, v in monthly_breakdown(c).items():
+            spent[m] = spent.get(m, 0) + v
+    keys = set(plan) | set(spent) | set(projection)
+    if not keys:
+        return []
+    y0, m0 = map(int, min(keys).split("-"))
+    y1, m1 = map(int, max(keys).split("-"))
+    return [
+        (m, plan.get(m, 0), spent.get(m, 0), projection.get(m))
+        for m in months_between(date(y0, m0, 1), date(y1, m1, 1))
+    ]
+
+
 def moved(c: CostLine, start: date, end: date | None) -> CostLine:
     """Drag or resize. One-time costs can only move."""
     if c.type == ONE_TIME:

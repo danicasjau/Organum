@@ -3405,6 +3405,252 @@
         }
       }
     },
+    "/api/v1/cost/{project_uuid}/{studio_id}/items/{item_id}/entities": {
+      "post": {
+        "tags": [
+          "cost"
+        ],
+        "summary": "Bind Entity",
+        "description": "Bind an entity to a cost and, optionally, change the cost's price.",
+        "operationId": "bind_entity_api_v1_cost__project_uuid___studio_id__items__item_id__entities_post",
+        "parameters": [
+          {
+            "name": "project_uuid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Project Uuid"
+            }
+          },
+          {
+            "name": "studio_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Studio Id"
+            }
+          },
+          {
+            "name": "item_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Item Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EntityBindIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Bind Entity Api V1 Cost  Project Uuid   Studio Id  Items  Item Id  Entities Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/cost/{project_uuid}/{studio_id}/items/{item_id}/entities/{entity_id}": {
+      "delete": {
+        "tags": [
+          "cost"
+        ],
+        "summary": "Unbind Entity",
+        "operationId": "unbind_entity_api_v1_cost__project_uuid___studio_id__items__item_id__entities__entity_id__delete",
+        "parameters": [
+          {
+            "name": "project_uuid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Project Uuid"
+            }
+          },
+          {
+            "name": "studio_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Studio Id"
+            }
+          },
+          {
+            "name": "item_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Item Id"
+            }
+          },
+          {
+            "name": "entity_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Entity Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/cost/entity/{project_uuid}/{entity_id}/costs": {
+      "get": {
+        "tags": [
+          "cost"
+        ],
+        "summary": "Entity Costs",
+        "description": "Per studio the caller may budget in this project: the costs bound to the entity.",
+        "operationId": "entity_costs_api_v1_cost_entity__project_uuid___entity_id__costs_get",
+        "parameters": [
+          {
+            "name": "project_uuid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Project Uuid"
+            }
+          },
+          {
+            "name": "entity_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Entity Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {},
+                  "title": "Response Entity Costs Api V1 Cost Entity  Project Uuid   Entity Id  Costs Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/cost/{project_uuid}/{studio_id}/projection": {
+      "put": {
+        "tags": [
+          "cost"
+        ],
+        "summary": "Put Projection",
+        "operationId": "put_projection_api_v1_cost__project_uuid___studio_id__projection_put",
+        "parameters": [
+          {
+            "name": "project_uuid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Project Uuid"
+            }
+          },
+          {
+            "name": "studio_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Studio Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProjectionIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/cost/{project_uuid}/{studio_id}/items/{item_id}/attachments": {
       "post": {
         "tags": [
@@ -20317,6 +20563,45 @@
         "type": "object",
         "title": "EntityAccessIn"
       },
+      "EntityBindIn": {
+        "properties": {
+          "entity_id": {
+            "type": "string",
+            "maxLength": 36,
+            "minLength": 1,
+            "title": "Entity Id"
+          },
+          "rev": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rev"
+          },
+          "price": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 1000000000000.0,
+                "minimum": -1000000000000.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Price"
+          }
+        },
+        "type": "object",
+        "required": [
+          "entity_id"
+        ],
+        "title": "EntityBindIn"
+      },
       "EntityCreateRequest": {
         "properties": {
           "name": {
@@ -23386,6 +23671,27 @@
         },
         "type": "object",
         "title": "ProjectSettingsPatchRequest"
+      },
+      "ProjectionIn": {
+        "properties": {
+          "months": {
+            "patternProperties": {
+              "^\\d{4}-(0[1-9]|1[0-2])$": {
+                "type": "number",
+                "maximum": 1000000000000.0,
+                "minimum": -1000000000000.0
+              }
+            },
+            "type": "object",
+            "title": "Months"
+          }
+        },
+        "type": "object",
+        "required": [
+          "months"
+        ],
+        "title": "ProjectionIn",
+        "description": "Expected spending per month; a month left out has no expectation."
       },
       "PublishScenefilesRequest": {
         "properties": {
@@ -28657,6 +28963,16 @@
               }
             ],
             "title": "Task Id"
+          },
+          "entities": {
+            "items": {
+              "type": "string",
+              "maxLength": 36,
+              "minLength": 1
+            },
+            "type": "array",
+            "title": "Entities",
+            "default": []
           },
           "eventualities": {
             "items": {

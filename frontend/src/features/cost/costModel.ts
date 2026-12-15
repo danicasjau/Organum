@@ -18,6 +18,7 @@ export function emptyItem(today: string): CostItemIn {
     description: '',
     tags: [],
     task_id: null,
+    entities: [],
     eventualities: [],
   };
 }
@@ -35,7 +36,13 @@ export function toInput(i: CostItem): CostItemIn {
     description: i.description,
     tags: i.tags,
     task_id: i.task_id,
-    eventualities: i.eventualities.map(({ id, delta, date, reason }) => ({ id, delta, date, reason })),
+    entities: i.entities ?? [],
+    eventualities: i.eventualities.map(({ id, delta, date, reason }) => ({
+      id,
+      delta,
+      date,
+      reason,
+    })),
   };
 }
 
@@ -60,7 +67,8 @@ export function splitEvenly(total: number, parts: number): number[] {
 }
 
 export function breakdown(i: CostItemIn): Record<string, number> {
-  const months = i.type === 'one_time' ? [i.start.slice(0, 7)] : monthsBetween(i.start, i.end ?? i.start);
+  const months =
+    i.type === 'one_time' ? [i.start.slice(0, 7)] : monthsBetween(i.start, i.end ?? i.start);
   const parts =
     i.type === 'periodical'
       ? months.map(() => cents(i.monthly))
@@ -74,7 +82,11 @@ export function breakdown(i: CostItemIn): Record<string, number> {
   return out;
 }
 
-export function totals(items: ReadonlyArray<CostItemIn>): { months: string[]; spent: number[]; cumulative: number[] } {
+export function totals(items: ReadonlyArray<CostItemIn>): {
+  months: string[];
+  spent: number[];
+  cumulative: number[];
+} {
   const sum: Record<string, number> = {};
   for (const i of items) {
     for (const [m, v] of Object.entries(breakdown(i))) sum[m] = (sum[m] ?? 0) + v;

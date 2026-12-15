@@ -48,7 +48,9 @@ async function setup(page: Page) {
     studios = (await api(page, 'GET', '/api/v1/directory/studios')).body;
   }
   const s = studios.find((x: { name: string }) => x.name === 'E2E Studio').id as string;
-  await api(page, 'PUT', `/api/v1/directory/projects/${p}/studios`, [{ studio_id: s, share_pct: 60 }]);
+  await api(page, 'PUT', `/api/v1/directory/projects/${p}/studios`, [
+    { studio_id: s, share_pct: 60 },
+  ]);
   const base = `/api/v1/cost/${p}/${s}`;
   for (const i of (await api(page, 'GET', `${base}/items`)).body) {
     await api(page, 'DELETE', `${base}/items/${i.id}`);
@@ -56,6 +58,7 @@ async function setup(page: Page) {
   for (const x of (await api(page, 'GET', `${base}/financing`)).body.sources) {
     await api(page, 'DELETE', `${base}/sources/${x.id}`);
   }
+  await api(page, 'PUT', `${base}/projection`, { months: {} });
   return { p, s, base };
 }
 
@@ -95,7 +98,8 @@ test('cost control: source, cost, cashflow drag, version, super admin', async ({
   await expect(page.locator('.org-cost-alert[data-alert="red"]')).toBeVisible();
   await page.screenshot({ path: '../docs/screenshots/v04-cost-financing-dark.png' });
 
-  await page.goto('/cost?tab=spending');
+  await page.goto('/cost?tab=budget');
+  await mine.getByRole('tab', { name: 'Table' }).click();
   await mine.getByRole('button', { name: 'Add cost' }).click();
   await dialog.getByLabel('Name', { exact: true }).fill('Licences');
   await dialog.getByRole('button', { name: 'Save' }).click();
@@ -114,7 +118,7 @@ test('cost control: source, cost, cashflow drag, version, super admin', async ({
   await expect(mine.getByText('Projected total 90.00')).toBeVisible();
   await page.screenshot({ path: '../docs/screenshots/v04-cost-spending-dark.png' });
 
-  await page.goto('/cost?tab=cashflow');
+  await mine.getByRole('tab', { name: 'Calendar' }).click();
   const bar = mine.getByRole('button', { name: /^Licences/ });
   await bar.focus();
   await page.keyboard.press('Shift+ArrowRight');
@@ -124,7 +128,10 @@ test('cost control: source, cost, cashflow drag, version, super admin', async ({
   // Drag the right edge one month further with the mouse.
   const grip = mine.locator('.org-mgantt__grip[data-side="end"]').first();
   const box = (await grip.boundingBox())!;
-  const cell = (await mine.locator('.org-mgantt__head .org-mgantt__cells > span').first().boundingBox())!;
+  const cell = (await mine
+    .locator('.org-mgantt__head .org-mgantt__cells > span')
+    .first()
+    .boundingBox())!;
   await page.mouse.move(box.x + 2, box.y + 5);
   await page.mouse.down();
   await page.mouse.move(box.x + 2 + cell.width, box.y + 5, { steps: 6 });
@@ -134,11 +141,14 @@ test('cost control: source, cost, cashflow drag, version, super admin', async ({
     .toBe(4);
   await page.screenshot({ path: '../docs/screenshots/v04-cost-cashflow-dark.png' });
 
-  await page.goto('/cost?tab=saves');
-  await mine.getByLabel('Version label').fill('e2e');
-  await mine.getByRole('button', { name: 'Save as draft' }).click();
-  await expect(mine.getByText('No changes.')).toBeVisible();
+  await mine.getByRole('tab', { name: 'Table' }).click();
+  await mine.getByRole('button', { name: 'Versions…' }).click();
+  const versions = page.getByRole('dialog', { name: /^Versions/ });
+  await versions.getByLabel('Version label').fill('e2e');
+  await versions.getByRole('button', { name: 'Save as draft' }).click();
+  await expect(versions.getByText('No changes.')).toBeVisible();
   await page.screenshot({ path: '../docs/screenshots/v04-cost-saves-dark.png' });
+  await page.keyboard.press('Escape');
 
   await page.goto('/costs?section=share');
   await expect(page.getByText('E2E Studio 60%')).toBeVisible();
@@ -150,8 +160,10 @@ test('a pasted block edits the spending grid', async ({ page }) => {
   for (const name of ['A', 'B']) {
     await api(page, 'POST', `${base}/items`, { name, start: '2026-01-01', amount: 1 });
   }
-  await page.goto('/cost?tab=spending');
-  const grid = page.getByRole('grid', { name: 'Spending' });
+  await page.goto('/cost?tab=budget');
+  const mine = page.getByRole('region', { name: 'E2E Studio' });
+  await mine.getByRole('tab', { name: 'Table' }).click();
+  const grid = mine.getByRole('grid', { name: 'Budget' });
   await grid.getByText('1.00').first().click();
   await page.evaluate(() => {
     const data = new DataTransfer();
@@ -161,6 +173,65 @@ test('a pasted block edits the spending grid', async ({ page }) => {
     );
   });
   await expect(page.getByText('Projected total 30.00')).toBeVisible();
+});
+
+test('financing: expected spending per month; entity dialog creates its cost', async ({ page }) => {
+  const { p, base } = await setup(page);
+  await api(page, 'POST', `${base}/items`, {
+    name: 'Paid',
+    start: '2026-01-10',
+    amount: 40,
+    paid: true,
+  });
+  await page.goto('/cost?tab=financing');
+  const mine = page.getByRole('region', { name: 'E2E Studio' });
+  await expect(mine.locator('.org-vtile', { hasText: 'Spent (paid costs)' })).toContainText(
+    '40.00',
+  );
+  await mine.getByRole('button', { name: 'Add expected spending…' }).click();
+  const plan = page.getByRole('dialog', { name: 'Expected spending per month' });
+  await plan.getByRole('textbox', { name: 'Expected 2026-01' }).fill('55,5');
+  await plan.getByRole('button', { name: 'Save' }).click();
+  await expect(plan).toHaveCount(0);
+  await expect(mine.locator('.org-vlegend').first()).toContainText('Expected');
+  const fin = (await api(page, 'GET', `${base}/financing`)).body;
+  expect(fin.projection).toEqual({ '2026-01': 55.5 });
+
+  // A new entity, with a new cost made for it from the same dialog.
+  const old = (await api(page, 'GET', `/api/v1/projects/${p}/entities`)).body.entities.find(
+    (e: { name: string }) => e.name === 'E2E_Costed',
+  );
+  if (old) await api(page, 'DELETE', `/api/v1/projects/${p}/entities/${old.id}`);
+  await page.goto('/entities');
+  await page.getByRole('button', { name: 'New entity' }).click();
+  const dialog = page.getByRole('dialog', { name: 'New Entity' });
+  await dialog.getByLabel('Entity name').fill('E2E Costed');
+  // Other studios of the project may be listed too: use the test's own.
+  await expect(dialog.getByRole('combobox', { name: 'Bind to a cost' })).toBeVisible();
+  const studio = dialog.getByRole('combobox', { name: 'Cost studio' });
+  if (await studio.count()) {
+    await studio.click();
+    await page.getByRole('option', { name: 'E2E Studio', exact: true }).click();
+  }
+  await dialog.getByRole('combobox', { name: 'Bind to a cost' }).click();
+  await page.getByRole('option', { name: 'Create a new cost…' }).click();
+  await dialog.getByLabel('Cost price').fill('120');
+  await dialog.getByRole('button', { name: 'Create' }).click();
+  await expect(dialog).toHaveCount(0);
+  const tree = (await api(page, 'GET', `/api/v1/projects/${p}/entities`)).body;
+  const ent = tree.entities.find((e: { name: string }) => e.name === 'E2E_Costed');
+  await expect
+    .poll(async () =>
+      (await api(page, 'GET', `${base}/items`)).body
+        .filter((i: { entities: string[] }) => i.entities.includes(ent.id))
+        .map((i: { name: string; amount: number }) => [i.name, i.amount]),
+    )
+    .toEqual([['E2E Costed', 120]]);
+  // The Budget table names the entity.
+  await page.goto('/cost?tab=budget');
+  await mine.getByRole('tab', { name: 'Table' }).click();
+  await expect(mine.getByRole('grid', { name: 'Budget' })).toContainText('E2E_Costed');
+  await api(page, 'DELETE', `/api/v1/projects/${p}/entities/${ent.id}`);
 });
 
 test('review link: guest flow, then revoked', async ({ page, browser }) => {
@@ -237,12 +308,16 @@ test('PDF annotation: draw a stroke, reload, export', async ({ page }) => {
   const p = (await api(page, 'GET', '/api/v1/directory/projects')).body[0].uuid;
   const tree = (await api(page, 'GET', `/api/v1/projects/${p}/entities`)).body;
   type F = { id: string; filename: string };
-  const files: F[] = tree.entities.flatMap((e: { departments: { tasks: { product?: { versions: { files: F[] }[] } }[] }[] }) =>
-    e.departments.flatMap((d) => d.tasks.flatMap((t) => (t.product?.versions ?? []).flatMap((v) => v.files))),
+  const files: F[] = tree.entities.flatMap(
+    (e: { departments: { tasks: { product?: { versions: { files: F[] }[] } }[] }[] }) =>
+      e.departments.flatMap((d) =>
+        d.tasks.flatMap((t) => (t.product?.versions ?? []).flatMap((v) => v.files)),
+      ),
   );
   const pdf = files.find((f) => f.filename.endsWith('.pdf'))!;
   const notes = `/api/v1/projects/${p}/files/${pdf.id}/notes`;
-  for (const n of (await api(page, 'GET', notes)).body) await api(page, 'DELETE', `${notes}/${n.id}`);
+  for (const n of (await api(page, 'GET', notes)).body)
+    await api(page, 'DELETE', `${notes}/${n.id}`);
   await page.goto(`/viewer?file=${pdf.id}`);
   // The page is laid out only once the canvas has its real size.
   await expect(page.locator('.org-pdf__tspan').first()).toBeAttached();

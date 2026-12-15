@@ -125,7 +125,8 @@ export const CHAPTERS: ReadonlyArray<DocChapter> = [
     id: 'entities',
     group: 'Production',
     title: 'Entities',
-    intro: 'Assets, shots and folders of the project, with their tasks, published versions and files.',
+    intro:
+      'Assets, shots and folders of the project, with their tasks, published versions and files.',
     capture: 'entities',
     sections: [
       {
@@ -165,7 +166,8 @@ export const CHAPTERS: ReadonlyArray<DocChapter> = [
     id: 'viewer',
     group: 'Production',
     title: 'Viewer',
-    intro: 'Images, sequences, UDIM textures, 3D, video, audio, timelines, documents and spreadsheets.',
+    intro:
+      'Images, sequences, UDIM textures, 3D, video, audio, timelines, documents and spreadsheets.',
     capture: 'viewer',
     sections: [
       {
@@ -381,17 +383,33 @@ export const CHAPTERS: ReadonlyArray<DocChapter> = [
     id: 'cost',
     group: 'Money and clients',
     title: 'Cost of a project',
-    intro: 'Financing, spending, cash flow and saved versions of the selected project.',
+    intro:
+      'Two tabs for the selected project: Financing (the money coming in) and Budget (the costs).',
     capture: 'cost',
     need: 'cost.view',
     internal: true,
     sections: [
       {
-        title: 'What you can do',
+        title: 'Financing',
         points: [
-          'Financing: public and private sources, expected and granted amounts, and dates with their requirements.',
-          'Spending: one-time, limited and periodical costs, with attachments and changes.',
-          'Cash flow: month by month. Saves: versions to compare, restore or set as master.',
+          'Public and private sources, expected and granted amounts, and dates with their requirements, on a calendar or a Gantt.',
+          'Spending graphs: what each month has budgeted and what was paid, also added up over time.',
+          'Optional: "Add expected spending…" sets what you expect to spend each month; it shows as a dashed line.',
+        ],
+      },
+      {
+        title: 'Budget',
+        points: [
+          'One-time, limited and periodical costs, with attachments, changes and the entities each cost pays for.',
+          'Table or Calendar: on the calendar, drag a cost to move it or change its months.',
+          '"Versions…" saves the costs as a version to compare, restore or set as master.',
+        ],
+      },
+      {
+        title: 'From an entity',
+        points: [
+          'When you create or edit an entity, "Bind to a cost" picks an existing cost or creates a new one for it.',
+          "Price is optional: it changes the cost's amount (or its monthly cost). Remove unbinds a cost from the entity.",
         ],
       },
     ],

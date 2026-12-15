@@ -49,6 +49,8 @@ class CostScope(TimestampMixin, AppBase):
         Uuid, ForeignKey("studios.id", ondelete="RESTRICT")
     )
     total_budget: Mapped[int] = mapped_column(BigInteger, default=0)
+    # Optional: what the team expects to spend each month ("YYYY-MM" -> cents).
+    projection: Mapped[dict[str, int]] = mapped_column(JSON, default=dict)
     master_version_id: Mapped[uuid.UUID | None] = mapped_column(Uuid)
 
 
@@ -106,6 +108,8 @@ class CostItem(TimestampMixin, AppBase):
     description: Mapped[str] = mapped_column(Text, default="")
     tags: Mapped[list[str]] = mapped_column(JSON, default=list)
     task_id: Mapped[str | None] = mapped_column(String(36))
+    # Entities (project database ids) this cost pays for.
+    entities: Mapped[list[str]] = mapped_column(JSON, default=list)
 
 
 class CostEventuality(AppBase):

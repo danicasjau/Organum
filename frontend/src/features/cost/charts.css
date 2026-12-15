@@ -137,6 +137,29 @@
     stroke-width: 2;
   }
 
+  /* Several series in one chart: the colour belongs to the series. */
+  .org-vsvg__col[data-slot='2'],
+  .org-vsvg__dot[data-slot='2'] {
+    fill: var(--chart-2);
+  }
+
+  .org-vsvg__col[data-slot='3'],
+  .org-vsvg__dot[data-slot='3'] {
+    fill: var(--chart-3);
+  }
+
+  .org-vsvg__line[data-slot='2'] {
+    stroke: var(--chart-2);
+  }
+
+  .org-vsvg__line[data-slot='3'] {
+    stroke: var(--chart-3);
+  }
+
+  .org-vsvg__line[data-dashed='true'] {
+    stroke-dasharray: 6 4;
+  }
+
   .org-vsvg__dot {
     fill: var(--chart-1);
     stroke: var(--bg-panel);

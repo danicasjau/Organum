@@ -338,7 +338,10 @@ export function EntityColumn({
   }, [linksGraph]);
 
   const availableTypes = useMemo(() => {
-    const set = new Set<string>([...(tree?.available_types ?? []), ...(entityOptions?.types ?? [])]);
+    const set = new Set<string>([
+      ...(tree?.available_types ?? []),
+      ...(entityOptions?.types ?? []),
+    ]);
     for (const e of tree?.entities ?? []) {
       if (e.entity_type) set.add(e.entity_type);
     }
@@ -677,7 +680,8 @@ export function EntityColumn({
                                 {
                                   id: 'access',
                                   label: 'Folder settings…',
-                                  onSelect: () => setAccess({ kind: 'folder', relPath: item.relPath }),
+                                  onSelect: () =>
+                                    setAccess({ kind: 'folder', relPath: item.relPath }),
                                 },
                               ]
                             : []),
@@ -721,7 +725,10 @@ export function EntityColumn({
                             if (e.key === 'Enter') setCurrentFolder(item.relPath);
                           }}
                         >
-                          <FolderThumb project={activeProjectUuid} row={folderRows.get(item.relPath)} />
+                          <FolderThumb
+                            project={activeProjectUuid}
+                            row={folderRows.get(item.relPath)}
+                          />
                           <div className="org-ecol__body">
                             <div className="org-ecol__title-row">
                               <span className="org-ecol__title">
@@ -814,12 +821,15 @@ export function EntityColumn({
                                   kind: 'entity',
                                   id: item.entity.id,
                                   name: item.entity.name,
-                                  document: (item.entity.entity_type ?? '').toLowerCase() === 'document',
+                                  document:
+                                    (item.entity.entity_type ?? '').toLowerCase() === 'document',
                                 })
                             : undefined
                         }
                         onShare={
-                          caps.includes('share.create') ? () => setSharing(item.entity.id) : undefined
+                          caps.includes('share.create')
+                            ? () => setSharing(item.entity.id)
+                            : undefined
                         }
                         createItems={createItems}
                         canModify={canModifyEntities}
@@ -841,12 +851,14 @@ export function EntityColumn({
         availableTypes={availableTypes}
         availableTags={availableTags}
         presets={entityOptions?.presets}
+        projectUuid={activeProjectUuid}
         onCreate={async (payload) => {
           try {
             const created = await apiClient.createEntity(payload, activeProjectUuid);
             await refreshTree();
             onSelectEntity(created.id);
             toast.push('success', `Created entity '${created.name}'`);
+            return created.id;
           } catch (err) {
             toast.push('danger', err instanceof Error ? err.message : 'Create failed');
             throw err;
@@ -881,6 +893,7 @@ export function EntityColumn({
         entity={editingEntity}
         availableTypes={availableTypes}
         availableTags={availableTags}
+        projectUuid={activeProjectUuid}
         onSave={async (patch) => {
           if (!editingEntity) return;
           await apiClient.updateEntity(
@@ -932,7 +945,10 @@ export function EntityColumn({
               activeProjectUuid,
             );
             await refreshTree();
-            toast.push('success', `Moved '${moving.entity.name}' to 01_Production/${moving.folder}`);
+            toast.push(
+              'success',
+              `Moved '${moving.entity.name}' to 01_Production/${moving.folder}`,
+            );
           } catch (err) {
             toast.push('danger', err instanceof Error ? err.message : 'Move failed');
           }

@@ -264,6 +264,7 @@ def item_out(item: CostItem, evs: list[CostEventuality], atts: list[CostAttachme
         "description": item.description,
         "tags": list(item.tags),
         "task_id": item.task_id,
+        "entities": list(item.entities or []),
         "base": cm.to_units(cm.base_total(line)),
         "projected": cm.to_units(cm.projected_total(line)),
         "eventualities": [
@@ -425,10 +426,23 @@ async def financing_out(
                 "alert": "red" if "red" in alerts else ("yellow" if alerts else None),
             }
         )
+    loaded = await load_items(db, scope.id)
+    series = cm.spending_series(
+        [line_of(i, e) for i, e, _a in loaded],
+        [line_of(i, e) for i, e, _a in loaded if i.paid],
+        dict(scope.projection or {}),
+    )
     return {
         "project_uuid": scope.project_uuid,
         "studio_id": str(scope.studio_id),
         "total_budget": cm.to_units(scope.total_budget),
+        "spending": {
+            "months": [m for m, *_ in series],
+            "budgeted": [cm.to_units(b) for _m, b, _s, _p in series],
+            "spent": [cm.to_units(x) for _m, _b, x, _p in series],
+            "projected": [None if p is None else cm.to_units(p) for *_r, p in series],
+        },
+        "projection": {m: cm.to_units(v) for m, v in sorted((scope.projection or {}).items())},
         "sources": out,
         "totals": cm.financing_totals([source_line(s) for s in sources]),
     }
@@ -539,6 +553,7 @@ async def snapshot(db: AsyncSession, scope: CostScope) -> dict[str, Any]:
         )
     return {
         "total_budget": cm.to_units(scope.total_budget),
+        "projection": {m: cm.to_units(v) for m, v in sorted((scope.projection or {}).items())},
         "sources": sources,
         "items": items,
         "tags": sorted({t for i in items for t in i["tags"]}),
@@ -744,6 +759,8 @@ async def restore(db: AsyncSession, scope: CostScope, snap: dict[str, Any]) -> N
     if fresh is None:
         raise NotFoundError("cost scope", str(scope.id))
     fresh.total_budget = cm.to_cents(snap["total_budget"])
+    if "projection" in snap:  # versions saved before projections existed keep today's
+        fresh.projection = {m: cm.to_cents(v) for m, v in snap["projection"].items()}
 
     def d(v: str | None) -> date | None:
         return date.fromisoformat(v) if v else None
@@ -804,6 +821,7 @@ async def restore(db: AsyncSession, scope: CostScope, snap: dict[str, Any]) -> N
                 description=i["description"],
                 tags=i["tags"],
                 task_id=i["task_id"],
+                entities=list(i.get("entities", [])),
             )
         )
         await db.flush()

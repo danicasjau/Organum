@@ -294,6 +294,13 @@ function CostDrawer({
             ]}
             onChange={(v) => setD({ ...d, task_id: v || null })}
           />
+          <Text>Entities</Text>
+          <MultiSelect
+            label="Entities"
+            options={(targets?.entities ?? []).map((e) => ({ value: e.id, label: e.name }))}
+            value={d.entities}
+            onChange={(entities) => !ro && setD({ ...d, entities })}
+          />
           <Text>Description</Text>
           <TextArea
             aria-label="Description"
@@ -405,10 +412,21 @@ export function applyCell(i: CostItemIn, key: string, raw: unknown): CostItemIn 
       if (key === 'end' && i.type === 'one_time') return 'One-time costs have no end date';
       return /^\d{4}-\d{2}-\d{2}$/.test(text) ? { ...i, [key]: text } : 'Use YYYY-MM-DD';
     case 'tags':
-      return { ...i, tags: text.split(/[,;]/).map((t) => t.trim()).filter(Boolean) };
+      return {
+        ...i,
+        tags: text
+          .split(/[,;]/)
+          .map((t) => t.trim())
+          .filter(Boolean),
+      };
     case 'base':
     case 'monthly': {
-      const n = Number(text.replace(/\s/g, '').replace(/,(?=\d{1,2}$)/, '.').replace(/,/g, ''));
+      const n = Number(
+        text
+          .replace(/\s/g, '')
+          .replace(/,(?=\d{1,2}$)/, '.')
+          .replace(/,/g, ''),
+      );
       if (!text || Number.isNaN(n)) return 'Not a number';
       const periodical = i.type === 'periodical';
       if (periodical !== (key === 'monthly')) return 'Not editable for this type of cost';
@@ -431,7 +449,18 @@ export function SpendingTab({ scope, run }: { scope: CostScope; run: Run }) {
     queryKey: ['cost', 'items', p, s, all],
     queryFn: () => v04.costItems(p, s, all),
   });
-  const { data: tagList = [] } = useQuery({ queryKey: ['cost', 'tags'], queryFn: () => v04.costTags() });
+  const { data: tagList = [] } = useQuery({
+    queryKey: ['cost', 'tags'],
+    queryFn: () => v04.costTags(),
+  });
+  const targets = useQuery({
+    queryKey: ['cost', 'targets', p, s],
+    queryFn: () => v04.costTargets(p, s),
+  }).data;
+  const entityName = useMemo(
+    () => new Map((targets?.entities ?? []).map((e) => [e.id, e.name])),
+    [targets],
+  );
   const shown = useMemo(
     () => filterItems(items, tags, from ?? '', to ?? ''),
     [items, tags, from, to],
@@ -476,6 +505,15 @@ export function SpendingTab({ scope, run }: { scope: CostScope; run: Run }) {
       editable: scope.can_write,
       renderCell: (v) => money(v as number),
       toText: (v) => String(v),
+    },
+    {
+      key: 'entities',
+      header: 'Entities',
+      width: 200,
+      renderCell: (v) =>
+        ((v as string[] | undefined) ?? []).map((e) => entityName.get(e) ?? '…').join(', '),
+      toText: (v) =>
+        ((v as string[] | undefined) ?? []).map((e) => entityName.get(e) ?? e).join(', '),
     },
     {
       key: 'type',
@@ -548,7 +586,7 @@ export function SpendingTab({ scope, run }: { scope: CostScope; run: Run }) {
       </div>
       <div className="org-cost-grid">
         <DataGrid
-          ariaLabel="Spending"
+          ariaLabel="Budget"
           columns={columns}
           rows={shown as unknown as Record<string, unknown>[]}
           getRowId={(r) => String(r.id)}

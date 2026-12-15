@@ -147,9 +147,13 @@ test('producer settings hide what the role cannot use', async ({ page }) => {
 test('cost of the selected project shows graphs', async ({ page }) => {
   await login(page, 'qa_admin');
   await page.goto('/settings?section=cost');
-  await expect(page.locator('.org-vchart')).toHaveCount(4);
+  // The project page opens on Financing: spending graphs per studio, no aggregate tab.
+  const tabs = page.getByRole('complementary', { name: 'Cost tab' }).getByRole('button');
+  await expect(tabs).toHaveText(['Financing', 'Budget']);
+  await expect(page.locator('.org-vchart').first()).toBeVisible();
   await expect(page.locator('.org-vsvg__col').first()).toBeVisible();
-  await expect(page.locator('.org-vtile', { hasText: 'Projected cost' })).not.toContainText(/\s0\.00/);
+  const budgeted = page.locator('.org-vtile', { hasText: 'Budgeted' });
+  await expect(budgeted.filter({ hasNotText: /Budgeted\s*0\.00/ }).first()).toBeVisible();
   await page.screenshot({ ...shot('project-cost-dark'), fullPage: true });
 });
 
@@ -157,7 +161,7 @@ test('executive cost: tabs in the side column, graphs, keyboard readout', async 
   await login(page, 'qa_admin');
   await mainPanels(page).filter({ hasText: 'Cost' }).click();
   const tabs = page.getByRole('complementary', { name: 'Cost tab' }).getByRole('button');
-  const names = ['Graphs', 'Budget & Financing', 'Spending', 'Cashflow', 'Saves', 'Totals'];
+  const names = ['Graphs', 'Financing', 'Budget', 'Totals'];
   await expect(tabs).toHaveText(names);
   await expect(page.locator('.org-vchart').first()).toBeVisible();
   const svg = page.locator('.org-vsvg').first();

@@ -1114,6 +1114,80 @@ export interface paths {
         patch: operations["move_item_api_v1_cost__project_uuid___studio_id__items__item_id__move_patch"];
         trace?: never;
     };
+    "/api/v1/cost/{project_uuid}/{studio_id}/items/{item_id}/entities": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Bind Entity
+         * @description Bind an entity to a cost and, optionally, change the cost's price.
+         */
+        post: operations["bind_entity_api_v1_cost__project_uuid___studio_id__items__item_id__entities_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/cost/{project_uuid}/{studio_id}/items/{item_id}/entities/{entity_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Unbind Entity */
+        delete: operations["unbind_entity_api_v1_cost__project_uuid___studio_id__items__item_id__entities__entity_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/cost/entity/{project_uuid}/{entity_id}/costs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Entity Costs
+         * @description Per studio the caller may budget in this project: the costs bound to the entity.
+         */
+        get: operations["entity_costs_api_v1_cost_entity__project_uuid___entity_id__costs_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/cost/{project_uuid}/{studio_id}/projection": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Put Projection */
+        put: operations["put_projection_api_v1_cost__project_uuid___studio_id__projection_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/cost/{project_uuid}/{studio_id}/items/{item_id}/attachments": {
         parameters: {
             query?: never;
@@ -5927,6 +6001,15 @@ export interface components {
              */
             rules: components["schemas"]["AccessRule"][];
         };
+        /** EntityBindIn */
+        EntityBindIn: {
+            /** Entity Id */
+            entity_id: string;
+            /** Rev */
+            rev?: number | null;
+            /** Price */
+            price?: number | null;
+        };
         /** EntityCreateRequest */
         EntityCreateRequest: {
             /** Name */
@@ -7090,6 +7173,16 @@ export interface components {
             styled_exports?: boolean | null;
             /** Gantt Color */
             gantt_color?: ("white" | "rose" | "peach" | "butter" | "mint" | "sage" | "sky" | "periwinkle" | "lavender" | "sand") | null;
+        };
+        /**
+         * ProjectionIn
+         * @description Expected spending per month; a month left out has no expectation.
+         */
+        ProjectionIn: {
+            /** Months */
+            months: {
+                [key: string]: number;
+            };
         };
         /** PublishScenefilesRequest */
         PublishScenefilesRequest: {
@@ -9209,6 +9302,11 @@ export interface components {
             tags: string[];
             /** Task Id */
             task_id?: string | null;
+            /**
+             * Entities
+             * @default []
+             */
+            entities: string[];
             /**
              * Eventualities
              * @default []
@@ -11671,6 +11769,141 @@ export interface operations {
                 content: {
                     "application/json": unknown;
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    bind_entity_api_v1_cost__project_uuid___studio_id__items__item_id__entities_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_uuid: string;
+                studio_id: string;
+                item_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EntityBindIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    unbind_entity_api_v1_cost__project_uuid___studio_id__items__item_id__entities__entity_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_uuid: string;
+                studio_id: string;
+                item_id: string;
+                entity_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    entity_costs_api_v1_cost_entity__project_uuid___entity_id__costs_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_uuid: string;
+                entity_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown[];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    put_projection_api_v1_cost__project_uuid___studio_id__projection_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_uuid: string;
+                studio_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProjectionIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {
